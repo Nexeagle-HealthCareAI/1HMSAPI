@@ -468,6 +468,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public int OpenRequests { get; set; }
         public int OverdueRequests { get; set; }
         public int OpenHelpCalls { get; set; }
+        /// <summary>Claims verified by code or waiting for a staff call.</summary>
+        public int ClaimsToCheck { get; set; }
         public FollowUpCounts FollowUps { get; set; } = new();
         public int Requests30 { get; set; }
         public int Confirmed30 { get; set; }

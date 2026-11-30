@@ -832,6 +832,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 OpenRequests = await _db.AppointmentRequests.CountAsync(r => r.Status == UnclaimedRules.New || r.Status == UnclaimedRules.Calling || r.Status == UnclaimedRules.Sent || r.Status == UnclaimedRules.Suggested, ct),
                 OverdueRequests = await _db.AppointmentRequests.CountAsync(r => (r.Status == UnclaimedRules.New || r.Status == UnclaimedRules.Calling || r.Status == UnclaimedRules.Sent || r.Status == UnclaimedRules.Suggested) && r.DueAt <= now, ct),
                 OpenHelpCalls = await _db.HelpCalls.CountAsync(c => c.Status == "new" || c.Status == "calling" || c.Status == "no_answer", ct),
+                ClaimsToCheck = await _db.DoctorClaims.CountAsync(c => c.Status == ClaimRules.Verified || c.Status == ClaimRules.NeedsCall, ct),
                 FollowUps = await FollowUpCountsAsync(ct),
                 Requests30 = recent.Count,
                 Confirmed30 = confirmedAt.Count,
