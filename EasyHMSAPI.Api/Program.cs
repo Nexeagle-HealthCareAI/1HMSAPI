@@ -189,6 +189,13 @@ builder.Services.AddScoped<IHealthArticleStatsService, HealthArticleStatsService
 builder.Services.AddScoped<IHealthWikiNotifier, HealthWikiNotifier>();
 builder.Services.AddScoped<IHealthWikiMaintenanceService, HealthWikiMaintenanceService>();
 builder.Services.AddScoped<IHealthWikiTopicService, HealthWikiTopicService>();
+// Unclaimed doctors on Doctor Dekho (/public/unclaimed, /public/help-calls, /internal/unclaimed).
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedPublicService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedPublicService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedAdminService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedAdminService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedJobRunner, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedJobRunner>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedClaimService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedClaimService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedTodayService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedTodayService>();
+builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.Unclaimed.IDoctorDekhoRefresher, EasyHMSAPI.Application.Services.Unclaimed.DoctorDekhoRefresher>();
 builder.Services.AddScoped<IHealthWikiHandoffService, HealthWikiHandoffService>();
 builder.Services.AddSingleton<IHealthWikiImageStore, HealthWikiImageStore>();
 builder.Services.AddScoped<IHealthWikiImageService, HealthWikiImageService>();
@@ -226,6 +233,7 @@ builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.HealthWikiMa
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.TrackingRetentionBackgroundService>();
 // Visit reminders and the after-visit message (Vita vision, Phase 4); off until the JobSettings row 'VisitMessages' is switched on.
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.VisitMessagesBackgroundService>();
+builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.UnclaimedDoctorsBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmHiuSweepBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmAutoLinkBackgroundService>();
 // ABDM M1: ABHA creation (Aadhaar-OTP) + existing-ABHA login (Mobile/Aadhaar-OTP).
