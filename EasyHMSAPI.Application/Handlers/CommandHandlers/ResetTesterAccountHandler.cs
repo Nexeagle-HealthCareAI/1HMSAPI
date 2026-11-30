@@ -191,32 +191,47 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 var hospitalList = GuidList(hospitalIds);
                 var userList = GuidList(userIds);
 
-                if (!run.DryRun) await Sql.BeginAsync(cancellationToken);
-
-                // 1. Everything stored against the hospitals (the Hospitals table is one of these, by its own id column).
-                foreach (var t in hospitalTables.OrderBy(t => t.SchemaName).ThenBy(t => t.TableName))
+                // The API retries transient database errors (EnableRetryOnFailure), so a transaction is only allowed
+                // inside an execution strategy, which may run this whole block again.
+                var strategy = _context.Database.CreateExecutionStrategy();
+                await strategy.ExecuteAsync(async () =>
                 {
-                    var table = new TableRef { Schema = t.SchemaName, Name = t.TableName };
-                    var column = Bracket(t.ColumnName);
-                    await VisitAsync(run, table, alias => alias + "." + column + " IN (" + hospitalList + ")", new HashSet<string>(), 0, cancellationToken);
-                }
+                    run.Rows.Clear();
+                    run.Order.Clear();
+                    try
+                    {
+                        if (!run.DryRun) await Sql.BeginAsync(cancellationToken);
 
-                // 2. Chains the accounts own.
-                await VisitAsync(run, Known("HospitalChains"), alias => alias + ".[OwnerUserId] IN (" + userList + ")", new HashSet<string>(), 0, cancellationToken);
+                        // 1. Everything stored against the hospitals (the Hospitals table is one of these, by its own id column).
+                        foreach (var t in hospitalTables.OrderBy(t => t.SchemaName).ThenBy(t => t.TableName))
+                        {
+                            var table = new TableRef { Schema = t.SchemaName, Name = t.TableName };
+                            var column = Bracket(t.ColumnName);
+                            await VisitAsync(run, table, alias => alias + "." + column + " IN (" + hospitalList + ")", new HashSet<string>(), 0, cancellationToken);
+                        }
 
-                // 3. The accounts themselves (login, profile, roles, memberships follow through their foreign keys).
-                await VisitAsync(run, Known("Users"), alias => alias + ".[UserID] IN (" + userList + ")", new HashSet<string>(), 0, cancellationToken);
+                        // 2. Chains the accounts own.
+                        await VisitAsync(run, Known("HospitalChains"), alias => alias + ".[OwnerUserId] IN (" + userList + ")", new HashSet<string>(), 0, cancellationToken);
 
-                if (!run.DryRun) await Sql.CommitAsync(cancellationToken);
+                        // 3. The accounts themselves (login, profile, roles, memberships follow through their foreign keys).
+                        await VisitAsync(run, Known("Users"), alias => alias + ".[UserID] IN (" + userList + ")", new HashSet<string>(), 0, cancellationToken);
+
+                        if (!run.DryRun) await Sql.CommitAsync(cancellationToken);
+                    }
+                    catch
+                    {
+                        // Roll back before any retry, so the next attempt can start its own transaction.
+                        if (!run.DryRun) await SafeRollbackAsync(cancellationToken);
+                        throw;
+                    }
+                });
             }
             catch (ResetAbortedException ex)
             {
-                if (!run.DryRun) await SafeRollbackAsync(cancellationToken);
                 return Fail(response, 409, ex.Message + " Nothing was changed.");
             }
             catch (Exception ex)
             {
-                if (!run.DryRun) await SafeRollbackAsync(cancellationToken);
                 _logger.LogError(ex, "Tester reset failed for a tester number; rolled back");
                 return Fail(response, 500, "The reset failed and was rolled back, nothing was changed: " + ex.GetBaseException().Message);
             }
