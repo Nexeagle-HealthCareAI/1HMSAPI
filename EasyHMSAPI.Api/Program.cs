@@ -193,6 +193,7 @@ builder.Services.AddScoped<IHealthWikiTopicService, HealthWikiTopicService>();
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedPublicService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedPublicService>();
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedAdminService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedAdminService>();
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedJobRunner, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedJobRunner>();
+builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.Unclaimed.IDoctorDekhoRefresher, EasyHMSAPI.Application.Services.Unclaimed.DoctorDekhoRefresher>();
 builder.Services.AddScoped<IHealthWikiHandoffService, HealthWikiHandoffService>();
 builder.Services.AddSingleton<IHealthWikiImageStore, HealthWikiImageStore>();
 builder.Services.AddScoped<IHealthWikiImageService, HealthWikiImageService>();

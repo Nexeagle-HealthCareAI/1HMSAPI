@@ -52,11 +52,13 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         private readonly UnclaimedPublicService _public;
         private readonly ILogger<UnclaimedAdminService> _logger;
         private readonly UnclaimedOptions _options;
+        private readonly IDoctorDekhoRefresher? _refresher;
         /// <summary>The clock (tests set it).</summary>
         public Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
 
-        public UnclaimedAdminService(AppDbContext db, IWhatsAppMessagingService whatsApp, IConfiguration config, ILoggerFactory loggers)
+        public UnclaimedAdminService(AppDbContext db, IWhatsAppMessagingService whatsApp, IConfiguration config, ILoggerFactory loggers, IDoctorDekhoRefresher? refresher = null)
         {
+            _refresher = refresher;
             _db = db;
             _whatsApp = whatsApp;
             _logger = loggers.CreateLogger<UnclaimedAdminService>();
@@ -297,7 +299,9 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             // A published profile edited into a state that can't be published goes back to draft.
             if (d.Status == UnclaimedRules.DoctorPublished && UnclaimedRules.PublishProblems(d, keep, now, _options.ConsentRequired).Count > 0)
                 d.Status = UnclaimedRules.DoctorDraft;
+            var wasLive = d.PublishedAt != null; // it has been on Doctor Dekho: its page changes
             await _db.SaveChangesAsync(ct);
+            if (wasLive) await Refresh(ct);
             return Result.Fine(new SavedDoctor(d.DoctorId, d.Status));
         }
 
@@ -314,6 +318,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             d.UpdatedAt = Now();
             d.UpdatedBy = actor;
             await _db.SaveChangesAsync(ct);
+            await Refresh(ct);
             return Result.Fine(new { status = d.Status, slug = d.Slug });
         }
 
@@ -327,6 +332,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             d.UpdatedAt = Now();
             d.UpdatedBy = actor;
             await _db.SaveChangesAsync(ct);
+            await Refresh(ct);
             return Result.Fine(new { status = d.Status });
         }
 
@@ -381,8 +387,11 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 }
             }
             await _db.SaveChangesAsync(ct);
+            await Refresh(ct);
             return Result.Fine(new { status = d.Status, claimedDoctorId = d.ClaimedDoctorId });
         }
+
+        private Task Refresh(CancellationToken ct) => _refresher?.RefreshUnclaimedAsync(ct) ?? Task.CompletedTask;
 
         // ---- Import -----------------------------------------------------------------------------------------------------------
 

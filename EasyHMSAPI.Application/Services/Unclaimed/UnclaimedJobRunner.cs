@@ -29,9 +29,12 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         private readonly IWhatsAppMessagingService _whatsApp;
         private readonly ILogger<UnclaimedJobRunner> _logger;
         private readonly UnclaimedOptions _options;
+        private readonly IDoctorDekhoRefresher? _refresher;
+        private bool _pagesChanged;
 
-        public UnclaimedJobRunner(AppDbContext db, IWhatsAppMessagingService whatsApp, IConfiguration config, ILogger<UnclaimedJobRunner> logger)
+        public UnclaimedJobRunner(AppDbContext db, IWhatsAppMessagingService whatsApp, IConfiguration config, ILogger<UnclaimedJobRunner> logger, IDoctorDekhoRefresher? refresher = null)
         {
+            _refresher = refresher;
             _db = db;
             _whatsApp = whatsApp;
             _logger = logger;
@@ -49,6 +52,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             await ReviewFlagsAsync(nowUtc, result, ct);
             await UpkeepAsync(nowUtc, result, ct);
             await _db.SaveChangesAsync(ct);
+            if (_pagesChanged && _refresher != null) await _refresher.RefreshUnclaimedAsync(ct);
             if (result.Sent + result.NotSent + result.Skipped + result.Changed > 0)
                 _logger.LogInformation("Unclaimed doctors job: {Sent} sent, {NotSent} not sent, {Skipped} skipped, {Changed} changed",
                     result.Sent, result.NotSent, result.Skipped, result.Changed);
@@ -219,6 +223,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 d.UpdatedAt = now;
                 d.UpdatedBy = "system";
                 result.Changed++;
+                _pagesChanged = true;
             }
 
             var keepCutoff = now - UnclaimedRules.KeepPatientDetails;
