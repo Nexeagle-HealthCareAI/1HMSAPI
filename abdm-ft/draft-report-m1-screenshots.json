@@ -1,0 +1,305 @@
+{
+ "report": "draft-report-m1",
+ "figures": [
+  {
+   "figure": 1,
+   "case": "CRT_ABHA_101",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_101/1.jpg"
+  },
+  {
+   "figure": 2,
+   "case": "CRT_ABHA_104",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_104/1.jpg"
+  },
+  {
+   "figure": 3,
+   "case": "CRT_ABHA_105",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_105/1.jpg"
+  },
+  {
+   "figure": 4,
+   "case": "CRT_ABHA_105",
+   "step": 2,
+   "file": "abdm-ft/evidence/CRT_ABHA_105/2.jpg"
+  },
+  {
+   "figure": 5,
+   "case": "CRT_ABHA_106",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/1.jpg"
+  },
+  {
+   "figure": 6,
+   "case": "CRT_ABHA_106",
+   "step": 2,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/2.jpg"
+  },
+  {
+   "figure": 7,
+   "case": "CRT_ABHA_106",
+   "step": 3,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/3.jpg"
+  },
+  {
+   "figure": 8,
+   "case": "CRT_ABHA_106",
+   "step": 4,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/4.jpg"
+  },
+  {
+   "figure": 9,
+   "case": "CRT_ABHA_106",
+   "step": 5,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/5.jpg"
+  },
+  {
+   "figure": 10,
+   "case": "CRT_ABHA_106",
+   "step": 6,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/6.jpg"
+  },
+  {
+   "figure": 11,
+   "case": "CRT_ABHA_106",
+   "step": 7,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/7.jpg"
+  },
+  {
+   "figure": 12,
+   "case": "CRT_ABHA_106",
+   "step": 8,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/8.jpg"
+  },
+  {
+   "figure": 13,
+   "case": "CRT_ABHA_106",
+   "step": 9,
+   "file": "abdm-ft/evidence/CRT_ABHA_106/9.jpg"
+  },
+  {
+   "figure": 14,
+   "case": "CRT_ABHA_107",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_107/1.jpg"
+  },
+  {
+   "figure": 15,
+   "case": "CRT_ABHA_109",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_109/1.jpg"
+  },
+  {
+   "figure": 16,
+   "case": "CRT_ABHA_112",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_112/1.jpg"
+  },
+  {
+   "figure": 17,
+   "case": "CRT_ABHA_112",
+   "step": 2,
+   "file": "abdm-ft/evidence/CRT_ABHA_112/2.jpg"
+  },
+  {
+   "figure": 18,
+   "case": "CRT_ABHA_112",
+   "step": 3,
+   "file": "abdm-ft/evidence/CRT_ABHA_112/3.jpg"
+  },
+  {
+   "figure": 19,
+   "case": "CRT_ABHA_113",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_113/1.jpg"
+  },
+  {
+   "figure": 20,
+   "case": "CRT_ABHA_114",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_114/1.jpg"
+  },
+  {
+   "figure": 21,
+   "case": "CRT_ABHA_116",
+   "step": 1,
+   "file": "abdm-ft/evidence/CRT_ABHA_116/1.jpg"
+  },
+  {
+   "figure": 22,
+   "case": "VRFY_ABHA_101",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_101/1.jpg"
+  },
+  {
+   "figure": 23,
+   "case": "VRFY_ABHA_101",
+   "step": 2,
+   "file": "abdm-ft/evidence/VRFY_ABHA_101/2.jpg"
+  },
+  {
+   "figure": 24,
+   "case": "VRFY_ABHA_101",
+   "step": 3,
+   "file": "abdm-ft/evidence/VRFY_ABHA_101/3.jpg"
+  },
+  {
+   "figure": 25,
+   "case": "VRFY_ABHA_201",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_201/1.jpg"
+  },
+  {
+   "figure": 26,
+   "case": "VRFY_ABHA_201",
+   "step": 2,
+   "file": "abdm-ft/evidence/VRFY_ABHA_201/2.jpg"
+  },
+  {
+   "figure": 27,
+   "case": "VRFY_ABHA_201",
+   "step": 3,
+   "file": "abdm-ft/evidence/VRFY_ABHA_201/3.jpg"
+  },
+  {
+   "figure": 28,
+   "case": "VRFY_ABHA_102",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_102/1.jpg"
+  },
+  {
+   "figure": 29,
+   "case": "VRFY_ABHA_102",
+   "step": 2,
+   "file": "abdm-ft/evidence/VRFY_ABHA_102/2.jpg"
+  },
+  {
+   "figure": 30,
+   "case": "VRFY_ABHA_202",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_202/1.jpg"
+  },
+  {
+   "figure": 31,
+   "case": "VRFY_ABHA_202",
+   "step": 2,
+   "file": "abdm-ft/evidence/VRFY_ABHA_202/2.jpg"
+  },
+  {
+   "figure": 32,
+   "case": "VRFY_ABHA_301",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_301/1.jpg"
+  },
+  {
+   "figure": 33,
+   "case": "VRFY_ABHA_302",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_302/1.jpg"
+  },
+  {
+   "figure": 34,
+   "case": "VRFY_ABHA_303",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_303/1.jpg"
+  },
+  {
+   "figure": 35,
+   "case": "VRFY_ABHA_304",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_304/1.jpg"
+  },
+  {
+   "figure": 36,
+   "case": "VRFY_ABHA_305",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_305/1.jpg"
+  },
+  {
+   "figure": 37,
+   "case": "VRFY_ABHA_306",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_306/1.jpg"
+  },
+  {
+   "figure": 38,
+   "case": "VRFY_ABHA_307",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_307/1.jpg"
+  },
+  {
+   "figure": 39,
+   "case": "VRFY_ABHA_308",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_308/1.jpg"
+  },
+  {
+   "figure": 40,
+   "case": "VRFY_ABHA_401",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_401/1.jpg"
+  },
+  {
+   "figure": 41,
+   "case": "VRFY_ABHA_402",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_402/1.jpg"
+  },
+  {
+   "figure": 42,
+   "case": "VRFY_ABHA_403",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_403/1.jpg"
+  },
+  {
+   "figure": 43,
+   "case": "VRFY_ABHA_404",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_404/1.jpg"
+  },
+  {
+   "figure": 44,
+   "case": "VRFY_ABHA_404",
+   "step": 2,
+   "file": "abdm-ft/evidence/VRFY_ABHA_404/2.jpg"
+  },
+  {
+   "figure": 45,
+   "case": "VRFY_ABHA_405",
+   "step": 1,
+   "file": "abdm-ft/evidence/VRFY_ABHA_405/1.jpg"
+  },
+  {
+   "figure": 46,
+   "case": "VRFY_ABHA_405",
+   "step": 2,
+   "file": "abdm-ft/evidence/VRFY_ABHA_405/2.jpg"
+  },
+  {
+   "figure": 47,
+   "case": "TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER",
+   "step": 1,
+   "file": "abdm-ft/evidence/TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER/1.jpg"
+  },
+  {
+   "figure": 48,
+   "case": "TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER",
+   "step": 2,
+   "file": "abdm-ft/evidence/TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER/2.jpg"
+  },
+  {
+   "figure": 49,
+   "case": "TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER",
+   "step": 3,
+   "file": "abdm-ft/evidence/TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER/3.jpg"
+  },
+  {
+   "figure": 50,
+   "case": "TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER",
+   "step": 4,
+   "file": "abdm-ft/evidence/TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER/4.jpg"
+  }
+ ]
+}
