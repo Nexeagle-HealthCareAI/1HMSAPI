@@ -253,6 +253,16 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<HealthArticleRevision> HealthArticleRevisions { get; set; }
         public DbSet<HealthWikiAudit> HealthWikiAudits { get; set; }
         public DbSet<HealthWikiTopicRequest> HealthWikiTopicRequests { get; set; }
+        // Unclaimed doctors on Doctor Dekho (never read by /public/doctors or partner booking).
+        public DbSet<UnclaimedClinic> UnclaimedClinics { get; set; }
+        public DbSet<UnclaimedDoctor> UnclaimedDoctors { get; set; }
+        public DbSet<UnclaimedChamber> UnclaimedChambers { get; set; }
+        public DbSet<AppointmentRequest> AppointmentRequests { get; set; }
+        public DbSet<AppointmentRequestEvent> AppointmentRequestEvents { get; set; }
+        public DbSet<ClinicRequestLink> ClinicRequestLinks { get; set; }
+        public DbSet<UnclaimedLead> UnclaimedLeads { get; set; }
+        public DbSet<HelpCall> HelpCalls { get; set; }
+        public DbSet<HelpCallEvent> HelpCallEvents { get; set; }
         public DbSet<HealthArticleAccessLink> HealthArticleAccessLinks { get; set; }
         public DbSet<ContributorOtp> ContributorOtps { get; set; }
         public DbSet<HealthArticleReview> HealthArticleReviews { get; set; }
@@ -1039,6 +1049,8 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(t => t.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(t => t.UpdatedAt).HasColumnType("datetime2(3)");
             });
+
+            ConfigureUnclaimed(modelBuilder);
 
             modelBuilder.Entity<AdmissionStatusHistory>(entity =>
             {
@@ -2165,6 +2177,51 @@ namespace EasyHMSAPI.Domain.Context
             });
 
             base.OnModelCreating(modelBuilder);
+        }
+
+        // Unclaimed doctors (1HMSDatabase unclaimed_doctors_2026_11.sql). Times are datetime2(3) UTC; the visit and follow-up
+        // days are India dates (DATE columns).
+        private static void ConfigureUnclaimed(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<UnclaimedClinic>(e =>
+            {
+                e.ToTable("UnclaimedClinics");
+                e.HasKey(x => x.ClinicId);
+                e.Property(x => x.Latitude).HasPrecision(9, 6);
+                e.Property(x => x.Longitude).HasPrecision(9, 6);
+            });
+            modelBuilder.Entity<UnclaimedDoctor>(e =>
+            {
+                e.ToTable("UnclaimedDoctors");
+                e.HasKey(x => x.DoctorId);
+                e.HasIndex(x => x.Slug).IsUnique();
+            });
+            modelBuilder.Entity<UnclaimedChamber>(e =>
+            {
+                e.ToTable("UnclaimedChambers");
+                e.HasKey(x => x.ChamberId);
+                e.Property(x => x.Fee).HasPrecision(10, 2);
+            });
+            modelBuilder.Entity<AppointmentRequest>(e =>
+            {
+                e.ToTable("AppointmentRequests");
+                e.HasKey(x => x.RequestId);
+                e.HasIndex(x => x.Reference).IsUnique();
+                e.Property(x => x.PreferredDate).HasColumnType("date");
+                e.Property(x => x.ConfirmedDate).HasColumnType("date");
+                e.Property(x => x.SuggestedDate).HasColumnType("date");
+                e.Property(x => x.FollowUpDueOn).HasColumnType("date");
+            });
+            modelBuilder.Entity<AppointmentRequestEvent>(e => { e.ToTable("AppointmentRequestEvents"); e.HasKey(x => x.EventId); });
+            modelBuilder.Entity<ClinicRequestLink>(e => { e.ToTable("ClinicRequestLinks"); e.HasKey(x => x.LinkId); });
+            modelBuilder.Entity<UnclaimedLead>(e => { e.ToTable("UnclaimedLeads"); e.HasKey(x => x.LeadId); });
+            modelBuilder.Entity<HelpCall>(e =>
+            {
+                e.ToTable("HelpCalls");
+                e.HasKey(x => x.CallId);
+                e.HasIndex(x => x.Reference).IsUnique();
+            });
+            modelBuilder.Entity<HelpCallEvent>(e => { e.ToTable("HelpCallEvents"); e.HasKey(x => x.EventId); });
         }
     }
 }
