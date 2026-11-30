@@ -50,6 +50,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public int? ExperienceYears { get; set; }
         public string? Languages { get; set; }
         public bool RegistrationChecked { get; set; }
+        /// <summary>The doctor or clinic confirmed this profile (an approved claim): no "not yet claimed" notice.</summary>
+        public bool OwnerVerified { get; set; }
         public DateTime? LastVerifiedAt { get; set; }
         public bool AcceptsRequests { get; set; }
         public List<ChamberPublic> Chambers { get; set; } = new();

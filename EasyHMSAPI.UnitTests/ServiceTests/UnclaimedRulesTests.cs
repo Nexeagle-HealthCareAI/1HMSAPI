@@ -222,6 +222,8 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(UnclaimedRules.CleanMobile("+91 98765 43210"), Is.EqualTo("9876543210"));
             Assert.That(UnclaimedRules.CleanMobile("12345"), Is.Null);
             Assert.That(UnclaimedRules.CleanMobile("0123456789"), Is.Null);
+            Assert.That(UnclaimedRules.CleanMobile("09876543210"), Is.EqualTo("9876543210"));
+            Assert.That(UnclaimedRules.CleanMobile("06454-222333"), Is.Null);
             Assert.That(UnclaimedRules.MaskMobile("9876543210"), Is.EqualTo("98XXXXXX10"));
             Assert.That(UnclaimedRules.MaskMobile(null), Is.EqualTo("XXXXXXXXXX"));
         }

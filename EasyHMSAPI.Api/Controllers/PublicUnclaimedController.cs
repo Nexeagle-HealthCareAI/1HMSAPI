@@ -23,11 +23,13 @@ namespace EasyHMSAPI.Api.Controllers
     public class PublicUnclaimedController : ControllerBase
     {
         private readonly IUnclaimedPublicService _service;
+        private readonly IUnclaimedClaimService _claims;
         private readonly IPatientTokenValidator _patientTokenValidator;
         private readonly ILogger<PublicUnclaimedController> _logger;
 
-        public PublicUnclaimedController(IUnclaimedPublicService service, IPatientTokenValidator patientTokenValidator, ILogger<PublicUnclaimedController> logger)
+        public PublicUnclaimedController(IUnclaimedPublicService service, IUnclaimedClaimService claims, IPatientTokenValidator patientTokenValidator, ILogger<PublicUnclaimedController> logger)
         {
+            _claims = claims;
             _service = service;
             _patientTokenValidator = patientTokenValidator;
             _logger = logger;
@@ -88,6 +90,23 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpPost("public/unclaimed/doctors/{doctorId:guid}/report")]
         public Task<IActionResult> Report(Guid doctorId, [FromBody] ReportBody body, CancellationToken ct) =>
             Safe(async () => Answer(await _service.ReportAsync(doctorId, body, ct)), "reporting a profile");
+
+        // ---- Claim this profile (no sign-in: the code goes to the clinic's number we already have) ----------------------------
+
+        [HttpPost("public/unclaimed/doctors/{doctorId:guid}/claim")]
+        [EnableRateLimiting("PatientAuthPolicy")]
+        public Task<IActionResult> StartClaim(Guid doctorId, [FromBody] ClaimBody body, CancellationToken ct) =>
+            Safe(async () => Answer(await _claims.StartAsync(doctorId, body, ct)), "starting a claim");
+
+        [HttpPost("public/unclaimed/claims/{claimId:guid}/verify")]
+        [EnableRateLimiting("PatientAuthPolicy")]
+        public Task<IActionResult> VerifyClaim(Guid claimId, [FromBody] ClaimVerifyBody body, CancellationToken ct) =>
+            Safe(async () => Answer(await _claims.VerifyAsync(claimId, body, ct)), "verifying a claim");
+
+        [HttpPost("public/unclaimed/claims/{claimId:guid}/resend")]
+        [EnableRateLimiting("PatientAuthPolicy")]
+        public Task<IActionResult> ResendClaim(Guid claimId, CancellationToken ct) =>
+            Safe(async () => Answer(await _claims.ResendAsync(claimId, ct)), "resending a claim code");
 
         // ---- Requests (patient signed in) -------------------------------------------------------------------------------------
 

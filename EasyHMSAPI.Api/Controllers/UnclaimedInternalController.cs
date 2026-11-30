@@ -23,10 +23,12 @@ namespace EasyHMSAPI.Api.Controllers
     {
         private readonly IUnclaimedAdminService _service;
         private readonly IUnclaimedJobRunner _job;
+        private readonly IUnclaimedClaimService _claims;
         private readonly ILogger<UnclaimedInternalController> _logger;
 
-        public UnclaimedInternalController(IUnclaimedAdminService service, IUnclaimedJobRunner job, ILogger<UnclaimedInternalController> logger)
+        public UnclaimedInternalController(IUnclaimedAdminService service, IUnclaimedJobRunner job, IUnclaimedClaimService claims, ILogger<UnclaimedInternalController> logger)
         {
+            _claims = claims;
             _service = service;
             _job = job;
             _logger = logger;
@@ -189,6 +191,30 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpPost("help-calls/{id:guid}/outcome")]
         public Task<IActionResult> HelpCallOutcome(Guid id, [FromBody] HelpCallOutcomeBody body, CancellationToken ct) =>
             Safe(async () => Answer(await _service.HelpCallOutcomeAsync(id, body, Actor(), ct)), "recording a help call outcome");
+
+        // ---- Claims and Link to 1HMS ---------------------------------------------------------------------------------------
+
+        // view: check (default: verified or needs a call), waiting, approved, rejected, hms (interested in 1HMS)
+        [HttpGet("claims")]
+        public Task<IActionResult> Claims([FromQuery] string? view, CancellationToken ct) =>
+            Safe(async () => Ok(await _claims.ListAsync(view, ct)), "listing claims");
+
+        [HttpPost("claims/{id:guid}/approve")]
+        public Task<IActionResult> ApproveClaim(Guid id, [FromBody] ClaimDecisionBody? body, CancellationToken ct) =>
+            Safe(async () => Answer(await _claims.ApproveAsync(id, body?.Note, Actor(), ct)), "approving a claim");
+
+        [HttpPost("claims/{id:guid}/reject")]
+        public Task<IActionResult> RejectClaim(Guid id, [FromBody] ClaimDecisionBody? body, CancellationToken ct) =>
+            Safe(async () => Answer(await _claims.RejectAsync(id, body?.Note, Actor(), ct)), "rejecting a claim");
+
+        [HttpPost("claims/{id:guid}/one-hms")]
+        public Task<IActionResult> OneHms(Guid id, [FromBody] OneHmsBody body, CancellationToken ct) =>
+            Safe(async () => Answer(await _claims.SetOneHmsAsync(id, body?.Status, Actor(), ct)), "recording 1HMS interest");
+
+        // 1HMS doctors who could be this unclaimed doctor, for Link to 1HMS (a person confirms; then POST doctors/{id}/claim).
+        [HttpGet("doctors/{id:guid}/link-candidates")]
+        public Task<IActionResult> LinkCandidates(Guid id, CancellationToken ct) =>
+            Safe(async () => Ok(await _claims.LinkCandidatesAsync(id, ct)), "suggesting 1HMS doctors");
 
         // ---- Follow-ups -------------------------------------------------------------------------------------------------------
 

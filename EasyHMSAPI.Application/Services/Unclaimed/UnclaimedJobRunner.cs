@@ -226,6 +226,16 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 _pagesChanged = true;
             }
 
+            // Claims whose code was never entered lapse after a day.
+            var claimCutoff = now - ClaimRules.ClaimLife;
+            foreach (var c in await _db.DoctorClaims.Where(c => c.Status == ClaimRules.CodeSent && c.CreatedAt < claimCutoff).Take(Batch).ToListAsync(ct))
+            {
+                c.Status = ClaimRules.Expired;
+                c.CodeHash = null;
+                c.UpdatedAt = now;
+                result.Changed++;
+            }
+
             var keepCutoff = now - UnclaimedRules.KeepPatientDetails;
             foreach (var r in await _db.AppointmentRequests.Where(r => r.AnonymisedAt == null && r.CreatedAt < keepCutoff).Take(Batch).ToListAsync(ct))
             {

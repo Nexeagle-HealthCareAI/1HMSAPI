@@ -107,6 +107,9 @@ namespace EasyHMSAPI.Domain.Entities
         public DateTime? LastVerifiedAt { get; set; }
         public string? LastVerifiedBy { get; set; }
         public DateTime? PublishedAt { get; set; }
+        /// <summary>The doctor or clinic confirmed the profile (an approved claim): the "not yet claimed" notice comes off.</summary>
+        public DateTime? OwnerVerifiedAt { get; set; }
+        public Guid? OwnerClaimId { get; set; }
     }
 
     [ExcludeFromCodeCoverage]
@@ -277,5 +280,36 @@ namespace EasyHMSAPI.Domain.Entities
         public string? Status { get; set; }
         public string? Note { get; set; }
         public string? MessageSent { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    [Table("DoctorClaims")]
+    public class DoctorClaim
+    {
+        [Key]
+        public Guid ClaimId { get; set; }
+        public Guid DoctorId { get; set; }
+        public string ClaimantName { get; set; } = null!;
+        public string ClaimantRole { get; set; } = "doctor";
+        public string? RegistrationNumber { get; set; }
+        public string? RegistrationCouncil { get; set; }
+        public bool? RegistrationMatches { get; set; }
+        public string? Corrections { get; set; }
+        public bool WantsOneHms { get; set; }
+        public string? CodeSentTo { get; set; }
+        public string? CodeHash { get; set; }
+        public DateTime? CodeExpiresAt { get; set; }
+        public int CodeAttempts { get; set; }
+        public int CodeSends { get; set; }
+        public DateTime? CodeVerifiedAt { get; set; }
+        public bool RequestLinksConsent { get; set; }
+        public string? ConsentText { get; set; }
+        public string Status { get; set; } = "code_sent";
+        public string? ReviewedBy { get; set; }
+        public DateTime? ReviewedAt { get; set; }
+        public string? ReviewNote { get; set; }
+        public string? OneHmsStatus { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public DateTime UpdatedAt { get; set; }
     }
 }

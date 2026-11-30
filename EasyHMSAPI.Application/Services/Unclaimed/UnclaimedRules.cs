@@ -163,11 +163,18 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             return digits.Length < 4 ? "XXXXXXXXXX" : digits[..2] + new string('X', digits.Length - 4) + digits[^2..];
         }
 
-        /// <summary>Indian mobile: the last 10 digits when they start 6–9, else null.</summary>
+        /// <summary>Indian mobile as 10 digits starting 6–9, else null. "+91 98765 43210" and "09876543210" are mobiles; "06454-222333"
+        /// (an STD code, then the number) is a landline even though its digits could look like a mobile.</summary>
         public static string? CleanMobile(string? mobile)
         {
-            var digits = new string((mobile ?? "").Where(char.IsDigit).ToArray());
-            if (digits.Length > 10) digits = digits[^10..];
+            var raw = (mobile ?? "").Trim();
+            var digits = new string(raw.Where(char.IsDigit).ToArray());
+            if (digits.Length == 12 && digits.StartsWith("91", StringComparison.Ordinal)) digits = digits[2..];
+            else if (digits.Length == 11 && digits[0] == '0')
+            {
+                if (Regex.IsMatch(raw, @"^0\d{2,4}[\s\-/]")) return null;
+                digits = digits[1..];
+            }
             return digits.Length == 10 && digits[0] >= '6' ? digits : null;
         }
 

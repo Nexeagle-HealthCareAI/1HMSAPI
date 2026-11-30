@@ -67,7 +67,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 {
                     Id = d.DoctorId, Name = d.FullName, Slug = d.Slug, Gender = d.Gender, PhotoUrl = d.PhotoUrl, Specialty = s.Name,
                     SpecialtyCategory = s.Category, FocusAreas = d.FocusAreas, Qualifications = d.Qualifications, ExperienceYears = d.ExperienceYears,
-                    Languages = d.Languages, RegistrationChecked = d.RegistrationVerifiedAt != null, LastVerifiedAt = d.LastVerifiedAt,
+                    Languages = d.Languages, RegistrationChecked = d.RegistrationVerifiedAt != null, OwnerVerified = d.OwnerVerifiedAt != null, LastVerifiedAt = d.LastVerifiedAt,
                     AcceptsRequests = mine.Any(c => clinics[c.ClinicId].AcceptsRequests && clinics[c.ClinicId].Status == "active"),
                     Chambers = mine.Select(c => new ChamberPublic
                     {

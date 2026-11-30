@@ -263,6 +263,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<UnclaimedLead> UnclaimedLeads { get; set; }
         public DbSet<HelpCall> HelpCalls { get; set; }
         public DbSet<HelpCallEvent> HelpCallEvents { get; set; }
+        public DbSet<DoctorClaim> DoctorClaims { get; set; }
         public DbSet<HealthArticleAccessLink> HealthArticleAccessLinks { get; set; }
         public DbSet<ContributorOtp> ContributorOtps { get; set; }
         public DbSet<HealthArticleReview> HealthArticleReviews { get; set; }
@@ -2222,6 +2223,7 @@ namespace EasyHMSAPI.Domain.Context
                 e.HasIndex(x => x.Reference).IsUnique();
             });
             modelBuilder.Entity<HelpCallEvent>(e => { e.ToTable("HelpCallEvents"); e.HasKey(x => x.EventId); });
+            modelBuilder.Entity<DoctorClaim>(e => { e.ToTable("DoctorClaims"); e.HasKey(x => x.ClaimId); });
         }
     }
 }
