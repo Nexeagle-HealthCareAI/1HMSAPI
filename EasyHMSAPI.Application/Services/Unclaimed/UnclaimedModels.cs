@@ -65,6 +65,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public int PageSize { get; set; }
     }
 
+    public sealed record SpecialtyOption(Guid Id, string Name, string? PatientFacingName, string? Category);
     public sealed record SpecialtyCount(string Category, string City, int Count);
 
     public sealed class PartnerAlternative

@@ -60,6 +60,9 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpGet("summary")]
         public Task<IActionResult> Summary(CancellationToken ct) => Safe(async () => Ok(await _service.SummaryAsync(ct)), "reading the summary");
 
+        [HttpGet("specialties")]
+        public Task<IActionResult> Specialties(CancellationToken ct) => Safe(async () => Ok(await _service.SpecialtiesAsync(ct)), "listing specialties");
+
         // ---- Clinics ----------------------------------------------------------------------------------------------------------
 
         [HttpGet("clinics")]

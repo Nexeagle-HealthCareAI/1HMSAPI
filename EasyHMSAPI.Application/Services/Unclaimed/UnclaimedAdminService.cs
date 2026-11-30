@@ -12,6 +12,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
     /// acted, written on every change. Patient mobiles are returned only when the CMS says the user may see them (requests.handle).</summary>
     public interface IUnclaimedAdminService
     {
+        Task<List<SpecialtyOption>> SpecialtiesAsync(CancellationToken ct);
         Task<List<ClinicPublic>> ListClinicsAsync(string? city, string? search, CancellationToken ct);
         Task<UnclaimedClinic?> GetClinicAsync(Guid id, CancellationToken ct);
         Task<Result> SaveClinicAsync(ClinicWrite body, string actor, CancellationToken ct);
@@ -63,6 +64,12 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             _public = new UnclaimedPublicService(db, whatsApp, config, loggers.CreateLogger<UnclaimedPublicService>());
             _public.Now = () => Now();
         }
+
+        /// <summary>The specialties a profile can have, for the CMS picker and Quick add matching.</summary>
+        public async Task<List<SpecialtyOption>> SpecialtiesAsync(CancellationToken ct) =>
+            (await _db.MedicalSpecialities.AsNoTracking().Where(s => s.IsActive).ToListAsync(ct))
+                .Select(s => new SpecialtyOption(s.SpecialityId, s.Name, s.PatientFacingName, s.PatientFacingCategory))
+                .OrderBy(s => s.Category ?? "~").ThenBy(s => s.PatientFacingName ?? s.Name).ToList();
 
         // ---- Clinics ----------------------------------------------------------------------------------------------------------
 
