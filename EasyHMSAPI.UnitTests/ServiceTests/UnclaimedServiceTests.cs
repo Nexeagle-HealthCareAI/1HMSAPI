@@ -388,5 +388,65 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(added.Status, Is.EqualTo(UnclaimedRules.DoctorDraft));
             Assert.That(_db.UnclaimedClinics.Count(c => c.City == "Kishanganj"), Is.EqualTo(1));
         }
+
+        // ---- Today: one list, most urgent first ----------------------------------------------------------------------------
+
+        private UnclaimedTodayService Today() =>
+            new(_db, _admin, new UnclaimedClaimService(_db, _wa, NullLogger<UnclaimedClaimService>.Instance) { Now = () => _now }) { Now = () => _now };
+
+        [Test]
+        public async Task Today_puts_a_late_request_above_a_recheck_and_says_why()
+        {
+            var r = await NewRequestAsync();
+            r.Status = UnclaimedRules.New;
+            r.DueAt = _now.AddMinutes(-20);
+            var old = _db.UnclaimedDoctors.Single(d => d.DoctorId == _doctorId);
+            old.LastVerifiedAt = _now.AddDays(-95);
+            _db.SaveChanges();
+
+            var list = await Today().ListAsync(null, false, None);
+            Assert.That(list.Select(i => i.Type), Is.EqualTo(new[] { "request", "recheck" }));
+            Assert.That(list[0].Late, Is.True);
+            Assert.That(list[0].Why, Does.Contain("20 min ago"));
+            Assert.That(list[0].PreferredDate, Is.EqualTo("2026-12-02"));
+            Assert.That(list[1].Why, Does.Contain("past 90 days"));
+        }
+
+        [Test]
+        public async Task Today_leaves_a_link_with_the_clinic_out_until_it_is_late_and_mine_hides_others_work()
+        {
+            var r = await NewRequestAsync();
+            Assert.That(r.Status, Is.EqualTo(UnclaimedRules.Sent));
+            Assert.That((await Today().ListAsync(null, false, None)).Any(i => i.Type == "request"), Is.False);
+            r.DueAt = _now.AddMinutes(-1);
+            r.AssignedTo = "ravi";
+            _db.SaveChanges();
+            Assert.That((await Today().ListAsync(null, false, None)).Single(i => i.Type == "request").Why, Does.Contain("didn't answer the WhatsApp link"));
+            Assert.That((await Today().ListAsync("asha", false, None)).Any(i => i.Type == "request"), Is.False);
+            Assert.That((await Today().ListAsync("ravi", false, None)).Any(i => i.Type == "request"), Is.True);
+        }
+
+        [Test]
+        public void Today_scores_late_work_first_and_busier_rechecks_higher()
+        {
+            Assert.That(TodayRules.Promised(_now.AddMinutes(-5), _now, false), Is.GreaterThan(TodayRules.Promised(_now.AddMinutes(5), _now, false)));
+            Assert.That(TodayRules.Promised(_now.AddMinutes(30), _now, true), Is.GreaterThan(TodayRules.Promised(_now.AddMinutes(30), _now, false)));
+            Assert.That(TodayRules.Recheck(_now.AddDays(-100), 10, _now), Is.GreaterThan(TodayRules.Recheck(_now.AddDays(-100), 0, _now)));
+            Assert.That(TodayRules.Minutes(-75), Is.EqualTo("1 h 15 min late"));
+            Assert.That(TodayRules.Reg("bmc-41 207"), Is.EqualTo(TodayRules.Reg("BMC 41207")));
+        }
+
+        [Test]
+        public async Task Duplicates_are_found_by_registration_anywhere_or_by_name_in_the_same_town()
+        {
+            var d = _db.UnclaimedDoctors.Single(x => x.DoctorId == _doctorId);
+            d.RegistrationNumber = "BMC 41207";
+            _db.SaveChanges();
+            var t = Today();
+            Assert.That((await t.DuplicatesAsync("Dr. Somebody Else", "bmc-41207", "Kishanganj", null, None)).Single().Reason, Is.EqualTo("registration"));
+            Assert.That((await t.DuplicatesAsync("Dr S Rahman", null, "Purnea", null, None)).Single().Reason, Is.EqualTo("name"));
+            Assert.That(await t.DuplicatesAsync("Dr S Rahman", null, "Kishanganj", null, None), Is.Empty);
+            Assert.That(await t.DuplicatesAsync("Dr S Rahman", null, "Purnea", _doctorId, None), Is.Empty);
+        }
     }
 }

@@ -24,11 +24,13 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly IUnclaimedAdminService _service;
         private readonly IUnclaimedJobRunner _job;
         private readonly IUnclaimedClaimService _claims;
+        private readonly IUnclaimedTodayService _today;
         private readonly ILogger<UnclaimedInternalController> _logger;
 
-        public UnclaimedInternalController(IUnclaimedAdminService service, IUnclaimedJobRunner job, IUnclaimedClaimService claims, ILogger<UnclaimedInternalController> logger)
+        public UnclaimedInternalController(IUnclaimedAdminService service, IUnclaimedJobRunner job, IUnclaimedClaimService claims, IUnclaimedTodayService today, ILogger<UnclaimedInternalController> logger)
         {
             _claims = claims;
+            _today = today;
             _service = service;
             _job = job;
             _logger = logger;
@@ -193,6 +195,16 @@ namespace EasyHMSAPI.Api.Controllers
             Safe(async () => Answer(await _service.HelpCallOutcomeAsync(id, body, Actor(), ct)), "recording a help call outcome");
 
         // ---- Claims and Link to 1HMS ---------------------------------------------------------------------------------------
+
+        // Today: every open piece of work in one list, most urgent first. mine=true: mine and nobody's.
+        [HttpGet("today")]
+        public Task<IActionResult> Today([FromQuery] bool mine, CancellationToken ct) =>
+            Safe(async () => Ok(await _today.ListAsync(mine ? Actor() : null, ShowMobile(), ct)), "listing today's work");
+
+        // Is this doctor already listed? Same registration number, or a similar name in the same town.
+        [HttpGet("doctors/duplicates")]
+        public Task<IActionResult> Duplicates([FromQuery] string? name, [FromQuery] string? registrationNumber, [FromQuery] string? city, [FromQuery] Guid? except, CancellationToken ct) =>
+            Safe(async () => Ok(await _today.DuplicatesAsync(name, registrationNumber, city, except, ct)), "checking for duplicates");
 
         // view: check (default: verified or needs a call), waiting, approved, rejected, hms (interested in 1HMS)
         [HttpGet("claims")]
