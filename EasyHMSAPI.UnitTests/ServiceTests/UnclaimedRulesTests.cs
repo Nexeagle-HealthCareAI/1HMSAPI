@@ -261,5 +261,20 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(UnclaimedAdminService.ParseDays("Daily"), Has.Count.EqualTo(7));
             Assert.That(UnclaimedAdminService.ParseDays("sometimes"), Is.Empty);
         }
+
+        [Test]
+        public void Import_file_headers_and_times_are_read_loosely()
+        {
+            var csv = "Doctor,Speciality,Clinic,Town,OPD days,From,To,Fee,Other\n\"Dr. N. Alam\",Urologist,\"Heart Care Centre, Kishanganj\",Kishanganj,Mon-Sat,0.4166666667,14:00:00,400,x\n,,,,,,,,\n";
+            using var stream = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(csv));
+            var rows = UnclaimedImportFile.Read(stream, "doctors.csv");
+            Assert.That(rows, Has.Count.EqualTo(1));
+            Assert.That(rows[0].Row, Is.EqualTo(2));
+            Assert.That(rows[0].ClinicName, Is.EqualTo("Heart Care Centre, Kishanganj"));
+            Assert.That(rows[0].From, Is.EqualTo("10:00"));
+            Assert.That(rows[0].To, Is.EqualTo("14:00"));
+            Assert.That(rows[0].Fee, Is.EqualTo(400m));
+            Assert.That(UnclaimedImportFile.Time("10:00 AM"), Is.EqualTo("10:00"));
+        }
     }
 }

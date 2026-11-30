@@ -129,6 +129,31 @@ namespace EasyHMSAPI.Api.Controllers
         public Task<IActionResult> Import([FromBody] List<ImportRow> rows, [FromQuery] bool commit, CancellationToken ct) =>
             Safe(async () => Answer(await _service.ImportAsync(rows ?? new(), commit, Actor(), ct)), "importing doctors");
 
+        [HttpGet("import/template")]
+        public IActionResult ImportTemplate() =>
+            File(UnclaimedImportFile.Template(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "unclaimed-doctors-template.xlsx");
+
+        // The filled-in template (.xlsx or .csv, up to 2 MB). Same check and commit as /import.
+        [HttpPost("import/file")]
+        [RequestSizeLimit(2_000_000)]
+        public Task<IActionResult> ImportFile(IFormFile file, [FromQuery] bool commit, CancellationToken ct) =>
+            Safe(async () =>
+            {
+                if (file == null || file.Length == 0) return BadRequest(new { message = "Choose the filled-in template." });
+                List<ImportRow> rows;
+                try
+                {
+                    using var stream = file.OpenReadStream();
+                    rows = UnclaimedImportFile.Read(stream, file.FileName);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException)
+                {
+                    return BadRequest(new { message = ex is InvalidOperationException ? ex.Message : "The file could not be read. Use the template." });
+                }
+                if (rows.Count == 0) return BadRequest(new { message = "The file has no rows under the headings." });
+                return Answer(await _service.ImportAsync(rows, commit, Actor(), ct));
+            }, "importing a file");
+
         // ---- Requests ---------------------------------------------------------------------------------------------------------
 
         [HttpGet("requests")]
