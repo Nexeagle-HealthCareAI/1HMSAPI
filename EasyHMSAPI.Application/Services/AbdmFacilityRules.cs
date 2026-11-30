@@ -60,6 +60,11 @@ namespace EasyHMSAPI.Application.Services
             return types;
         }
 
+        /// <summary>True when ABDM refused only because this software and facility are already linked
+        /// ("Bridge-Id=... is already associated with Hfr-Id=..."): the link exists, nothing failed.</summary>
+        public static bool AlreadyLinked((string? Code, string Message)? refusal) =>
+            refusal != null && refusal.Value.Message.Contains("already associated", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>The refusal inside ABDM's answer to link-services, or null when there is none.
         /// ABDM answers HTTP 200 even when it refuses, with an array of results such as
         /// [{"error":{"code":"2500","message":"facility id is not registered in HFR or invalid"}}].</summary>
