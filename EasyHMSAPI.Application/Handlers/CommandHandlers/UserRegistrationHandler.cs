@@ -13,6 +13,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 {
     public class UserRegistrationHandler : IRequestHandler<UserRegistrationRequestModel, UserRegistrationResponseModel>
     {
+        /// <summary>The only roles a person can give themselves by signing up. Staff roles are granted by a hospital admin.</summary>
+        public static readonly string[] SignUpRoles = { "Admin", "AdminDoctor" };
+
         private readonly AppDbContext _context;
         private readonly IJwtAuthService _jwtAuthService;
 
@@ -74,9 +77,13 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         {
             if (!string.IsNullOrEmpty(request.Roles))
             {
-                var roleId = await _context.Roles.Where(x => x.RoleName.ToLower() == request.Roles.ToLower())
-                    .Select(x => x.RoleID)
-                    .FirstOrDefaultAsync(cancellationToken);
+                // Sign-up is anonymous: only the sign-up roles, and only the shared role row, never a hospital's own copy of it.
+                var roleId = SignUpRoles.Contains(request.Roles, StringComparer.OrdinalIgnoreCase)
+                    ? await _context.Roles
+                        .Where(x => x.RoleName.ToLower() == request.Roles.ToLower() && (x.HospitalID == null || x.HospitalID == Guid.Empty))
+                        .Select(x => x.RoleID)
+                        .FirstOrDefaultAsync(cancellationToken)
+                    : Guid.Empty;
                 var currentDateTime = DateTime.Now;
 
                 if (roleId != Guid.Empty)
