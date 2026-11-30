@@ -558,7 +558,7 @@ namespace EasyHMSAPI.Application.Services
                             {
                                 cryptoAlg = AbdmFidelius.CryptoAlg,
                                 curve = "curve25519",
-                                dhPublicKey = new { expiry = Stamp(now.AddDays(1)), parameters = "Ephemeral public key", keyValue = keys.PublicKey },
+                                dhPublicKey = new { expiry = Stamp(now.AddDays(1)), parameters = "Ephemeral public key", keyValue = keys.X509PublicKey },
                                 nonce = keys.Nonce
                             }
                         }

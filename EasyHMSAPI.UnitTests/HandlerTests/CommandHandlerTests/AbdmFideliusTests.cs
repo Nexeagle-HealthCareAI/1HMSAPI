@@ -82,5 +82,33 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.Catch<CryptographicException>(() => AbdmFidelius.SharedSecret(HipPrivate, Convert.ToBase64String(bytes)));
             Assert.Catch<CryptographicException>(() => AbdmFidelius.SharedSecret(HipPrivate, Convert.ToBase64String(new byte[] { 1, 2, 3 })));
         }
+
+        // NHA's interop note: Fidelius peers (the ABHA app among them) read keyValue as X.509 with the
+        // curve's explicit parameters, which begins MIIBMTCB6gYHKoZIzj0CATCB3gIBATAr. A bare point is unreadable to them.
+        [Test]
+        public void X509PublicKey_IsTheFideliusEncoding_EndingWithThePoint()
+        {
+            var x509 = AbdmFidelius.ToX509(HipPublic);
+            var bytes = Convert.FromBase64String(x509);
+
+            Assert.That(x509, Does.StartWith("MIIBMTCB6gYHKoZIzj0CATCB3gIBATAr"));
+            Assert.That(bytes, Has.Length.EqualTo(309));
+            Assert.That(Convert.ToBase64String(bytes.AsSpan(bytes.Length - 65).ToArray()), Is.EqualTo(HipPublic));
+            Assert.That(AbdmFidelius.ToX509(x509), Is.EqualTo(x509));
+        }
+
+        [Test]
+        public void KeyMaterial_SendsTheX509Form()
+        {
+            var keys = AbdmFidelius.NewKeyMaterial();
+            Assert.That(keys.X509PublicKey, Does.StartWith("MIIBMTCB6g"));
+        }
+
+        [Test]
+        public void AWrappedPeerKey_DecryptsTheSameAsTheBarePoint()
+        {
+            Assert.That(AbdmFidelius.Decrypt(Cipher, HiuPrivate, HiuNonce, AbdmFidelius.ToX509(HipPublic), HipNonce), Is.EqualTo(Plain));
+            Assert.That(AbdmFidelius.SharedSecret(HipPrivate, AbdmFidelius.ToX509(HiuPublic)), Is.EqualTo(SharedX));
+        }
     }
 }

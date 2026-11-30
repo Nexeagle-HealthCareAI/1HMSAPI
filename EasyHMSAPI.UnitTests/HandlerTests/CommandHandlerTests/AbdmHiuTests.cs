@@ -130,7 +130,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             {
                 pageNumber, pageCount, transactionId = transfer.TransactionId,
                 entries = new[] { new { content = content ?? encrypted, media = "application/fhir+json", checksum = "x", careContextReference = "EP-1" } },
-                keyMaterial = new { cryptoAlg = "ECDH", curve = "curve25519", dhPublicKey = new { expiry = "2099-01-01T00:00:00.000Z", parameters = "x", keyValue = hip.PublicKey }, nonce = hip.Nonce }
+                keyMaterial = new { cryptoAlg = "ECDH", curve = "curve25519", dhPublicKey = new { expiry = "2099-01-01T00:00:00.000Z", parameters = "x", keyValue = hip.X509PublicKey }, nonce = hip.Nonce }
             });
         }
 
@@ -192,7 +192,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(request.GetProperty("consent").GetProperty("id").GetString(), Is.EqualTo("art-1"));
             Assert.That(request.GetProperty("dataPushUrl").GetString(), Is.EqualTo($"https://api.example.org/abdm-hiu/data-push/{transfer.PushToken}"));
             Assert.That(transfer.PushToken, Has.Length.EqualTo(64));
-            Assert.That(request.GetProperty("keyMaterial").GetProperty("dhPublicKey").GetProperty("keyValue").GetString(), Is.EqualTo(AbdmFidelius.PublicKeyFor(transfer.PrivateKey!)));
+            Assert.That(request.GetProperty("keyMaterial").GetProperty("dhPublicKey").GetProperty("keyValue").GetString(), Is.EqualTo(AbdmFidelius.ToX509(AbdmFidelius.PublicKeyFor(transfer.PrivateKey!))));
             Assert.That(JsonSerializer.Serialize(_calls[3].Body), Does.Not.Contain(transfer.PrivateKey!), "the private key never leaves");
             Assert.That(transfer.TransactionId, Is.EqualTo("txn-5"));
         }

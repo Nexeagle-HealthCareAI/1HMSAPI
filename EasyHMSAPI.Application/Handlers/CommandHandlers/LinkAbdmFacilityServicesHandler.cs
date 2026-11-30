@@ -62,6 +62,15 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         AbdmResponse = answer
                     };
                 }
+                if (AbdmFacilityRules.AlreadyLinked(refusal))
+                    return new LinkAbdmFacilityServicesResponseModel
+                    {
+                        Success = true,
+                        Message = $"Facility {facilityId} is already linked to this software (ABDM: \"{refusal!.Value.Message}\"). Nothing to change.",
+                        FacilityId = facilityId,
+                        HipName = hipName,
+                        AbdmResponse = answer
+                    };
                 if (refusal != null)
                     return new LinkAbdmFacilityServicesResponseModel
                     {

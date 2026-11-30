@@ -555,7 +555,7 @@ namespace EasyHMSAPI.Application.Services
                     {
                         expiry = DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
                         parameters = AbdmFidelius.Parameters,
-                        keyValue = keys.PublicKey
+                        keyValue = keys.X509PublicKey
                     },
                     nonce = keys.Nonce
                 };
