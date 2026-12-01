@@ -326,6 +326,13 @@ namespace EasyHMSAPI.Domain.Context
             modelBuilder.Entity<HospitalProfileStatus>().ToTable("HospitalProfileStatus");
             modelBuilder.Entity<HospitalSetting>().ToTable("HospitalSettings");
 
+            // GPS positions are DECIMAL(9,6) in the database. Without this, EF sends them with 2 decimal places and a saved map pin
+            // moves by several hundred metres.
+            modelBuilder.Entity<Hospital>().Property(h => h.Latitude).HasPrecision(9, 6);
+            modelBuilder.Entity<Hospital>().Property(h => h.Longitude).HasPrecision(9, 6);
+            modelBuilder.Entity<LabConfiguration>().Property(c => c.Latitude).HasPrecision(9, 6);
+            modelBuilder.Entity<LabConfiguration>().Property(c => c.Longitude).HasPrecision(9, 6);
+
             modelBuilder.Entity<Department>().ToTable("Departments");
             modelBuilder.Entity<HospitalDepartmentMapping>().ToTable("HospitalDepartmentMappings");
             modelBuilder.Entity<Specialization>().ToTable("Specializations");
