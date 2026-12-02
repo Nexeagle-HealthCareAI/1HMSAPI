@@ -448,5 +448,59 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(await t.DuplicatesAsync("Dr S Rahman", null, "Kishanganj", null, None), Is.Empty);
             Assert.That(await t.DuplicatesAsync("Dr S Rahman", null, "Purnea", _doctorId, None), Is.Empty);
         }
+
+        // ---- Doctor Dekho overview ------------------------------------------------------------------------------------------
+
+        private sealed class FakePartners : IPartnerDirectory
+        {
+            public Task<List<string>> SpecialtiesInAsync(string town, CancellationToken ct) =>
+                Task.FromResult(town == "Purnea" ? new List<string> { "cardiology", "general" } : new List<string>());
+        }
+
+        private DoctorDekhoOverviewService Overview() =>
+            new(_db, new FakePartners(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()) { Now = () => _now };
+
+        [Test]
+        public async Task Overview_counts_requests_against_the_period_before_and_the_promise()
+        {
+            var r = await NewRequestAsync();
+            _db.AppointmentRequestEvents.Add(new AppointmentRequestEvent { EventId = Guid.NewGuid(), RequestId = r.RequestId, At = r.CreatedAt.AddMinutes(40), Status = UnclaimedRules.Confirmed });
+            r.Status = UnclaimedRules.Visited;
+            _db.SaveChanges();
+
+            var o = await Overview().GetAsync(30, None);
+            Assert.That(o.Tiles.Single(t => t.Key == "requests").Value, Is.EqualTo("1"));
+            Assert.That(o.Tiles.Single(t => t.Key == "promise").Value, Is.EqualTo("100%"));
+            Assert.That(o.Tiles.Single(t => t.Key == "promise").Note, Is.EqualTo("median 40 min to confirm"));
+            Assert.That(o.Tiles.Single(t => t.Key == "doctors").Note, Does.StartWith("2 on 1HMS"));
+            Assert.That(o.Funnel.Select(f => f.Count).Skip(2), Is.EqualTo(new[] { 1, 1, 1 }));
+        }
+
+        [Test]
+        public async Task Overview_marks_a_page_people_visited_with_nobody_listed()
+        {
+            foreach (var path in new[] { "/specialties/psychiatry/purnia", "/specialties/psychiatry/purnea?x=1", "/specialties/cardiology/purnea" })
+                _db.WebsiteVisits.Add(new WebsiteVisit { VisitId = Guid.NewGuid(), VisitedAt = _now.AddDays(-1), PagePath = path, Site = "doctordekho" });
+            _db.WebsiteVisits.Add(new WebsiteVisit { VisitId = Guid.NewGuid(), VisitedAt = _now.AddDays(-1), PagePath = "/specialties/psychiatry/purnea", Site = "doctordekho", IsAutomated = true });
+            _db.SaveChanges();
+
+            var o = await Overview().GetAsync(30, None);
+            var purnea = o.Coverage.Single(c => c.Town == "Purnea");
+            var psych = purnea.Cells.Single(c => c.Specialty == "psychiatry");
+            Assert.That(psych.PageVisits, Is.EqualTo(2));
+            Assert.That(psych.FoundNobody, Is.True);
+            Assert.That(purnea.Cells.Single(c => c.Specialty == "cardiology").FoundNobody, Is.False);
+            Assert.That(o.Coverage.Single(c => c.Town == "Kishanganj").Cells.All(c => !c.FoundNobody), Is.True);
+        }
+
+        [Test]
+        public void Overview_finds_the_biggest_drop_and_reads_page_addresses()
+        {
+            var steps = new List<FunnelStep> { new("a", 1000), new("b", 400), new("c", 20), new("d", 18), new("e", 10) };
+            Assert.That(DoctorDekhoOverviewService.BiggestDrop(steps), Is.EqualTo(2));
+            Assert.That(DoctorDekhoSpecialties.FromPath("/specialties/urology/Purnia/line-bazar"), Is.EqualTo(("urology", "purnea")));
+            Assert.That(DoctorDekhoSpecialties.FromPath("/doctors/x"), Is.Null);
+            Assert.That(DoctorDekhoSpecialties.SlugFor("Cardiologist (Heart)"), Is.EqualTo("cardiology"));
+        }
     }
 }
