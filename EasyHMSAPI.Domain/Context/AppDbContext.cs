@@ -241,6 +241,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<WeaningAssessment> WeaningAssessment { get; set; }
         public DbSet<EarlyWarningScore> EarlyWarningScore { get; set; }
         public DbSet<RapidResponseActivation> RapidResponseActivation { get; set; }
+        public DbSet<ClinicalPredictionFeedback> ClinicalPredictionFeedback { get; set; }
         public DbSet<DeviceAssignment> DeviceAssignment { get; set; }
         public DbSet<DeviceCareBundleCheck> DeviceCareBundleCheck { get; set; }
         public DbSet<InfectionEvent> InfectionEvent { get; set; }
@@ -2107,6 +2108,19 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(e => e.ScoredAt).HasColumnType("datetime2(3)");
                 entity.Property(e => e.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(e => e.RowVersion).IsRowVersion();
+            });
+
+            modelBuilder.Entity<ClinicalPredictionFeedback>(entity =>
+            {
+                entity.ToTable("ClinicalPredictionFeedback");
+                entity.HasKey(f => f.FeedbackId);
+                entity.Property(f => f.FeedbackId).ValueGeneratedOnAdd();
+                entity.Property(f => f.ModelKey).HasMaxLength(40);
+                entity.Property(f => f.Band).HasMaxLength(20);
+                entity.Property(f => f.Response).HasMaxLength(20);
+                entity.Property(f => f.Reason).HasMaxLength(500);
+                entity.Property(f => f.CreatedBy).HasMaxLength(200);
+                entity.Property(f => f.CreatedAt).HasColumnType("datetime2(3)");
             });
 
             modelBuilder.Entity<RapidResponseActivation>(entity =>
