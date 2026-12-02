@@ -186,7 +186,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             {
                 Id = d.DoctorId, Name = d.FullName, Specialty = profiles[i].Specialty, City = profiles[i].Chambers.FirstOrDefault()?.Clinic.City,
                 ClinicName = profiles[i].Chambers.FirstOrDefault()?.Clinic.Name, Status = d.Status, LastVerifiedAt = d.LastVerifiedAt,
-                DueForRecheck = UnclaimedRules.DueForRecheck(d, now), Flagged = d.ReviewFlaggedAt != null, Requests30 = counts.GetValueOrDefault(d.DoctorId),
+                DueForRecheck = UnclaimedRules.DueForRecheck(d, now), Flagged = d.ReviewFlaggedAt != null, FlagReason = d.ReviewFlagReason, Requests30 = counts.GetValueOrDefault(d.DoctorId),
             }).ToList();
             return (rows, total);
         }

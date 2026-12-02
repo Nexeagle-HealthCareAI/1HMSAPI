@@ -395,6 +395,16 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             new(_db, _admin, new UnclaimedClaimService(_db, _wa, NullLogger<UnclaimedClaimService>.Instance) { Now = () => _now }) { Now = () => _now };
 
         [Test]
+        public void A_flag_says_whether_a_patient_reported_it_and_in_their_words()
+        {
+            Assert.That(TodayRules.FlagTitle("Dr. A", "Reported as incorrect: the fee shown is wrong"), Is.EqualTo("Dr. A: a patient reported a problem"));
+            Assert.That(TodayRules.FlagWhy("Reported as incorrect: the fee shown is wrong"), Is.EqualTo("Reported as incorrect: the fee shown is wrong"));
+            Assert.That(TodayRules.FlagTitle("Dr. A", "Doctor asked to be removed (delist within 48 hours)"), Is.EqualTo("Dr. A asked to be removed"));
+            Assert.That(TodayRules.FlagTitle("Dr. A", "3 no-shows this month"), Is.EqualTo("Dr. A is flagged"));
+            Assert.That(TodayRules.FlagWhy(null), Does.Contain("no-shows"));
+        }
+
+        [Test]
         public async Task Today_puts_a_late_request_above_a_recheck_and_says_why()
         {
             var r = await NewRequestAsync();

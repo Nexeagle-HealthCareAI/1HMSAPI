@@ -73,6 +73,15 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
 
         public static int Flag() => 660;
 
+        /// <summary>The title of a flag item: a report from the site says so; anything else is the no-show check.</summary>
+        public static string FlagTitle(string name, string? reason) =>
+            reason != null && reason.StartsWith("Doctor asked to be removed", StringComparison.Ordinal) ? $"{name} asked to be removed"
+            : reason != null && reason.StartsWith("Reported as incorrect", StringComparison.Ordinal) ? $"{name}: a patient reported a problem"
+            : $"{name} is flagged";
+
+        /// <summary>Why a flag item is on the list, in the reporter's words when there are any.</summary>
+        public static string FlagWhy(string? reason) => string.IsNullOrWhiteSpace(reason) ? "repeated no-shows, refusals or “not good” visits this month" : reason!;
+
         /// <summary>Profiles past 90 days: older and busier first.</summary>
         public static int Recheck(DateTime? lastVerifiedAt, int requests30, DateTime now)
         {
@@ -212,11 +221,14 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 });
             }
 
+            // A flag comes from a patient's report on the site (their words follow the colon) or from the nightly no-show check; say
+            // which, so the call starts from the right question.
             foreach (var d in flagged)
                 items.Add(new TodayItem
                 {
-                    Key = $"flag:{d.Id}", Type = "flag", RefId = d.Id, DoctorId = d.Id, Title = $"{d.Name} is flagged", Subtitle = $"{d.ClinicName}, {d.City}",
-                    Score = TodayRules.Flag(), Why = "repeated no-shows, refusals or “not good” visits this month",
+                    Key = $"flag:{d.Id}", Type = "flag", RefId = d.Id, DoctorId = d.Id, Subtitle = $"{d.ClinicName}, {d.City}",
+                    Title = TodayRules.FlagTitle(d.Name, d.FlagReason),
+                    Score = TodayRules.Flag(), Why = TodayRules.FlagWhy(d.FlagReason),
                     CallWho = "the clinic", CallNumber = phones.GetValueOrDefault(d.Id), Status = d.Status,
                     Facts = new() { new("Requests", $"{d.Requests30} in 30 days"), new("Last checked", d.LastVerifiedAt?.ToString("d MMM yyyy") ?? "Never") },
                 });

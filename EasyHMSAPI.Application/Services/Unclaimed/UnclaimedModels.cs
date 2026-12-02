@@ -312,6 +312,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public DateTime? LastVerifiedAt { get; set; }
         public bool DueForRecheck { get; set; }
         public bool Flagged { get; set; }
+        /// <summary>Why it was flagged: a patient's report from the site (with their words), or the nightly no-show check.</summary>
+        public string? FlagReason { get; set; }
         public int Requests30 { get; set; }
     }
 
