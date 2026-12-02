@@ -2224,6 +2224,26 @@ namespace EasyHMSAPI.Domain.Context
             });
             modelBuilder.Entity<HelpCallEvent>(e => { e.ToTable("HelpCallEvents"); e.HasKey(x => x.EventId); });
             modelBuilder.Entity<DoctorClaim>(e => { e.ToTable("DoctorClaims"); e.HasKey(x => x.ClaimId); });
+
+            // The foreign keys the database has (unclaimed_doctors_2026_11.sql, unclaimed_doctors_claims_2026_12.sql). Without them EF
+            // does not know a chamber needs its doctor and clinic first, or an event its request, and may insert them in the wrong
+            // order, which SQL Server refuses (the in-memory test database never checks). No navigation properties are added.
+            modelBuilder.Entity<UnclaimedClinic>().HasOne<Hospital>().WithMany().HasForeignKey(x => x.LinkedHospitalId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedDoctor>().HasOne<MedicalSpeciality>().WithMany().HasForeignKey(x => x.SpecialityId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedDoctor>().HasOne<Doctor>().WithMany().HasForeignKey(x => x.ClaimedDoctorId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedChamber>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<UnclaimedChamber>().HasOne<UnclaimedClinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<UnclaimedChamber>().WithMany().HasForeignKey(x => x.ChamberId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RebookOfRequestId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<HelpCall>().WithMany().HasForeignKey(x => x.HelpCallId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequestEvent>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<ClinicRequestLink>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<UnclaimedLead>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedLead>().HasOne<UnclaimedClinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<HelpCall>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<HelpCallEvent>().HasOne<HelpCall>().WithMany().HasForeignKey(x => x.CallId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<DoctorClaim>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 }
