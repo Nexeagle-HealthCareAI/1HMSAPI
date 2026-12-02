@@ -25,12 +25,14 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly IUnclaimedJobRunner _job;
         private readonly IUnclaimedClaimService _claims;
         private readonly IUnclaimedTodayService _today;
+        private readonly IDoctorDekhoOverviewService _overview;
         private readonly ILogger<UnclaimedInternalController> _logger;
 
-        public UnclaimedInternalController(IUnclaimedAdminService service, IUnclaimedJobRunner job, IUnclaimedClaimService claims, IUnclaimedTodayService today, ILogger<UnclaimedInternalController> logger)
+        public UnclaimedInternalController(IUnclaimedAdminService service, IUnclaimedJobRunner job, IUnclaimedClaimService claims, IUnclaimedTodayService today, IDoctorDekhoOverviewService overview, ILogger<UnclaimedInternalController> logger)
         {
             _claims = claims;
             _today = today;
+            _overview = overview;
             _service = service;
             _job = job;
             _logger = logger;
@@ -195,6 +197,11 @@ namespace EasyHMSAPI.Api.Controllers
             Safe(async () => Answer(await _service.HelpCallOutcomeAsync(id, body, Actor(), ct)), "recording a help call outcome");
 
         // ---- Claims and Link to 1HMS ---------------------------------------------------------------------------------------
+
+        // The Doctor Dekho section's Overview: numbers, search to visit, empty specialty-and-town pages, clinics ready for 1HMS.
+        [HttpGet("overview")]
+        public Task<IActionResult> Overview([FromQuery] int days, CancellationToken ct) =>
+            Safe(async () => Ok(await _overview.GetAsync(days, ct)), "building the Doctor Dekho overview");
 
         // Today: every open piece of work in one list, most urgent first. mine=true: mine and nobody's.
         [HttpGet("today")]
