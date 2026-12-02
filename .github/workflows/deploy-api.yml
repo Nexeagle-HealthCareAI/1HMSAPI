@@ -325,6 +325,11 @@ jobs:
             add 'HealthWiki__ImageAccessKey'             "$HEALTHWIKI_S3_ACCESS_KEY"
             add 'HealthWiki__ImageSecretKey'             "$HEALTHWIKI_S3_SECRET_KEY"
             add 'WhatsAppBot__BaseUrl'                   "$WHATSAPP_BOT_BASE_URL"
+            # Doctor Dekho refreshes its unclaimed-doctor pages as soon as one is published, changed or delisted. Needs the secret
+            # DOCTOR_DEKHO_REVALIDATE_SECRET (16+ random characters, the same value in the DoctorDekhoWeb repo); without it they
+            # refresh hourly. The API is on the host network, so it calls the site's own port, not its public address.
+            add 'DoctorDekho__BaseUrl'                   "http://localhost:84"
+            add 'DoctorDekho__RevalidateSecret'          "${{ secrets.DOCTOR_DEKHO_REVALIDATE_SECRET }}"
 
             IMAGE_LC=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
@@ -475,6 +480,11 @@ jobs:
           add 'HealthWiki__ImageAccessKey'             "$HEALTHWIKI_S3_ACCESS_KEY"
           add 'HealthWiki__ImageSecretKey'             "$HEALTHWIKI_S3_SECRET_KEY"
           add 'WhatsAppBot__BaseUrl'                   "$WHATSAPP_BOT_BASE_URL"
+          # Doctor Dekho refreshes its unclaimed-doctor pages as soon as one is published, changed or delisted. Needs the secret
+          # DOCTOR_DEKHO_REVALIDATE_SECRET (16+ random characters, the same value in the DoctorDekhoWeb repo); without it they
+          # refresh hourly. The API is on the host network, so it calls the site's own port, not its public address.
+          add 'DoctorDekho__BaseUrl'                   "http://localhost:8081"
+          add 'DoctorDekho__RevalidateSecret'          "${{ secrets.DOCTOR_DEKHO_REVALIDATE_SECRET }}"
 
       - name: Copy prod.env to Prod VM
         run: |
