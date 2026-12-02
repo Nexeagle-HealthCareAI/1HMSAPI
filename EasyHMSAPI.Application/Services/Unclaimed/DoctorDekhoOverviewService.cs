@@ -104,10 +104,15 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public static string TownKey(string? town)
         {
             var k = new string((town ?? "").ToLowerInvariant().Where(char.IsLetter).ToArray());
-            return k == "purnia" ? "purnea" : k;
+            return k.StartsWith("purnia", StringComparison.Ordinal) ? "purnea" + k[6..] : k;
         }
 
-        /// <summary>"/specialties/urology/purnea" or "/specialties/urology/purnea/line-bazar" to (urology, purnea).</summary>
+        /// <summary>
+        /// Whether a page address's town ("purnea-bihar", as the site's cityId writes it: the town, then the state) is this town.
+        /// </summary>
+        public static bool SameTown(string pathTownKey, string townKey) => townKey.Length > 0 && pathTownKey.StartsWith(townKey, StringComparison.Ordinal);
+
+        /// <summary>"/specialties/urology/purnea-bihar" or ".../purnea-bihar/line-bazar" to (urology, purneabihar); compare towns with SameTown.</summary>
         public static (string Specialty, string Town)? FromPath(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
@@ -219,7 +224,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             var visitsTo = paths.Select(DoctorDekhoSpecialties.FromPath).Where(p => p != null).GroupBy(p => p!.Value).ToDictionary(g => g.Key, g => g.Count());
 
             var townKeys = _towns.ToDictionary(t => t, DoctorDekhoSpecialties.TownKey);
-            var demand = visitsTo.Where(kv => townKeys.ContainsValue(kv.Key.Town)).GroupBy(kv => kv.Key.Specialty).ToDictionary(g => g.Key, g => g.Sum(kv => kv.Value));
+            int SeenIn(string specialty, string townKey) => visitsTo.Where(kv => kv.Key.Specialty == specialty && DoctorDekhoSpecialties.SameTown(kv.Key.Town, townKey)).Sum(kv => kv.Value);
+            var demand = visitsTo.Where(kv => townKeys.Values.Any(t => DoctorDekhoSpecialties.SameTown(kv.Key.Town, t))).GroupBy(kv => kv.Key.Specialty).ToDictionary(g => g.Key, g => g.Sum(kv => kv.Value));
             var known = new HashSet<string>(DoctorDekhoSpecialties.Focus);
             o.Specialties = DoctorDekhoSpecialties.Focus
                 .Concat(demand.Where(d => !known.Contains(d.Key)).OrderByDescending(d => d.Value).Select(d => d.Key))
@@ -231,7 +237,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 {
                     var partners = partnerByTown[t].Count(x => x == s);
                     var unclaimed = unclaimedCats.Count(u => DoctorDekhoSpecialties.TownKey(u.City) == townKeys[t] && DoctorDekhoSpecialties.SlugFor(u.PatientFacingCategory) == s);
-                    var seen = visitsTo.GetValueOrDefault((s, townKeys[t]));
+                    var seen = SeenIn(s, townKeys[t]);
                     return new CoverageCell { Specialty = s, Partners = partners, Unclaimed = unclaimed, PageVisits = seen, FoundNobody = partners + unclaimed == 0 && seen > 0 };
                 }).ToList(),
             }).ToList();

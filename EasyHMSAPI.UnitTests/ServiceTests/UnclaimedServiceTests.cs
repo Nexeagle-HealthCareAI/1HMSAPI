@@ -479,9 +479,9 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         [Test]
         public async Task Overview_marks_a_page_people_visited_with_nobody_listed()
         {
-            foreach (var path in new[] { "/specialties/psychiatry/purnia", "/specialties/psychiatry/purnea?x=1", "/specialties/cardiology/purnea" })
+            foreach (var path in new[] { "/specialties/psychiatry/purnia-bihar", "/specialties/psychiatry/purnea-bihar/line-bazar?x=1", "/specialties/cardiology/purnea-bihar" })
                 _db.WebsiteVisits.Add(new WebsiteVisit { VisitId = Guid.NewGuid(), VisitedAt = _now.AddDays(-1), PagePath = path, Site = "doctordekho" });
-            _db.WebsiteVisits.Add(new WebsiteVisit { VisitId = Guid.NewGuid(), VisitedAt = _now.AddDays(-1), PagePath = "/specialties/psychiatry/purnea", Site = "doctordekho", IsAutomated = true });
+            _db.WebsiteVisits.Add(new WebsiteVisit { VisitId = Guid.NewGuid(), VisitedAt = _now.AddDays(-1), PagePath = "/specialties/psychiatry/purnea-bihar", Site = "doctordekho", IsAutomated = true });
             _db.SaveChanges();
 
             var o = await Overview().GetAsync(30, None);
@@ -498,7 +498,9 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         {
             var steps = new List<FunnelStep> { new("a", 1000), new("b", 400), new("c", 20), new("d", 18), new("e", 10) };
             Assert.That(DoctorDekhoOverviewService.BiggestDrop(steps), Is.EqualTo(2));
-            Assert.That(DoctorDekhoSpecialties.FromPath("/specialties/urology/Purnia/line-bazar"), Is.EqualTo(("urology", "purnea")));
+            Assert.That(DoctorDekhoSpecialties.FromPath("/specialties/urology/Purnia-Bihar/line-bazar"), Is.EqualTo(("urology", "purneabihar")));
+            Assert.That(DoctorDekhoSpecialties.SameTown("purneabihar", DoctorDekhoSpecialties.TownKey("Purnea")), Is.True);
+            Assert.That(DoctorDekhoSpecialties.SameTown("kishanganjbihar", DoctorDekhoSpecialties.TownKey("Purnea")), Is.False);
             Assert.That(DoctorDekhoSpecialties.FromPath("/doctors/x"), Is.Null);
             Assert.That(DoctorDekhoSpecialties.SlugFor("Cardiologist (Heart)"), Is.EqualTo("cardiology"));
         }
