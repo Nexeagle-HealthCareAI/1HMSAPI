@@ -164,6 +164,26 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task AskingForRecordsUpToTonight_SendsARangeThatEndsNow_NotInTheFuture()
+        {
+            // ABDM-9999 "Date must be a present/before date" when the form sent today 23:59:59Z (HIU_FLOW_102, 3 Dec 2026).
+            var a = Ask();
+            var ask = new AbdmHiuConsentAsk
+            {
+                HospitalId = a.HospitalId, PatientId = a.PatientId, PurposeCode = a.PurposeCode, HiTypes = a.HiTypes,
+                From = a.From, To = DateTime.UtcNow.Date.AddDays(1).AddSeconds(-1), EraseAt = a.EraseAt, RequesterName = a.RequesterName
+            };
+            var before = DateTime.UtcNow;
+
+            await Service().RequestConsentAsync(ask, CancellationToken.None);
+
+            var sent = Body(_calls.Single()).GetProperty("consent").GetProperty("permission").GetProperty("dateRange").GetProperty("to").GetString();
+            var to = DateTime.Parse(sent!, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+            Assert.That(to, Is.GreaterThanOrEqualTo(before.AddSeconds(-1)).And.LessThanOrEqualTo(DateTime.UtcNow));
+            Assert.That(_db.AbdmConsents.Single().DateTo, Is.LessThanOrEqualTo(DateTime.UtcNow));
+        }
+
+        [Test]
         public void AskingWithoutAnAbhaAddress_OrWithNothingToAskFor_IsRefusedBeforeAnythingIsSent()
         {
             Assert.ThrowsAsync<AbdmHiuRefusedException>(() => Service().RequestConsentAsync(Ask(hiTypes: new[] { "NotARecordType" }), CancellationToken.None));

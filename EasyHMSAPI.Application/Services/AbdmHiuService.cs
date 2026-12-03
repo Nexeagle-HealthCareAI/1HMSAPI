@@ -134,8 +134,12 @@ namespace EasyHMSAPI.Application.Services
             var hiTypes = KnownHiTypes.Where(t => ask.HiTypes.Contains(t, StringComparer.OrdinalIgnoreCase)).ToList();
             if (hiTypes.Count == 0)
                 throw new AbdmHiuRefusedException("Choose at least one kind of record to ask for.");
-            if (ask.From >= ask.To)
-                throw new AbdmHiuRefusedException("The 'from' date must be before the 'to' date.");
+            // ABDM refuses a range that ends in the future, and "records up to today" arrives as
+            // 23:59:59 UTC today, so the end is capped at the moment the request is made.
+            var askedAt = DateTime.UtcNow;
+            var to = ask.To > askedAt ? askedAt : ask.To;
+            if (ask.From >= to)
+                throw new AbdmHiuRefusedException("The 'from' date must be before the 'to' date, and not in the future.");
             if (ask.EraseAt <= DateTime.UtcNow)
                 throw new AbdmHiuRefusedException("The date to keep the records until must be in the future.");
 
@@ -179,7 +183,7 @@ namespace EasyHMSAPI.Application.Services
                 PurposeText = purposeText,
                 HiTypes = string.Join(',', hiTypes),
                 DateFrom = ask.From,
-                DateTo = ask.To,
+                DateTo = to,
                 ExpiresAt = ask.EraseAt,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -218,7 +222,7 @@ namespace EasyHMSAPI.Application.Services
                             permission = new
                             {
                                 accessMode = "VIEW",
-                                dateRange = new { from = Stamp(ask.From), to = Stamp(ask.To) },
+                                dateRange = new { from = Stamp(ask.From), to = Stamp(to) },
                                 dataEraseAt = Stamp(ask.EraseAt),
                                 frequency = new { unit = "HOUR", value = 1, repeats = 0 }
                             }
