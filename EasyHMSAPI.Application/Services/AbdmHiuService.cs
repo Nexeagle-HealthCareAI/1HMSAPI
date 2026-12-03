@@ -289,7 +289,10 @@ namespace EasyHMSAPI.Application.Services
                 FacilityHeader = AbdmFacilityHeader.Hiu,
                 Body = new
                 {
-                    acknowledgement = artefactIds.Select(id => new { status = "OK", consentId = id }).ToArray(),
+                    // ABDM refuses an empty list (ABDM-9999 "Acknowledgment should not be null or empty"),
+                    // and a denial or an unanswered expiry carries no artefact: acknowledge the request itself.
+                    acknowledgement = (artefactIds.Count > 0 ? artefactIds : string.IsNullOrWhiteSpace(requestId) ? new List<string>() : new List<string> { requestId! })
+                        .Select(id => new { status = "OK", consentId = id }).ToArray(),
                     response = new { requestId = inbound.HeaderRequestId }
                 }
             }, cancellationToken);

@@ -235,6 +235,11 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
 
             Assert.That(_db.AbdmConsents.Single().Status, Is.EqualTo(AbdmConsentStatus.Denied));
             Assert.That(_calls.Any(c => c.Kind == "consent-fetch"), Is.False);
+            // ABDM-9999 "Acknowledgment should not be null or empty" for an empty list (HIU_FLOW_105 on Dev, 3 Dec 2026).
+            var ack = Body(_calls.Single(c => c.Kind == "hiu-consent-on-notify"));
+            Assert.That(ack.GetProperty("acknowledgement").GetArrayLength(), Is.EqualTo(1));
+            Assert.That(ack.GetProperty("acknowledgement")[0].GetProperty("consentId").GetString(), Is.EqualTo("creq-1"));
+            Assert.That(ack.GetProperty("response").GetProperty("requestId").GetString(), Is.EqualTo("req-notify"));
         }
 
         [Test]
