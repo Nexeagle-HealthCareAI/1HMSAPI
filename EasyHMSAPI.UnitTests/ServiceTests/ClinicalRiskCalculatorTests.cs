@@ -72,6 +72,7 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
 
             var none = ClinicalRiskCalculator.Assess(Array.Empty<ClinicalObservation>(), Array.Empty<ClinicalLabValue>(), 30, Now);
             Assert.That(none.Missing, Has.Some.EqualTo("No observations recorded"));
+            Assert.That(none.Stale, Is.True, "no observations is not the same as well");
             Assert.That(none.Band, Is.EqualTo(ClinicalRiskCalculator.Low));
         }
 
