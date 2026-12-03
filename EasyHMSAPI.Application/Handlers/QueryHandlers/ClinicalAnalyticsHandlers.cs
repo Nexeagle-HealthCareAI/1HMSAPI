@@ -55,6 +55,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 ChancePercent = chance,
                 SepsisFlag = risk.SepsisFlag,
                 LastObservationAt = risk.Latest?.At,
+                Stale = risk.Stale,
                 TopDrivers = risk.Points.Take(3).Select(ToModel).ToList(),
                 Last24h = a.Observations.Where(o => o.At > asOf.AddHours(-24) && o.At <= asOf)
                     .Select(o => new ClinicalScorePointModel { At = o.At, News2 = ClinicalRiskCalculator.News2Of(o) }).ToList(),
@@ -99,7 +100,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                                                 && activePatients.Contains(o.PatientId)
                                           select new { o.PatientId, o.AdmissionId }).ToListAsync(ct);
 
-                bool GettingWorse(RiskAssessment r) => r.News2 >= 5 || r.News2RiseIn12h >= 3;
+                bool GettingWorse(RiskAssessment r) => !r.Stale && (r.News2 >= 5 || r.News2RiseIn12h >= 3);
                 bool GoingHome(Guid id) => expected.TryGetValue(id, out var e) && (e.StatusCode != IpdConstants.AdmissionStatus.Admitted || (e.ExpectedDischargeAt != null && e.ExpectedDischargeAt <= asOf.AddHours(24)));
 
                 var data = new ClinicalBoardData { AsOf = asOf };
@@ -108,9 +109,9 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     new() { Key = "worse", Label = "Getting worse now", Tone = "critical", Hint = "NEWS2 5 or more, or up 3 in 12 h",
                         AdmissionIds = rows.Where(x => GettingWorse(x.Risk)).Select(x => x.Row.AdmissionId).ToList() },
                     new() { Key = "predicted", Label = "Warning before NEWS2 shows it", Tone = "warning", Hint = "Medium or high with NEWS2 still under 5",
-                        AdmissionIds = rows.Where(x => !GettingWorse(x.Risk) && ClinicalTrackRecord.IsAlert(x.Risk.Band)).Select(x => x.Row.AdmissionId).ToList() },
+                        AdmissionIds = rows.Where(x => !x.Risk.Stale && !GettingWorse(x.Risk) && ClinicalTrackRecord.IsAlert(x.Risk.Band)).Select(x => x.Row.AdmissionId).ToList() },
                     new() { Key = "sepsis", Label = "Sepsis screen positive", Tone = "critical", Hint = "qSOFA 2+, or lactate 2+ with fever or abnormal white count",
-                        AdmissionIds = rows.Where(x => x.Risk.SepsisFlag).Select(x => x.Row.AdmissionId).ToList() },
+                        AdmissionIds = rows.Where(x => !x.Risk.Stale && x.Risk.SepsisFlag).Select(x => x.Row.AdmissionId).ToList() },
                     new() { Key = "criticalLabs", Label = "Critical lab results, last 24 h", Tone = "warning", Hint = "Flagged critical by the lab",
                         AdmissionIds = active.Where(a => criticalLabs.Any(c => c.AdmissionId == a.AdmissionId || c.PatientId.Equals(a.PatientId, StringComparison.OrdinalIgnoreCase))).Select(a => a.AdmissionId).ToList() },
                     new() { Key = "noObs", Label = "No vitals for 6+ hours", Tone = "warning", Hint = "Scores are only as fresh as the observations",
@@ -121,8 +122,11 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 foreach (var t in data.Attention) t.Count = t.AdmissionIds.Count;
 
                 int Rank(string band) => band == ClinicalRiskCalculator.High ? 3 : band == ClinicalRiskCalculator.Medium ? 2 : band == ClinicalRiskCalculator.LowMedium ? 1 : 0;
+                // Current scores first; a score from day-old observations goes below them, since it
+                // describes the patient as they were. Those patients still show in "No vitals for 6+ hours".
                 data.Worklist = rows.Select(x => x.Row)
-                    .OrderByDescending(r => Rank(r.Band)).ThenByDescending(r => r.Score).ThenByDescending(r => r.News2).ThenBy(r => r.PatientName)
+                    .OrderBy(r => r.Stale)
+                    .ThenByDescending(r => Rank(r.Band)).ThenByDescending(r => r.Score).ThenByDescending(r => r.News2).ThenBy(r => r.PatientName)
                     .ToList();
 
                 data.Outcomes = await OutcomesAsync(hospitalId, asOf, history, stays, ct);
@@ -251,6 +255,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     QsofaCount = risk.QsofaCount,
                     Calibration = calibration.Select(ClinicalTrackRecord.ToModel).ToList(),
                     ChanceBucket = bucket?.Label,
+                    CalibrationDays = ClinicalBoardShared.HistoryDays,
                     OverStay = ClinicalRiskHistory.Snapshots(a, a.AdmittedAt.AddDays(-1), at)
                         .Select(s => new ClinicalScorePointModel { At = s.At, News2 = s.News2, Total = s.Total }).ToList(),
                     Events = a.Events.Select(e => new ClinicalEventModel { At = e.At, Kind = e.Kind, Detail = e.Detail }).ToList(),

@@ -163,6 +163,28 @@ namespace EasyHMSAPI.UnitTests.HandlerTests
         }
 
         [Test]
+        public void A_group_missing_for_four_weeks_is_not_forecast_to_vanish()
+        {
+            // Women came steadily until 35 days ago; men every day.
+            var events = Enumerable.Range(0, 120).Select(d => (AsOf.AddDays(-d), ((string?)"Male", (int?)35)))
+                .Concat(Enumerable.Range(35, 85).Select(d => (AsOf.AddDays(-d), ((string?)"Female", (int?)35)))).ToList();
+            var female = GetHospitalGrowthHandler.Segments("opd", events, AsOf, 14, 60).Single(s => s.Dimension == "sex" && s.Segment == "Female");
+            Assert.That(female.Next30Days, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void A_place_is_forecast_from_its_own_visits()
+        {
+            var id = Guid.NewGuid();
+            GetHospitalGrowthHandler.Visit V(string pid, int daysAgo) => new(id, pid, AsOf.AddDays(-daysAgo), AsOf.AddDays(-daysAgo), "COMPLETED", null, null);
+            // 90 visits in 90 days, only 6 of them with an address; the hospital expects 30 next month.
+            var visits = Enumerable.Range(0, 84).Select(d => V("x" + d, d)).Concat(Enumerable.Range(0, 6).Select(d => V("p", d * 10))).ToList();
+            var areas = GetHospitalGrowthHandler.Areas(visits, AsOf, 30, _ => "General",
+                pid => pid == "p" ? ("854301", "Purnia", "Purnia", "Bihar") : (null, null, null, null));
+            Assert.That(areas.Single().NextMonthForecast, Is.EqualTo(2), "6 visits in 90 days is about 2 a month, not a share of 30");
+        }
+
+        [Test]
         public void Pincodes_resolve_to_district_and_place()
         {
             var p = EasyHMSAPI.Application.Services.PincodeDirectory.Find("855107");

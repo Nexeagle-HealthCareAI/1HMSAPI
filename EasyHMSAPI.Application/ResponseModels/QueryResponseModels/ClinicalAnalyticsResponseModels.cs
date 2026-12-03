@@ -70,6 +70,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public decimal? ChancePercent { get; set; }
         public bool SepsisFlag { get; set; }
         public DateTime? LastObservationAt { get; set; }
+        /// <summary>The latest observations are over 24 h old: the score describes the patient back then.</summary>
+        public bool Stale { get; set; }
         public List<ClinicalPointModel> TopDrivers { get; set; } = new();
         public List<ClinicalScorePointModel> Last24h { get; set; } = new();
         public int LaceScore { get; set; }
@@ -122,6 +124,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public int QsofaCount { get; set; }
         public List<ClinicalCalibrationModel> Calibration { get; set; } = new();
         public string? ChanceBucket { get; set; }
+        /// <summary>How many days of past scores the calibration counts.</summary>
+        public int CalibrationDays { get; set; }
         public List<ClinicalDataItemModel> DataUsed { get; set; } = new();
         public List<ClinicalScorePointModel> OverStay { get; set; } = new();
         public List<ClinicalEventModel> Events { get; set; } = new();

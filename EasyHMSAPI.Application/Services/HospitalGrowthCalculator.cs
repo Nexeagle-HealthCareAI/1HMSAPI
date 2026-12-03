@@ -59,13 +59,14 @@ namespace EasyHMSAPI.Application.Services
 
             decimal low, high;
             decimal? avgErr = errors.Count > 0 ? Math.Round(errors.Average(e => Math.Abs(e.ErrorPercent)), 1) : null;
-            if (errors.Count >= 3)
+            var ratios = errors.Where(e => e.Forecast > 0).Select(e => e.Actual / e.Forecast).OrderBy(r => r).ToList();
+            if (ratios.Count >= 3)
             {
-                var mean = errors.Average(e => e.ErrorPercent);
-                var sd = (decimal)Math.Sqrt((double)errors.Average(e => (e.ErrorPercent - mean) * (e.ErrorPercent - mean)));
-                var spread = Math.Max(5m, Math.Min(60m, 1.28m * sd)) / 100m; // ~80% of past forecasts fell inside
-                low = total * (1 - spread);
-                high = total * (1 + spread);
+                // The range is what past forecasts actually turned out to be: the 10th to 90th
+                // percentile of actual ÷ forecast, applied to today's forecast. A forecast that has
+                // often been far off gets a wide range, however steady the recent days look.
+                low = total * Quantile(ratios, 0.1m);
+                high = total * Quantile(ratios, 0.9m);
             }
             else
             {
@@ -73,6 +74,8 @@ namespace EasyHMSAPI.Application.Services
                 low = total * (1 - spread);
                 high = total * (1 + spread);
             }
+            low = Math.Min(low, total);
+            high = Math.Max(high, total);
 
             var last = errors.Count > 0 ? errors[0] : default;
             return new HorizonForecast(
@@ -90,6 +93,14 @@ namespace EasyHMSAPI.Application.Services
                 LastErrorPercent: errors.Count > 0 ? Math.Round(last.ErrorPercent, 1) : null,
                 AverageErrorPercent: avgErr,
                 BacktestCount: errors.Count);
+        }
+
+        private static decimal Quantile(IReadOnlyList<decimal> sorted, decimal q)
+        {
+            var pos = q * (sorted.Count - 1);
+            var i = (int)Math.Floor(pos);
+            var j = Math.Min(sorted.Count - 1, i + 1);
+            return sorted[i] + (sorted[j] - sorted[i]) * (pos - i);
         }
 
         public static List<DayCount> ForecastDaily(IReadOnlyList<DayCount> known, DateTime asOf, int days,
