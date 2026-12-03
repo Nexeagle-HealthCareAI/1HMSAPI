@@ -22,6 +22,13 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public List<GrowthJourneyStepModel> Journey { get; set; } = new();
         public List<GrowthBusyHourModel> BusyHours { get; set; } = new();
         public List<GrowthSuggestionModel> Suggestions { get; set; } = new();
+        /// <summary>Cities where people search Doctor Dekho for care but few of them come here.</summary>
+        public List<GrowthDemandGapModel> DemandGaps { get; set; } = new();
+        public List<GrowthDistrictModel> Districts { get; set; } = new();
+        /// <summary>OPD visits and IPD admissions expected by sex and age group.</summary>
+        public List<GrowthSegmentModel> Segments { get; set; } = new();
+        /// <summary>The most common kinds of admission, by specialty and by condition.</summary>
+        public List<GrowthIpdCategoryModel> IpdMix { get; set; } = new();
     }
 
     [ExcludeFromCodeCoverage]
@@ -84,6 +91,73 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public decimal? GrowthPercent { get; set; }
         public decimal NextMonthForecast { get; set; }
         public string? TopSpecialty { get; set; }
+        /// <summary>Doctor Dekho searches made from this city in the last 90 days, across all
+        /// hospitals; null when the area has no city to match on.</summary>
+        public int? Searches90Days { get; set; }
+        /// <summary>Of this area's visits here, how many were booked online.</summary>
+        public int BookedOnline90Days { get; set; }
+        public string? TopSearchedNeed { get; set; }
+        /// <summary>Post office locality for the pincode, from India Post's directory.</summary>
+        public string? Locality { get; set; }
+        public decimal? Latitude { get; set; }
+        public decimal? Longitude { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    public class GrowthDistrictModel
+    {
+        public string District { get; set; } = string.Empty;
+        public string? State { get; set; }
+        public int Visits90Days { get; set; }
+        public int Patients90Days { get; set; }
+        public decimal? GrowthPercent { get; set; }
+        public decimal SharePercent { get; set; }
+        public decimal NextMonthForecast { get; set; }
+        public List<string> TopPlaces { get; set; } = new();
+    }
+
+    [ExcludeFromCodeCoverage]
+    public class GrowthSegmentModel
+    {
+        /// <summary>opd | ipd</summary>
+        public string Kind { get; set; } = string.Empty;
+        /// <summary>sex | age</summary>
+        public string Dimension { get; set; } = string.Empty;
+        public string Segment { get; set; } = string.Empty;
+        public int Last30Days { get; set; }
+        public decimal Next7Days { get; set; }
+        public decimal Next30Days { get; set; }
+        public decimal? ChangePercent { get; set; }
+        public decimal SharePercent { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    public class GrowthIpdCategoryModel
+    {
+        /// <summary>specialty | condition</summary>
+        public string Grouping { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+        public int Admissions90Days { get; set; }
+        public int Previous90Days { get; set; }
+        public decimal? GrowthPercent { get; set; }
+        public decimal Next30Forecast { get; set; }
+        public decimal? MalePercent { get; set; }
+        public decimal? FemalePercent { get; set; }
+        public decimal? Over60Percent { get; set; }
+        public decimal? Under18Percent { get; set; }
+        public decimal? AverageStayDays { get; set; }
+        public List<string> CommonDiagnoses { get; set; } = new();
+    }
+
+    [ExcludeFromCodeCoverage]
+    public class GrowthDemandGapModel
+    {
+        public string City { get; set; } = string.Empty;
+        public string? State { get; set; }
+        public int Searches90Days { get; set; }
+        public int VisitsHere90Days { get; set; }
+        public int BookedOnlineHere90Days { get; set; }
+        public string? TopSearchedNeed { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

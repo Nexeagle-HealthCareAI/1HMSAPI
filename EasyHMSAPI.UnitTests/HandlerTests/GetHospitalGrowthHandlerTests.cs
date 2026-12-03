@@ -42,6 +42,15 @@ namespace EasyHMSAPI.UnitTests.HandlerTests
             }
             db.Appointments.Add(Visit("OLD0", AsOf.AddDays(-1), AppConstants.AppointmentStatus_Cancelled)); // never counted
             db.Admission.Add(new Admission { AdmissionId = Guid.NewGuid(), HospitalId = Hospital, PatientId = "OLD1", AdmissionNo = "A1", AdmittedAt = AsOf.AddDays(-3), PayerType = "TPA", StatusCode = "ADMITTED" });
+            // Two prescriptions with medicines in the last 30 days; one followed by a pharmacy sale.
+            foreach (var (pid, sold) in new[] { ("OLD0", true), ("OLD1", false) })
+            {
+                var rx = new Prescription { PrescriptionId = Guid.NewGuid(), HospitalId = Hospital, PatientId = pid, ApptId = Guid.NewGuid(), CreatedAt = AsOf.AddDays(-5) };
+                db.Prescription.Add(rx);
+                db.PrescriptionMedicine.Add(new PrescriptionMedicine { PresMedicineId = Guid.NewGuid(), PrescriptionId = rx.PrescriptionId, MedicineName = "Paracetamol", CreatedAt = rx.CreatedAt, UpdatedAt = rx.CreatedAt });
+                if (sold) db.BillingChargeEvent.Add(new BillingChargeEvent { ChargeEventId = Guid.NewGuid(), HospitalId = Hospital, PatientId = pid, SourceModule = BillingConstants.SourceModule.PharmacyCounter, ServiceDate = AsOf.AddDays(-4), NetAmount = 40 });
+            }
+            db.AnalyticsEvents.Add(new AnalyticsEvent { EventId = Guid.NewGuid(), EventType = AppConstants.AnalyticsEventType_SearchPerformed, OccurredAt = AsOf.AddDays(-1), City = "Elsewhere", MetadataJson = "{\"city\":\"New colony\"}", SpecialtyId = "general-physician" });
             await db.SaveChangesAsync();
 
             var result = await new GetHospitalGrowthHandler(db).Handle(new GetHospitalGrowthRequestModel { HospitalId = Hospital, AsOf = AsOf }, CancellationToken.None);
@@ -64,6 +73,105 @@ namespace EasyHMSAPI.UnitTests.HandlerTests
             Assert.That(kpi["newPatients"].Value, Is.EqualTo(4));
             Assert.That(kpi["insured"].Value, Is.EqualTo(100));
             Assert.That(kpi["online"].Value, Is.GreaterThan(0));
+            Assert.That(kpi["rxFilledHere"].Value, Is.EqualTo(50));
+            Assert.That(colony.Searches90Days, Is.EqualTo(1), "the city the patient chose wins over the connection's city");
+            Assert.That(colony.TopSearchedNeed, Is.EqualTo("General Physician"));
+            Assert.That(colony.BookedOnline90Days, Is.EqualTo(4));
+            Assert.That(data.Districts.First().District, Is.EqualTo("Kishanganj"), "both pincodes are in Kishanganj district");
+            Assert.That(data.Segments.Any(x => x.Kind == "opd" && x.Dimension == "sex"), Is.True);
+        }
+
+        [Test]
+        public void Searches_are_matched_to_areas_by_city_and_unmet_cities_are_listed()
+        {
+            var areas = new System.Collections.Generic.List<EasyHMSAPI.Application.ResponseModels.QueryResponseModels.GrowthAreaModel>
+            {
+                new() { Label = "Kishanganj · 855107", City = "Kishanganj", Visits90Days = 40 },
+                new() { Label = "855999" },
+            };
+            var searches = Enumerable.Range(0, 6).Select(i => new GetHospitalGrowthHandler.SearchEvent(AsOf, "kishanganj", "Bihar", i < 4 ? "Paediatrics" : "Cardiology"))
+                .Concat(Enumerable.Range(0, 12).Select(_ => new GetHospitalGrowthHandler.SearchEvent(AsOf, "Purnia", "Bihar", "Orthopaedics")))
+                .Append(new GetHospitalGrowthHandler.SearchEvent(AsOf, null, null, "Skin"))
+                .ToList();
+            var visits = new System.Collections.Generic.List<(string? City, bool Online)> { ("Purnia", true), ("Purnia", false), ("Kishanganj", true) };
+
+            var gaps = GetHospitalGrowthHandler.ApplySearchDemand(areas, searches, visits);
+
+            Assert.That(areas[0].Searches90Days, Is.EqualTo(6));
+            Assert.That(areas[0].TopSearchedNeed, Is.EqualTo("Paediatrics"));
+            Assert.That(areas[1].Searches90Days, Is.Null, "no city, nothing to match");
+            Assert.That(gaps.Select(g => g.City), Is.EqualTo(new[] { "Purnia", "kishanganj" }));
+            Assert.That(gaps[0].Searches90Days, Is.EqualTo(12));
+            Assert.That(gaps[0].BookedOnlineHere90Days, Is.EqualTo(1));
+            Assert.That(gaps[0].VisitsHere90Days, Is.EqualTo(2));
+            Assert.That(gaps[0].TopSearchedNeed, Is.EqualTo("Orthopaedics"));
+        }
+
+        [TestCase("{\"city\":\"Purnia\",\"state\":\"Bihar\",\"query\":\"fever\"}", "Purnia", "Bihar")]
+        [TestCase("{\"query\":\"fever\"}", null, null)]
+        [TestCase("not json", null, null)]
+        [TestCase(null, null, null)]
+        public void The_city_a_patient_chose_is_read_from_the_search(string? json, string? city, string? state)
+        {
+            Assert.That(GetHospitalGrowthHandler.MetadataPlace(json), Is.EqualTo((city, state)));
+        }
+
+        [Test]
+        public void Admissions_are_grouped_by_specialty_and_by_condition()
+        {
+            var stays = new System.Collections.Generic.List<GetHospitalGrowthHandler.IpdStay>
+            {
+                new(AsOf.AddDays(-5), AsOf.AddDays(-2), "General Medicine", "A90", "Dengue fever", ("M", 30)),
+                new(AsOf.AddDays(-10), AsOf.AddDays(-6), "General Medicine", "A91", "Dengue haemorrhagic fever", ("F", 64)),
+                new(AsOf.AddDays(-12), null, "Obstetrics", null, "Normal delivery", ("F", 24)),
+                new(AsOf.AddDays(-120), AsOf.AddDays(-118), "General Medicine", "J18", "Pneumonia", ("M", 70)),
+            };
+
+            var mix = GetHospitalGrowthHandler.IpdMix(stays, AsOf);
+
+            var med = mix.Single(c => c.Grouping == "specialty" && c.Category == "General Medicine");
+            Assert.That(med.Admissions90Days, Is.EqualTo(2));
+            Assert.That(med.Previous90Days, Is.EqualTo(1));
+            Assert.That(med.GrowthPercent, Is.EqualTo(100));
+            Assert.That(med.MalePercent, Is.EqualTo(50));
+            Assert.That(med.Over60Percent, Is.EqualTo(50));
+            Assert.That(med.AverageStayDays, Is.EqualTo(3.5m));
+            var infections = mix.Single(c => c.Grouping == "condition" && c.Category == "Infections");
+            Assert.That(infections.Admissions90Days, Is.EqualTo(2));
+            Assert.That(infections.CommonDiagnoses, Has.Count.EqualTo(2));
+            Assert.That(mix.Any(c => c.Grouping == "condition" && c.Category == "Normal delivery"), Is.True, "uncoded diagnoses keep their own words");
+        }
+
+        [Test]
+        public void Segment_forecasts_add_up_to_the_hospital_forecast()
+        {
+            var events = Enumerable.Range(0, 120).SelectMany(d => new[]
+            {
+                (AsOf.AddDays(-d), ((string?)"Male", (int?)35)),
+                (AsOf.AddDays(-d), ((string?)"Female", (int?)35)),
+                (AsOf.AddDays(-d), ((string?)"Female", (int?)70)),
+                (AsOf.AddDays(-d), ((string?)null, (int?)null)),
+            }).ToList();
+
+            var segs = GetHospitalGrowthHandler.Segments("opd", events, AsOf, 28, 120);
+
+            var sex = segs.Where(s => s.Dimension == "sex").ToList();
+            Assert.That(sex.Select(s => s.Segment), Is.EqualTo(new[] { "Male", "Female" }));
+            Assert.That(sex.Sum(s => s.Next30Days), Is.EqualTo(90).Within(1), "three quarters have a sex on record");
+            Assert.That(sex.Single(s => s.Segment == "Female").SharePercent, Is.EqualTo(66.7m).Within(0.1m));
+            Assert.That(segs.Where(s => s.Dimension == "age").Select(s => s.Segment), Is.EqualTo(new[] { "30–44", "70+" }));
+        }
+
+        [Test]
+        public void Pincodes_resolve_to_district_and_place()
+        {
+            var p = EasyHMSAPI.Application.Services.PincodeDirectory.Find("855107");
+            Assert.That(p, Is.Not.Null);
+            Assert.That(p!.District, Is.EqualTo("Kishanganj"));
+            Assert.That(p.State, Is.EqualTo("Bihar"));
+            Assert.That(p.Latitude, Is.Not.Null);
+            Assert.That(EasyHMSAPI.Application.Services.PincodeDirectory.Find("12"), Is.Null);
+            Assert.That(EasyHMSAPI.Application.Services.PincodeDirectory.Count, Is.GreaterThan(19000));
         }
 
         [TestCase(30, "Y", null, 30)]

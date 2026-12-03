@@ -50,13 +50,15 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     .ToList();
                 var visitList = visits.Select(a => new Visit(a.DoctorId, a.PatientId, a.ApptDate.Date, a.StartAt, a.CurrentStatusCode, a.BookingSource, a.ReferredByReferrerId)).ToList();
 
-                var specialtyByDoctor = await SpecialtyByDoctorAsync(visitList.Select(v => v.DoctorId).Distinct().ToList(), ct);
-                string SpecialtyOf(Guid doctorId) => specialtyByDoctor.TryGetValue(doctorId, out var s) ? s : "Other";
-
                 var admissions = await _context.Admission.AsNoTracking()
-                    .Where(a => a.HospitalId == hospitalId && a.AdmittedAt <= asOf.AddDays(1) && a.StatusCode != IpdConstants.AdmissionStatus.Cancelled)
-                    .Select(a => new { a.AdmittedAt, a.PayerType })
+                    .Where(a => a.HospitalId == hospitalId && a.AdmittedAt <= asOf.AddDays(1)
+                                && a.StatusCode != IpdConstants.AdmissionStatus.Cancelled && a.StatusCode != IpdConstants.AdmissionStatus.PreAdmit)
+                    .Select(a => new { a.AdmissionId, a.PatientId, a.PrimaryDoctorId, a.Diagnosis, a.AdmittedAt, a.DischargedAt, a.PayerType })
                     .ToListAsync(ct);
+
+                var specialtyByDoctor = await SpecialtyByDoctorAsync(visitList.Select(v => v.DoctorId)
+                    .Concat(admissions.Where(a => a.PrimaryDoctorId != null).Select(a => a.PrimaryDoctorId!.Value)).Distinct().ToList(), ct);
+                string SpecialtyOf(Guid doctorId) => specialtyByDoctor.TryGetValue(doctorId, out var s) ? s : "Other";
 
                 var visitSeries = HospitalGrowthCalculator.ZeroFilled(visitList.Select(v => v.Date), asOf);
                 var admissionSeries = HospitalGrowthCalculator.ZeroFilled(admissions.Select(a => a.AdmittedAt), asOf);
@@ -122,7 +124,9 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 }
 
                 var patientIds = visitList.Where(v => v.Date > asOf.AddDays(-365) && !string.IsNullOrEmpty(v.PatientId))
-                    .Select(v => v.PatientId!).Distinct().ToList();
+                    .Select(v => v.PatientId!)
+                    .Concat(admissions.Where(a => a.AdmittedAt > asOf.AddDays(-365)).Select(a => a.PatientId))
+                    .Distinct().ToList();
                 var registrations = (await _context.PatientRegistrations.AsNoTracking()
                         .Where(p => p.HospitalId == hospitalId && p.PatientId != null && patientIds.Contains(p.PatientId))
                         .Select(p => new { p.PatientId, p.Pincode, p.City, p.District, p.State, p.Sex, p.Age, p.AgeUnit, p.DateOfBirth })
@@ -133,6 +137,38 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 var monthForecast = data.Forecasts.First(x => x.Key == "month").Total;
                 data.Areas = Areas(visitList, asOf, monthForecast, SpecialtyOf,
                     pid => registrations.TryGetValue(pid, out var r) ? (r.Pincode, r.City, r.District, r.State) : (null, null, null, null));
+
+                var searches = await SearchesAsync(asOf, ct);
+                var visitCities = visitList.Where(v => v.Date > asOf.AddDays(-90) && !string.IsNullOrEmpty(v.PatientId))
+                    .Select(v => (City: registrations.TryGetValue(v.PatientId!.ToLowerInvariant(), out var r) ? r.City : null,
+                                  Online: v.BookingSource == AppConstants.BookingSource_NexeaglePublic))
+                    .ToList();
+                data.DemandGaps = ApplySearchDemand(data.Areas, searches, visitCities);
+
+                (string? Pin, string? City, string? District, string? State) PlaceOf(string pid) =>
+                    registrations.TryGetValue(pid, out var r) ? (r.Pincode, r.City, r.District, r.State) : (null, null, null, null);
+                data.Districts = Districts(visitList, asOf, monthForecast, PlaceOf);
+
+                (string? Sex, int? Age) WhoIs(string? pid) => pid != null && registrations.TryGetValue(pid.ToLowerInvariant(), out var r)
+                    ? (r.Sex, AgeYears(r.Age, r.AgeUnit, r.DateOfBirth, asOf)) : (null, null);
+                var opdPeople = visitList.Where(v => v.Date > asOf.AddDays(-365)).Select(v => (v.Date, Who: WhoIs(v.PatientId))).ToList();
+                var ipdPeople = admissions.Where(a => a.AdmittedAt > asOf.AddDays(-365)).Select(a => (a.AdmittedAt.Date, Who: WhoIs(a.PatientId))).ToList();
+                data.Segments = Segments("opd", opdPeople, asOf, data.Forecasts.First(x => x.Key == "week").Total, monthForecast)
+                    .Concat(Segments("ipd", ipdPeople, asOf, data.Forecasts.First(x => x.Key == "week").Admissions, data.Forecasts.First(x => x.Key == "month").Admissions))
+                    .ToList();
+
+                var admissionIds = admissions.Where(a => a.AdmittedAt > asOf.AddDays(-365)).Select(a => a.AdmissionId).ToList();
+                var icd = (await _context.DischargeSummary.AsNoTracking()
+                        .Where(d => admissionIds.Contains(d.AdmissionId))
+                        .Select(d => new { d.AdmissionId, d.FinalDiagnosisIcd10Code, d.FinalDiagnosis })
+                        .ToListAsync(ct))
+                    .GroupBy(d => d.AdmissionId).ToDictionary(g => g.Key, g => g.First());
+                data.IpdMix = IpdMix(admissions.Where(a => a.AdmittedAt > asOf.AddDays(-365)).Select(a => new IpdStay(
+                        a.AdmittedAt, a.DischargedAt,
+                        a.PrimaryDoctorId is Guid d ? SpecialtyOf(d) : "Not recorded",
+                        icd.TryGetValue(a.AdmissionId, out var ds) ? ds.FinalDiagnosisIcd10Code : null,
+                        icd.TryGetValue(a.AdmissionId, out var ds2) && !string.IsNullOrWhiteSpace(ds2.FinalDiagnosis) ? ds2.FinalDiagnosis : a.Diagnosis,
+                        WhoIs(a.PatientId))).ToList(), asOf);
 
                 data.Pyramid = Pyramid(visitList, asOf, pid => registrations.TryGetValue(pid, out var r) ? (r.Sex, AgeYears(r.Age, r.AgeUnit, r.DateOfBirth, asOf)) : (null, null));
 
@@ -157,6 +193,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
 
                 data.Kpis = Kpis(visitList, firstVisit, admissions.Select(a => (a.AdmittedAt, a.PayerType)).ToList(),
                     invoices.Where(i => i.FinalizedAt != null).Select(i => (i.CreatedAt, i.NetAmount ?? 0m)).ToList(), asOf);
+                data.Kpis.AddRange(await InHouseKpisAsync(hospitalId, asOf, ct));
 
                 var tokens = await _context.AppointmentTokens.AsNoTracking()
                     .Where(t => t.HospitalId == hospitalId && t.TokenDate > asOf.AddDays(-84) && t.TokenDate <= asOf)
@@ -232,6 +269,142 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             return result;
         }
 
+        public sealed record SearchEvent(DateTime At, string? City, string? State, string? Need);
+
+        /// <summary>Doctor Dekho searches in the last 90 days, with the city the patient chose
+        /// (sent with the search since Dec 2026) or, failing that, the city their connection
+        /// came from. Searches are counted across all hospitals: they measure demand in a place.</summary>
+        private async Task<List<SearchEvent>> SearchesAsync(DateTime asOf, CancellationToken ct)
+        {
+            var rows = await _context.AnalyticsEvents.AsNoTracking()
+                .Where(e => e.EventType == AppConstants.AnalyticsEventType_SearchPerformed && !e.IsAutomated
+                            && e.OccurredAt > asOf.AddDays(-90) && e.OccurredAt <= asOf.AddDays(1))
+                .Select(e => new { e.OccurredAt, e.City, e.Region, e.SpecialtyId, e.MetadataJson })
+                .ToListAsync(ct);
+            if (rows.Count == 0) return new();
+            var names = (await _context.MedicalSpecialities.AsNoTracking()
+                    .Where(m => m.PatientFacingCategory != null)
+                    .Select(m => new { m.PatientFacingCategory, m.PatientFacingName })
+                    .ToListAsync(ct))
+                .GroupBy(m => m.PatientFacingCategory!.Trim().ToLowerInvariant())
+                .ToDictionary(g => g.Key, g => g.First().PatientFacingName ?? g.First().PatientFacingCategory!);
+            return rows.Select(r =>
+            {
+                var (city, state) = MetadataPlace(r.MetadataJson);
+                var id = r.SpecialtyId?.Trim();
+                string? need = string.IsNullOrEmpty(id) ? null
+                    : names.TryGetValue(id.ToLowerInvariant(), out var n) ? n
+                    : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(id.Replace('-', ' ').Replace('_', ' ').ToLowerInvariant());
+                return new SearchEvent(r.OccurredAt, city ?? r.City, state ?? r.Region, need);
+            }).ToList();
+        }
+
+        public static (string? City, string? State) MetadataPlace(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return (null, null);
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                string? Get(string key) => doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()!.Trim() : null;
+                return (Get("city"), Get("state"));
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return (null, null);
+            }
+        }
+
+        private static string CityKey(string? city) => (city ?? string.Empty).Trim().ToLowerInvariant();
+
+        /// <summary>Fills each area's search count and top searched need, and lists the cities
+        /// where many people search but few come here.</summary>
+        public static List<GrowthDemandGapModel> ApplySearchDemand(List<GrowthAreaModel> areas, List<SearchEvent> searches, List<(string? City, bool Online)> visitsHere90)
+        {
+            var byCity = searches.Where(s => !string.IsNullOrWhiteSpace(s.City)).GroupBy(s => CityKey(s.City)).ToDictionary(g => g.Key, g => g.ToList());
+            string? TopNeed(List<SearchEvent> list) => list.Where(s => s.Need != null).GroupBy(s => s.Need!).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+
+            foreach (var a in areas)
+            {
+                if (string.IsNullOrWhiteSpace(a.City)) continue;
+                var list = byCity.TryGetValue(CityKey(a.City), out var l) ? l : new List<SearchEvent>();
+                a.Searches90Days = list.Count;
+                a.TopSearchedNeed = TopNeed(list);
+            }
+
+            var here = visitsHere90.Where(v => !string.IsNullOrWhiteSpace(v.City)).GroupBy(v => CityKey(v.City))
+                .ToDictionary(g => g.Key, g => (Visits: g.Count(), Online: g.Count(v => v.Online)));
+            return byCity
+                .Where(kv => kv.Value.Count >= 5)
+                .Select(kv =>
+                {
+                    var h = here.TryGetValue(kv.Key, out var x) ? x : (Visits: 0, Online: 0);
+                    var first = kv.Value.First(s => !string.IsNullOrWhiteSpace(s.City));
+                    return new GrowthDemandGapModel
+                    {
+                        City = first.City!.Trim(),
+                        State = kv.Value.Select(s => s.State).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)),
+                        Searches90Days = kv.Value.Count,
+                        VisitsHere90Days = h.Visits,
+                        BookedOnlineHere90Days = h.Online,
+                        TopSearchedNeed = TopNeed(kv.Value),
+                    };
+                })
+                .Where(g => g.BookedOnlineHere90Days < g.Searches90Days)
+                .OrderByDescending(g => g.Searches90Days - g.BookedOnlineHere90Days)
+                .Take(8)
+                .ToList();
+        }
+
+        /// <summary>How much of what doctors here prescribe is done here. There is no link from a
+        /// pharmacy sale or a lab order back to the prescription, so the match is by patient: a
+        /// pharmacy counter sale within 3 days, or a lab order within 7 days.</summary>
+        private async Task<List<GrowthKpiModel>> InHouseKpisAsync(Guid hospitalId, DateTime asOf, CancellationToken ct)
+        {
+            var from = asOf.AddDays(-60);
+            var rx = await _context.Prescription.AsNoTracking()
+                .Where(p => p.HospitalId == hospitalId && p.CreatedAt > from && p.CreatedAt <= asOf.AddDays(1) && p.PatientId != null)
+                .Select(p => new
+                {
+                    p.PatientId, p.CreatedAt,
+                    Meds = _context.PrescriptionMedicine.Any(m => m.PrescriptionId == p.PrescriptionId),
+                    Tests = _context.PrescriptionInvestigation.Any(i => i.PrescriptionId == p.PrescriptionId),
+                })
+                .ToListAsync(ct);
+            if (rx.Count == 0) return new();
+            var patients = rx.Select(r => r.PatientId!).Distinct().ToList();
+            var sales = await _context.BillingChargeEvent.AsNoTracking()
+                .Where(c => c.HospitalId == hospitalId && c.SourceModule == BillingConstants.SourceModule.PharmacyCounter
+                            && c.ServiceDate > from && c.PatientId != null && patients.Contains(c.PatientId))
+                .Select(c => new { c.PatientId, c.ServiceDate })
+                .ToListAsync(ct);
+            var labs = await _context.PathologyOrder.AsNoTracking()
+                .Where(o => o.HospitalId == hospitalId && o.OrderDate > from && patients.Contains(o.PatientId))
+                .Select(o => new { o.PatientId, o.OrderDate })
+                .ToListAsync(ct);
+            var salesBy = sales.GroupBy(s => s.PatientId!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Select(x => x.ServiceDate).ToList());
+            var labsBy = labs.GroupBy(s => s.PatientId.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Select(x => x.OrderDate).ToList());
+
+            bool Within(Dictionary<string, List<DateTime>> map, string pid, DateTime at, int days) =>
+                map.TryGetValue(pid.ToLowerInvariant(), out var list) && list.Any(d => d >= at.Date && d <= at.AddDays(days));
+            decimal? Share(int part, int whole) => whole == 0 ? null : Math.Round(part * 100m / whole, 1);
+            GrowthKpiModel Kpi(string key, string label, bool tests, int days, string note)
+            {
+                var now = rx.Where(r => (tests ? r.Tests : r.Meds) && r.CreatedAt > asOf.AddDays(-30)).ToList();
+                var before = rx.Where(r => (tests ? r.Tests : r.Meds) && r.CreatedAt <= asOf.AddDays(-30)).ToList();
+                var map = tests ? labsBy : salesBy;
+                var a = Share(now.Count(r => Within(map, r.PatientId!, r.CreatedAt, days)), now.Count);
+                var b = Share(before.Count(r => Within(map, r.PatientId!, r.CreatedAt, days)), before.Count);
+                return new GrowthKpiModel { Key = key, Label = label, Value = a, Unit = "percent", Change = a == null || b == null ? null : Math.Round(a.Value - b.Value, 1), ChangeUnit = "points", Note = note };
+            }
+            return new List<GrowthKpiModel>
+            {
+                Kpi("rxFilledHere", "Prescriptions filled here", false, 3, "pharmacy sale to the patient within 3 days"),
+                Kpi("testsDoneHere", "Advised tests done here", true, 7, "lab order for the patient within 7 days"),
+            };
+        }
+
         public static List<GrowthDriverModel> Drivers(HorizonForecast f, int days, DateTime asOf,
             List<(Guid DoctorId, DateTime From, DateTime To)> leaves, Dictionary<Guid, string> names, List<Visit> visits)
         {
@@ -285,23 +458,210 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     var city = g.Select(x => x.p.City).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))?.Trim();
                     var district = g.Select(x => x.p.District).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))?.Trim();
                     var pin = g.Select(x => x.Pin).FirstOrDefault(c => c != null);
+                    var place = PincodeDirectory.Find(pin);
                     return new GrowthAreaModel
                     {
                         Pincode = pin,
                         City = city,
-                        District = district,
-                        State = g.Select(x => x.p.State).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))?.Trim(),
-                        Label = string.Join(" · ", new[] { city ?? district, pin }.Where(s => !string.IsNullOrWhiteSpace(s))),
+                        District = district ?? place?.District,
+                        State = g.Select(x => x.p.State).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c))?.Trim() ?? place?.State,
+                        Locality = place?.Locality,
+                        Latitude = place?.Latitude,
+                        Longitude = place?.Longitude,
+                        Label = string.Join(" · ", new[] { city ?? place?.Locality ?? district, pin }.Where(s => !string.IsNullOrWhiteSpace(s))),
                         Visits90Days = now.Count,
                         Patients90Days = now.Select(x => x.v.PatientId!.ToLowerInvariant()).Distinct().Count(),
                         GrowthPercent = before > 0 ? Math.Round((now.Count - before) * 100m / before, 1) : null,
                         NextMonthForecast = total90 > 0 ? Math.Round(monthForecast * now.Count / total90) : 0,
                         TopSpecialty = now.GroupBy(x => specialtyOf(x.v.DoctorId)).OrderByDescending(s => s.Count()).Select(s => s.Key).FirstOrDefault(),
+                        BookedOnline90Days = now.Count(x => x.v.BookingSource == AppConstants.BookingSource_NexeaglePublic),
                     };
                 })
                 .Where(a => a.Visits90Days > 0)
                 .OrderByDescending(a => a.Visits90Days)
                 .Take(15)
+                .ToList();
+        }
+
+        /// <summary>Visits rolled up by district: from the patient's record, or from the pincode
+        /// when the district was left blank.</summary>
+        public static List<GrowthDistrictModel> Districts(List<Visit> visits, DateTime asOf, decimal monthForecast,
+            Func<string, (string? Pin, string? City, string? District, string? State)> place)
+        {
+            var rows = visits.Where(v => v.Date > asOf.AddDays(-180) && !string.IsNullOrEmpty(v.PatientId)).Select(v =>
+            {
+                var p = place(v.PatientId!.ToLowerInvariant());
+                var dir = PincodeDirectory.Find(p.Pin);
+                var district = (string.IsNullOrWhiteSpace(p.District) ? dir?.District : p.District)?.Trim();
+                var town = (string.IsNullOrWhiteSpace(p.City) ? dir?.Locality : p.City)?.Trim();
+                return new { v, District = district, State = (string.IsNullOrWhiteSpace(p.State) ? dir?.State : p.State)?.Trim(), Town = town };
+            }).Where(x => !string.IsNullOrWhiteSpace(x.District)).ToList();
+            var total90 = rows.Count(x => x.v.Date > asOf.AddDays(-90));
+            var ti = CultureInfo.InvariantCulture.TextInfo;
+            return rows.GroupBy(x => x.District!.ToLowerInvariant())
+                .Select(g =>
+                {
+                    var now = g.Where(x => x.v.Date > asOf.AddDays(-90)).ToList();
+                    var before = g.Count(x => x.v.Date <= asOf.AddDays(-90));
+                    return new GrowthDistrictModel
+                    {
+                        District = ti.ToTitleCase(g.First().District!.ToLowerInvariant()),
+                        State = g.Select(x => x.State).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)),
+                        Visits90Days = now.Count,
+                        Patients90Days = now.Select(x => x.v.PatientId!.ToLowerInvariant()).Distinct().Count(),
+                        GrowthPercent = before > 0 ? Math.Round((now.Count - before) * 100m / before, 1) : null,
+                        SharePercent = total90 > 0 ? Math.Round(now.Count * 100m / total90, 1) : 0,
+                        NextMonthForecast = total90 > 0 ? Math.Round(monthForecast * now.Count / total90) : 0,
+                        TopPlaces = now.Where(x => !string.IsNullOrWhiteSpace(x.Town)).GroupBy(x => ti.ToTitleCase(x.Town!.ToLowerInvariant()))
+                            .OrderByDescending(t => t.Count()).Take(3).Select(t => $"{t.Key} ({t.Count()})").ToList(),
+                    };
+                })
+                .Where(d => d.Visits90Days > 0)
+                .OrderByDescending(d => d.Visits90Days)
+                .Take(12)
+                .ToList();
+        }
+
+        public static string? SexGroup(string? sex)
+        {
+            var s = (sex ?? string.Empty).Trim().ToUpperInvariant();
+            return s.StartsWith("M") ? "Male" : s.StartsWith("F") ? "Female" : s.Length > 0 ? "Other" : null;
+        }
+
+        public static string? AgeGroup(int? age) =>
+            age == null ? null : Array.Find(Bands, b => age >= b.Min && age <= b.Max).Band;
+
+        /// <summary>Visits or admissions expected next week and next month for each sex and age
+        /// group. Each group gets its own forecast (its own weekday pattern and trend); the groups
+        /// are then scaled so they add up to the hospital's overall forecast. People with no sex
+        /// or age on record are left out of that dimension.</summary>
+        public static List<GrowthSegmentModel> Segments(string kind, List<(DateTime Date, (string? Sex, int? Age) Who)> events, DateTime asOf, decimal total7, decimal total30)
+        {
+            var result = new List<GrowthSegmentModel>();
+            foreach (var (dimension, keyOf, order) in new (string, Func<(string? Sex, int? Age), string?>, string[])[]
+                     {
+                         ("sex", w => SexGroup(w.Sex), new[] { "Male", "Female", "Other" }),
+                         ("age", w => AgeGroup(w.Age), Bands.Select(b => b.Band).ToArray()),
+                     })
+            {
+                var groups = events.Select(e => (e.Date, Key: keyOf(e.Who))).Where(e => e.Key != null).GroupBy(e => e.Key!).ToList();
+                if (groups.Count == 0) continue;
+                var known = events.Count(e => keyOf(e.Who) != null);
+                var coverage = events.Count == 0 ? 0m : (decimal)known / events.Count;
+                var rows = groups.Select(g =>
+                {
+                    var series = HospitalGrowthCalculator.ZeroFilled(g.Select(e => e.Date), asOf);
+                    return new
+                    {
+                        g.Key,
+                        Last30 = g.Count(e => e.Date > asOf.AddDays(-30)),
+                        F7 = HospitalGrowthCalculator.ForecastDaily(series, asOf, 7, out _, out _, out _).Sum(d => d.Count),
+                        F30 = HospitalGrowthCalculator.ForecastDaily(series, asOf, 30, out _, out _, out _).Sum(d => d.Count),
+                    };
+                }).ToList();
+                decimal sum7 = rows.Sum(r => r.F7), sum30 = rows.Sum(r => r.F30);
+                var scale7 = sum7 > 0 ? total7 * coverage / sum7 : 0m;
+                var scale30 = sum30 > 0 ? total30 * coverage / sum30 : 0m;
+                foreach (var r in rows.OrderBy(r => Array.IndexOf(order, r.Key)))
+                {
+                    var n30 = Math.Round(r.F30 * scale30);
+                    result.Add(new GrowthSegmentModel
+                    {
+                        Kind = kind, Dimension = dimension, Segment = r.Key, Last30Days = r.Last30,
+                        Next7Days = Math.Round(r.F7 * scale7), Next30Days = n30,
+                        ChangePercent = r.Last30 > 0 ? Math.Round((n30 - r.Last30) * 100m / r.Last30, 1) : null,
+                        SharePercent = rows.Sum(x => x.F30) > 0 ? Math.Round(r.F30 * 100m / rows.Sum(x => x.F30), 1) : 0,
+                    });
+                }
+            }
+            return result;
+        }
+
+        public sealed record IpdStay(DateTime AdmittedAt, DateTime? DischargedAt, string Specialty, string? Icd10, string? Diagnosis, (string? Sex, int? Age) Who);
+
+        /// <summary>ICD-10 chapter of a code, in plain words.</summary>
+        public static string? IcdChapter(string? code)
+        {
+            var c = (code ?? string.Empty).Trim().ToUpperInvariant();
+            if (c.Length < 3 || !char.IsLetter(c[0]) || !int.TryParse(c.Substring(1, 2), out var n)) return null;
+            return c[0] switch
+            {
+                'A' or 'B' => "Infections",
+                'C' => "Cancers and tumours",
+                'D' => n <= 48 ? "Cancers and tumours" : "Blood and immune disorders",
+                'E' => "Diabetes, thyroid and metabolism",
+                'F' => "Mental health",
+                'G' => "Brain and nerves",
+                'H' => n <= 59 ? "Eye" : "Ear",
+                'I' => "Heart and circulation",
+                'J' => "Lungs and breathing",
+                'K' => "Digestive system",
+                'L' => "Skin",
+                'M' => "Bones, joints and muscles",
+                'N' => "Kidney and urinary",
+                'O' => "Pregnancy and childbirth",
+                'P' => "Newborn conditions",
+                'Q' => "Birth defects",
+                'R' => "Symptoms awaiting diagnosis",
+                'S' or 'T' => "Injuries and poisoning",
+                'V' or 'W' or 'X' or 'Y' => "Accidents and external causes",
+                'Z' => "Check-ups and other reasons",
+                _ => null,
+            };
+        }
+
+        private static string? CleanDiagnosis(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            var t = Regex.Replace(text.Trim(), @"\s+", " ").TrimEnd('.', ',', ';');
+            if (t.Length > 60) t = t[..60].TrimEnd() + "…";
+            return char.ToUpperInvariant(t[0]) + t[1..].ToLowerInvariant();
+        }
+
+        /// <summary>The most common kinds of admission, grouped two ways: by the admitting doctor's
+        /// specialty, and by condition (the ICD-10 chapter of the discharge diagnosis when it was
+        /// coded, otherwise the diagnosis as written).</summary>
+        public static List<GrowthIpdCategoryModel> IpdMix(List<IpdStay> stays, DateTime asOf)
+        {
+            List<GrowthIpdCategoryModel> Group(string grouping, Func<IpdStay, string?> keyOf)
+            {
+                return stays.Select(s => (s, Key: keyOf(s))).Where(x => x.Key != null)
+                    .GroupBy(x => x.Key!, StringComparer.OrdinalIgnoreCase)
+                    .Select(g =>
+                    {
+                        var list = g.Select(x => x.s).ToList();
+                        var now = list.Where(s => s.AdmittedAt > asOf.AddDays(-90)).ToList();
+                        var before = list.Count(s => s.AdmittedAt <= asOf.AddDays(-90) && s.AdmittedAt > asOf.AddDays(-180));
+                        var series = HospitalGrowthCalculator.ZeroFilled(list.Select(s => s.AdmittedAt), asOf);
+                        var withSex = now.Where(s => SexGroup(s.Who.Sex) != null).ToList();
+                        var withAge = now.Where(s => s.Who.Age != null).ToList();
+                        var stayed = now.Where(s => s.DischargedAt != null).Select(s => (s.DischargedAt!.Value - s.AdmittedAt).TotalDays).ToList();
+                        decimal? Pct(int part, int whole) => whole == 0 ? null : Math.Round(part * 100m / whole, 1);
+                        return new GrowthIpdCategoryModel
+                        {
+                            Grouping = grouping,
+                            Category = g.Key,
+                            Admissions90Days = now.Count,
+                            Previous90Days = before,
+                            GrowthPercent = before > 0 ? Math.Round((now.Count - before) * 100m / before, 1) : null,
+                            Next30Forecast = series.Count == 0 ? 0 : HospitalGrowthCalculator.ForecastDaily(series, asOf, 30, out _, out _, out _).Sum(d => d.Count),
+                            MalePercent = Pct(withSex.Count(s => SexGroup(s.Who.Sex) == "Male"), withSex.Count),
+                            FemalePercent = Pct(withSex.Count(s => SexGroup(s.Who.Sex) == "Female"), withSex.Count),
+                            Over60Percent = Pct(withAge.Count(s => s.Who.Age >= 60), withAge.Count),
+                            Under18Percent = Pct(withAge.Count(s => s.Who.Age < 18), withAge.Count),
+                            AverageStayDays = stayed.Count == 0 ? null : Math.Round((decimal)stayed.Average(), 1),
+                            CommonDiagnoses = grouping == "condition" && IcdChapter(g.First().s.Icd10) == null ? new()
+                                : now.Select(s => CleanDiagnosis(s.Diagnosis)).Where(d => d != null).GroupBy(d => d!)
+                                    .OrderByDescending(d => d.Count()).Take(3).Select(d => $"{d.Key} ({d.Count()})").ToList(),
+                        };
+                    })
+                    .Where(c => c.Admissions90Days > 0)
+                    .OrderByDescending(c => c.Admissions90Days)
+                    .Take(10)
+                    .ToList();
+            }
+            return Group("specialty", s => s.Specialty)
+                .Concat(Group("condition", s => IcdChapter(s.Icd10) ?? CleanDiagnosis(s.Diagnosis)))
                 .ToList();
         }
 
@@ -469,6 +829,24 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Kind = "season",
                     Title = $"Plan {s.Specialty} rosters for {CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(nextMonth)}",
                     Evidence = $"{s.Specialty} is usually {(s.MonthIndex[nextMonth - 1] - 1m) * 100m:0}% busier than its average month in {CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(nextMonth)}, across all years of visits.",
+                });
+
+            var gap = data.DemandGaps.FirstOrDefault(g => g.Searches90Days >= 20);
+            if (gap != null)
+                list.Add(new()
+                {
+                    Kind = "demand",
+                    Title = $"Meet the demand in {gap.City}",
+                    Evidence = $"{gap.Searches90Days} Doctor Dekho searches from {gap.City} in 90 days{(gap.TopSearchedNeed != null ? $", most often for {gap.TopSearchedNeed}" : "")}; {gap.BookedOnlineHere90Days} of them booked here online, and {gap.VisitsHere90Days} visits came from there in all.",
+                });
+
+            var filled = data.Kpis.FirstOrDefault(k => k.Key == "rxFilledHere");
+            if (filled?.Value is decimal fv && fv < 60)
+                list.Add(new()
+                {
+                    Kind = "pharmacy",
+                    Title = "Offer to fill prescriptions before patients leave",
+                    Evidence = $"Only {fv:0}% of prescriptions in the last 30 days were followed by a sale at the hospital pharmacy within 3 days.",
                 });
 
             var noShow = data.Kpis.FirstOrDefault(k => k.Key == "noShow");
