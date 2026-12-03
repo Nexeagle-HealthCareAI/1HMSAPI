@@ -19,6 +19,10 @@ namespace EasyHMSAPI.Application.Services
         public string PublicKey { get; init; } = string.Empty;
         /// <summary>Base64 of 32 random bytes.</summary>
         public string Nonce { get; init; } = string.Empty;
+        /// <summary>The public key as a Fidelius peer reads it: X.509 SubjectPublicKeyInfo with the
+        /// curve's explicit parameters (MIIBMTCB6g...). This is what goes in keyValue; a peer such as
+        /// the ABHA app cannot read the bare point and so cannot decrypt anything sent with it.</summary>
+        public string X509PublicKey => AbdmFidelius.ToX509(PublicKey);
     }
 
     /// <summary>
@@ -110,6 +114,17 @@ namespace EasyHMSAPI.Application.Services
             return System.Text.Encoding.UTF8.GetString(plain);
         }
 
+        /// <summary>Wraps a public key (raw point, base64) as X.509 SubjectPublicKeyInfo with explicit
+        /// curve25519 parameters, the encoding Fidelius (BouncyCastle Java) produces. A key that is
+        /// already wrapped is returned re-encoded the same way.</summary>
+        public static string ToX509(string publicKey)
+        {
+            var point = DecodePublicKey(publicKey);
+            var parameters = new ECPublicKeyParameters(point, new ECDomainParameters(Domain));
+            var info = Org.BouncyCastle.X509.SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(parameters);
+            return Convert.ToBase64String(info.GetDerEncoded());
+        }
+
         /// <summary>The x coordinate of (our private key × their public key), 32 bytes, base64.
         /// Exposed so a known-answer test can pin the curve arithmetic.</summary>
         public static string SharedSecret(string ourPrivateKey, string theirPublicKey) =>
@@ -139,18 +154,23 @@ namespace EasyHMSAPI.Application.Services
             return shared.AffineXCoord.GetEncoded();
         }
 
-        /// <summary>Peers send the public key either as the raw point or wrapped as X.509
-        /// SubjectPublicKeyInfo; both are accepted. A point not on the curve is refused.</summary>
+        /// <summary>Peers send the public key as the raw point or wrapped as X.509 SubjectPublicKeyInfo,
+        /// with the named curve or with explicit parameters. Every form ends with the 65-byte
+        /// uncompressed point, so that is what is read (NHA's interop advice). A point not on the curve
+        /// is refused.</summary>
         private static ECPoint DecodePublicKey(string publicKey)
         {
             var bytes = Convert.FromBase64String(publicKey);
             try
             {
-                if ((bytes.Length == 65 && bytes[0] == 0x04) || (bytes.Length == 33 && (bytes[0] == 0x02 || bytes[0] == 0x03)))
+                if (bytes.Length == 33 && (bytes[0] == 0x02 || bytes[0] == 0x03))
                     return Domain.Curve.DecodePoint(bytes);
-                var parsed = PublicKeyFactory.CreateKey(bytes) as ECPublicKeyParameters
-                    ?? throw new CryptographicException("The public key is not an elliptic curve key.");
-                return Domain.Curve.DecodePoint(parsed.Q.GetEncoded(false));
+                if (bytes.Length < 65 || bytes[^65] != 0x04)
+                    throw new CryptographicException("The public key does not end with an uncompressed curve point.");
+                var point = Domain.Curve.DecodePoint(bytes.AsSpan(bytes.Length - 65).ToArray());
+                if (!point.IsValid())
+                    throw new CryptographicException("The public key is not a point on curve25519.");
+                return point;
             }
             catch (Exception ex) when (ex is not CryptographicException)
             {

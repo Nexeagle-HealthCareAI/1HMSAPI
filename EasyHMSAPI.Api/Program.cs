@@ -189,6 +189,15 @@ builder.Services.AddScoped<IHealthArticleStatsService, HealthArticleStatsService
 builder.Services.AddScoped<IHealthWikiNotifier, HealthWikiNotifier>();
 builder.Services.AddScoped<IHealthWikiMaintenanceService, HealthWikiMaintenanceService>();
 builder.Services.AddScoped<IHealthWikiTopicService, HealthWikiTopicService>();
+// Unclaimed doctors on Doctor Dekho (/public/unclaimed, /public/help-calls, /internal/unclaimed).
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedPublicService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedPublicService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedAdminService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedAdminService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedJobRunner, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedJobRunner>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedClaimService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedClaimService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IUnclaimedTodayService, EasyHMSAPI.Application.Services.Unclaimed.UnclaimedTodayService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IPartnerDirectory, EasyHMSAPI.Application.Services.Unclaimed.PartnerDirectory>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Unclaimed.IDoctorDekhoOverviewService, EasyHMSAPI.Application.Services.Unclaimed.DoctorDekhoOverviewService>();
+builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.Unclaimed.IDoctorDekhoRefresher, EasyHMSAPI.Application.Services.Unclaimed.DoctorDekhoRefresher>();
 builder.Services.AddScoped<IHealthWikiHandoffService, HealthWikiHandoffService>();
 builder.Services.AddSingleton<IHealthWikiImageStore, HealthWikiImageStore>();
 builder.Services.AddScoped<IHealthWikiImageService, HealthWikiImageService>();
@@ -226,7 +235,9 @@ builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.HealthWikiMa
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.TrackingRetentionBackgroundService>();
 // Visit reminders and the after-visit message (Vita vision, Phase 4); off until the JobSettings row 'VisitMessages' is switched on.
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.VisitMessagesBackgroundService>();
+builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.UnclaimedDoctorsBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmHiuSweepBackgroundService>();
+builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmAutoLinkBackgroundService>();
 // ABDM M1: ABHA creation (Aadhaar-OTP) + existing-ABHA login (Mobile/Aadhaar-OTP).
 // Own client with a 30 s timeout: the default 100 s turned a dead ABDM endpoint into a 100 s hang
 // at the counter. 30 s still leaves room for Aadhaar OTP calls, which go through UIDAI.
@@ -241,7 +252,9 @@ builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.Interfaces.IAbdmP
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.IAbdmExchangeLog, EasyHMSAPI.Application.Services.AbdmExchangeLog>();
 builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.Interfaces.IAbdmHieService, EasyHMSAPI.Application.Services.Implementations.AbdmHieService>(AbdmClient);
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.IAbdmLinkingService, EasyHMSAPI.Application.Services.AbdmLinkingService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.IAbdmAutoLinkService, EasyHMSAPI.Application.Services.AbdmAutoLinkService>();
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.IAbdmUserLinkingService, EasyHMSAPI.Application.Services.AbdmUserLinkingService>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Fhir.IAbdmDocumentFiles, EasyHMSAPI.Application.Services.Fhir.AbdmDocumentFiles>();
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.Fhir.IAbdmRecordSource, EasyHMSAPI.Application.Services.Fhir.AbdmRecordSource>();
 builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.IAbdmDataPushClient, EasyHMSAPI.Application.Services.AbdmDataPushClient>(AbdmClient)
     .ConfigurePrimaryHttpMessageHandler(EasyHMSAPI.Application.Services.AbdmDataPushClient.CreateHandler);

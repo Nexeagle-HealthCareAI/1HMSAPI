@@ -241,6 +241,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<WeaningAssessment> WeaningAssessment { get; set; }
         public DbSet<EarlyWarningScore> EarlyWarningScore { get; set; }
         public DbSet<RapidResponseActivation> RapidResponseActivation { get; set; }
+        public DbSet<ClinicalPredictionFeedback> ClinicalPredictionFeedback { get; set; }
         public DbSet<DeviceAssignment> DeviceAssignment { get; set; }
         public DbSet<DeviceCareBundleCheck> DeviceCareBundleCheck { get; set; }
         public DbSet<InfectionEvent> InfectionEvent { get; set; }
@@ -253,6 +254,17 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<HealthArticleRevision> HealthArticleRevisions { get; set; }
         public DbSet<HealthWikiAudit> HealthWikiAudits { get; set; }
         public DbSet<HealthWikiTopicRequest> HealthWikiTopicRequests { get; set; }
+        // Unclaimed doctors on Doctor Dekho (never read by /public/doctors or partner booking).
+        public DbSet<UnclaimedClinic> UnclaimedClinics { get; set; }
+        public DbSet<UnclaimedDoctor> UnclaimedDoctors { get; set; }
+        public DbSet<UnclaimedChamber> UnclaimedChambers { get; set; }
+        public DbSet<AppointmentRequest> AppointmentRequests { get; set; }
+        public DbSet<AppointmentRequestEvent> AppointmentRequestEvents { get; set; }
+        public DbSet<ClinicRequestLink> ClinicRequestLinks { get; set; }
+        public DbSet<UnclaimedLead> UnclaimedLeads { get; set; }
+        public DbSet<HelpCall> HelpCalls { get; set; }
+        public DbSet<HelpCallEvent> HelpCallEvents { get; set; }
+        public DbSet<DoctorClaim> DoctorClaims { get; set; }
         public DbSet<HealthArticleAccessLink> HealthArticleAccessLinks { get; set; }
         public DbSet<ContributorOtp> ContributorOtps { get; set; }
         public DbSet<HealthArticleReview> HealthArticleReviews { get; set; }
@@ -314,6 +326,13 @@ namespace EasyHMSAPI.Domain.Context
             modelBuilder.Entity<HospitalUser>().ToTable("HospitalUsers");
             modelBuilder.Entity<HospitalProfileStatus>().ToTable("HospitalProfileStatus");
             modelBuilder.Entity<HospitalSetting>().ToTable("HospitalSettings");
+
+            // GPS positions are DECIMAL(9,6) in the database. Without this, EF sends them with 2 decimal places and a saved map pin
+            // moves by several hundred metres.
+            modelBuilder.Entity<Hospital>().Property(h => h.Latitude).HasPrecision(9, 6);
+            modelBuilder.Entity<Hospital>().Property(h => h.Longitude).HasPrecision(9, 6);
+            modelBuilder.Entity<LabConfiguration>().Property(c => c.Latitude).HasPrecision(9, 6);
+            modelBuilder.Entity<LabConfiguration>().Property(c => c.Longitude).HasPrecision(9, 6);
 
             modelBuilder.Entity<Department>().ToTable("Departments");
             modelBuilder.Entity<HospitalDepartmentMapping>().ToTable("HospitalDepartmentMappings");
@@ -1039,6 +1058,8 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(t => t.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(t => t.UpdatedAt).HasColumnType("datetime2(3)");
             });
+
+            ConfigureUnclaimed(modelBuilder);
 
             modelBuilder.Entity<AdmissionStatusHistory>(entity =>
             {
@@ -2089,6 +2110,19 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(e => e.RowVersion).IsRowVersion();
             });
 
+            modelBuilder.Entity<ClinicalPredictionFeedback>(entity =>
+            {
+                entity.ToTable("ClinicalPredictionFeedback");
+                entity.HasKey(f => f.FeedbackId);
+                entity.Property(f => f.FeedbackId).ValueGeneratedOnAdd();
+                entity.Property(f => f.ModelKey).HasMaxLength(40);
+                entity.Property(f => f.Band).HasMaxLength(20);
+                entity.Property(f => f.Response).HasMaxLength(20);
+                entity.Property(f => f.Reason).HasMaxLength(500);
+                entity.Property(f => f.CreatedBy).HasMaxLength(200);
+                entity.Property(f => f.CreatedAt).HasColumnType("datetime2(3)");
+            });
+
             modelBuilder.Entity<RapidResponseActivation>(entity =>
             {
                 entity.ToTable("RapidResponseActivation");
@@ -2165,6 +2199,72 @@ namespace EasyHMSAPI.Domain.Context
             });
 
             base.OnModelCreating(modelBuilder);
+        }
+
+        // Unclaimed doctors (1HMSDatabase unclaimed_doctors_2026_11.sql). Times are datetime2(3) UTC; the visit and follow-up
+        // days are India dates (DATE columns).
+        private static void ConfigureUnclaimed(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<UnclaimedClinic>(e =>
+            {
+                e.ToTable("UnclaimedClinics");
+                e.HasKey(x => x.ClinicId);
+                e.Property(x => x.Latitude).HasPrecision(9, 6);
+                e.Property(x => x.Longitude).HasPrecision(9, 6);
+            });
+            modelBuilder.Entity<UnclaimedDoctor>(e =>
+            {
+                e.ToTable("UnclaimedDoctors");
+                e.HasKey(x => x.DoctorId);
+                e.HasIndex(x => x.Slug).IsUnique();
+            });
+            modelBuilder.Entity<UnclaimedChamber>(e =>
+            {
+                e.ToTable("UnclaimedChambers");
+                e.HasKey(x => x.ChamberId);
+                e.Property(x => x.Fee).HasPrecision(10, 2);
+            });
+            modelBuilder.Entity<AppointmentRequest>(e =>
+            {
+                e.ToTable("AppointmentRequests");
+                e.HasKey(x => x.RequestId);
+                e.HasIndex(x => x.Reference).IsUnique();
+                e.Property(x => x.PreferredDate).HasColumnType("date");
+                e.Property(x => x.ConfirmedDate).HasColumnType("date");
+                e.Property(x => x.SuggestedDate).HasColumnType("date");
+                e.Property(x => x.FollowUpDueOn).HasColumnType("date");
+            });
+            modelBuilder.Entity<AppointmentRequestEvent>(e => { e.ToTable("AppointmentRequestEvents"); e.HasKey(x => x.EventId); });
+            modelBuilder.Entity<ClinicRequestLink>(e => { e.ToTable("ClinicRequestLinks"); e.HasKey(x => x.LinkId); });
+            modelBuilder.Entity<UnclaimedLead>(e => { e.ToTable("UnclaimedLeads"); e.HasKey(x => x.LeadId); });
+            modelBuilder.Entity<HelpCall>(e =>
+            {
+                e.ToTable("HelpCalls");
+                e.HasKey(x => x.CallId);
+                e.HasIndex(x => x.Reference).IsUnique();
+            });
+            modelBuilder.Entity<HelpCallEvent>(e => { e.ToTable("HelpCallEvents"); e.HasKey(x => x.EventId); });
+            modelBuilder.Entity<DoctorClaim>(e => { e.ToTable("DoctorClaims"); e.HasKey(x => x.ClaimId); });
+
+            // The foreign keys the database has (unclaimed_doctors_2026_11.sql, unclaimed_doctors_claims_2026_12.sql). Without them EF
+            // does not know a chamber needs its doctor and clinic first, or an event its request, and may insert them in the wrong
+            // order, which SQL Server refuses (the in-memory test database never checks). No navigation properties are added.
+            modelBuilder.Entity<UnclaimedClinic>().HasOne<Hospital>().WithMany().HasForeignKey(x => x.LinkedHospitalId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedDoctor>().HasOne<MedicalSpeciality>().WithMany().HasForeignKey(x => x.SpecialityId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedDoctor>().HasOne<Doctor>().WithMany().HasForeignKey(x => x.ClaimedDoctorId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedChamber>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<UnclaimedChamber>().HasOne<UnclaimedClinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<UnclaimedChamber>().WithMany().HasForeignKey(x => x.ChamberId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RebookOfRequestId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequest>().HasOne<HelpCall>().WithMany().HasForeignKey(x => x.HelpCallId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<AppointmentRequestEvent>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<ClinicRequestLink>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<UnclaimedLead>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<UnclaimedLead>().HasOne<UnclaimedClinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<HelpCall>().HasOne<AppointmentRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<HelpCallEvent>().HasOne<HelpCall>().WithMany().HasForeignKey(x => x.CallId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<DoctorClaim>().HasOne<UnclaimedDoctor>().WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 }

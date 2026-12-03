@@ -70,6 +70,25 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task Handle_PatientAlreadyAdmitted_IsRefused()
+        {
+            var (hospitalId, doctorId, patientId) = SeedBasics();
+            AdmitPatientRequestModel Request() => new()
+            {
+                HospitalId = hospitalId, PatientId = patientId, PrimaryDoctorId = doctorId,
+                AdmissionType = "ELECTIVE", EnableIpdBilling = false, LoggedInUserName = "Front Desk",
+            };
+
+            var first = await _handler.Handle(Request(), CancellationToken.None);
+            Assert.That(first.Success, Is.True, first.Message);
+
+            var second = await _handler.Handle(Request(), CancellationToken.None);
+            Assert.That(second.Success, Is.False);
+            Assert.That(second.Message, Does.Contain("already admitted as"));
+            Assert.That(_context.Admission.Count(a => a.PatientId == patientId), Is.EqualTo(1));
+        }
+
+        [Test]
         public async Task Handle_PrimaryDoctorIdSupplied_SeedsInitialAdmissionDoctorAssignmentRow()
         {
             var (hospitalId, doctorId, patientId) = SeedBasics();

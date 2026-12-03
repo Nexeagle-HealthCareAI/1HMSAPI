@@ -46,14 +46,16 @@ namespace EasyHMSAPI.Application.Services
         private readonly IAbdmHieService _hie;
         private readonly IAbdmLinkingService _linking;
         private readonly IWhatsAppMessagingService _whatsApp;
+        private readonly ISmsService? _sms;
         private readonly ILogger<AbdmUserLinkingService> _logger;
 
-        public AbdmUserLinkingService(AppDbContext db, IAbdmHieService hie, IAbdmLinkingService linking, IWhatsAppMessagingService whatsApp, ILogger<AbdmUserLinkingService> logger)
+        public AbdmUserLinkingService(AppDbContext db, IAbdmHieService hie, IAbdmLinkingService linking, IWhatsAppMessagingService whatsApp, ILogger<AbdmUserLinkingService> logger, ISmsService? sms = null)
         {
             _db = db;
             _hie = hie;
             _linking = linking;
             _whatsApp = whatsApp;
+            _sms = sms;
             _logger = logger;
         }
 
@@ -179,17 +181,31 @@ namespace EasyHMSAPI.Application.Services
             var linkReference = Guid.NewGuid().ToString();
             var expiresAt = DateTime.UtcNow.Add(AbdmDiscoveryRules.OtpLifetime);
 
+            // USER_INIT_LINK_605: the HIP sends the OTP to the patient's mobile. SMS goes first and always,
+            // because WhatsApp accepts a message for a number that has no WhatsApp and never delivers it.
+            // WhatsApp is sent as well, as a convenience; either channel succeeding counts as sent.
             var sent = false;
             if (AbdmDiscoveryRules.Mobile10(mobile) != null)
             {
+                if (_sms != null)
+                {
+                    try
+                    {
+                        sent = await _sms.SendOtpSmsAsync(mobile!, otp);
+                    }
+                    catch (Exception ex)
+                    {
+                        // The OTP never appears in a log line.
+                        _logger.LogWarning(ex, "ABDM linking OTP could not be sent by SMS for transaction {TransactionId}.", transactionId);
+                    }
+                }
                 try
                 {
-                    sent = await _whatsApp.SendOtpAsync(mobile!, otp);
+                    sent = await _whatsApp.SendOtpAsync(mobile!, otp) || sent;
                 }
                 catch (Exception ex)
                 {
-                    // The OTP never appears in a log line.
-                    _logger.LogWarning(ex, "ABDM linking OTP could not be sent for transaction {TransactionId}.", transactionId);
+                    _logger.LogWarning(ex, "ABDM linking OTP could not be sent by WhatsApp for transaction {TransactionId}.", transactionId);
                 }
             }
             if (!sent)

@@ -108,9 +108,16 @@ WHERE LOWER(c.name) = 'hospitalid' AND ty.name = 'uniqueidentifier'";
         public async Task RollbackAsync(CancellationToken cancellationToken)
         {
             if (_transaction == null) return;
-            await _transaction.RollbackAsync(cancellationToken);
-            await _transaction.DisposeAsync();
-            _transaction = null;
+            try
+            {
+                await _transaction.RollbackAsync(cancellationToken);
+            }
+            finally
+            {
+                // Dropped even when the rollback itself fails (the server already ended it), so a retry can begin again.
+                await _transaction.DisposeAsync();
+                _transaction = null;
+            }
         }
     }
 }

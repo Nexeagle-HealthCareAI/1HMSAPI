@@ -103,7 +103,7 @@ namespace EasyHMSAPI.Application.Services
 
         public static readonly IReadOnlyList<string> KnownHiTypes = new[]
         {
-            "OPConsultation", "Prescription", "DiagnosticReport", "DischargeSummary", "ImmunizationRecord", "HealthDocumentRecord", "WellnessRecord"
+            "OPConsultation", "Prescription", "DiagnosticReport", "DischargeSummary", "ImmunizationRecord", "HealthDocumentRecord", "WellnessRecord", "Invoice"
         };
 
         private readonly AppDbContext _db;
@@ -558,7 +558,7 @@ namespace EasyHMSAPI.Application.Services
                             {
                                 cryptoAlg = AbdmFidelius.CryptoAlg,
                                 curve = "curve25519",
-                                dhPublicKey = new { expiry = Stamp(now.AddDays(1)), parameters = "Ephemeral public key", keyValue = keys.PublicKey },
+                                dhPublicKey = new { expiry = Stamp(now.AddDays(1)), parameters = "Ephemeral public key", keyValue = keys.X509PublicKey },
                                 nonce = keys.Nonce
                             }
                         }

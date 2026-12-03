@@ -75,6 +75,11 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             new AbdmLinkingService(_db, _hie.Object, NullLogger<AbdmLinkingService>.Instance),
             _whatsApp.Object, NullLogger<AbdmUserLinkingService>.Instance);
 
+        private AbdmUserLinkingService Service(ISmsService sms) => new(
+            _db, _hie.Object,
+            new AbdmLinkingService(_db, _hie.Object, NullLogger<AbdmLinkingService>.Instance),
+            _whatsApp.Object, NullLogger<AbdmUserLinkingService>.Instance, sms);
+
         private AbdmInbound Inbound(string requestId, string body) => new()
         {
             InboundId = Guid.NewGuid(), HospitalId = _hospitalId, HeaderRequestId = requestId, RawBody = body,
@@ -153,6 +158,17 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(AbdmDiscoveryRules.Match(request, new[] { Candidate("P-3", "Asha Rao", sex: "Male") }), Is.Null);
             Assert.That(AbdmDiscoveryRules.Match(request, new[] { Candidate("P-4", "Asha Rao", year: 1960) }), Is.Null);
             Assert.That(AbdmDiscoveryRules.Match(request, new[] { Candidate("P-5", "Meera Iyer") }), Is.Null);
+        }
+
+        [Test]
+        public void Match_OnMobile_AllowsYearOfBirthWithinFiveYears_Usr606()
+        {
+            var request = AbdmDiscoveryRules.Parse(DiscoverBody(abhaNumber: null));
+
+            Assert.That(AbdmDiscoveryRules.Match(request, new[] { Candidate("P-1", "Asha Rao", year: 1995) }), Is.Not.Null);
+            Assert.That(AbdmDiscoveryRules.Match(request, new[] { Candidate("P-2", "Asha Rao", year: 1985) }), Is.Not.Null);
+            Assert.That(AbdmDiscoveryRules.Match(request, new[] { Candidate("P-3", "Asha Rao", year: 1996) }), Is.Null);
+            Assert.That(AbdmDiscoveryRules.Match(request, new[] { Candidate("P-4", "Asha Rao", year: 1984) }), Is.Null);
         }
 
         [Test]
@@ -323,6 +339,37 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
 
             Assert.That(Body(_calls.Single()).GetProperty("error").GetProperty("code").GetString(), Is.EqualTo(AbdmUserLinkingService.InvalidTransactionCode));
             _whatsApp.Verify(w => w.SendOtpAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        // USER_INIT_LINK_605 on Dev, 2 Dec 2026: WhatsApp accepted the OTP for a number with no WhatsApp and
+        // it never arrived. The OTP now always goes by SMS, and WhatsApp is only an extra.
+        [Test]
+        public async Task Init_SendsTheOtpBySms_EvenWhenWhatsAppAcceptsIt()
+        {
+            string? smsOtp = null;
+            var sms = new Mock<ISmsService>();
+            sms.Setup(x => x.SendOtpSmsAsync(It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string>((_, otp) => smsOtp = otp).ReturnsAsync(true);
+            await Service(sms.Object).OnDiscoverAsync(Inbound("req-discover", DiscoverBody()), CancellationToken.None);
+
+            await Service(sms.Object).OnInitAsync(Inbound("req-init", InitBody()), CancellationToken.None);
+
+            sms.Verify(x => x.SendOtpSmsAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            Assert.That(smsOtp, Is.Not.Null.And.EqualTo(_otp));
+            Assert.That(_db.AbdmLinkRequests.Single().Status, Is.EqualTo(AbdmLinkRequestStatus.OtpSent));
+        }
+
+        [Test]
+        public async Task Init_WhenOnlySmsGetsThrough_TheOtpIsStillSent()
+        {
+            _whatsApp.Setup(w => w.SendOtpAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
+            var sms = new Mock<ISmsService>();
+            sms.Setup(x => x.SendOtpSmsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
+            await Service(sms.Object).OnDiscoverAsync(Inbound("req-discover", DiscoverBody()), CancellationToken.None);
+
+            await Service(sms.Object).OnInitAsync(Inbound("req-init", InitBody()), CancellationToken.None);
+
+            Assert.That(_db.AbdmLinkRequests.Single().Status, Is.EqualTo(AbdmLinkRequestStatus.OtpSent));
         }
 
         [Test]

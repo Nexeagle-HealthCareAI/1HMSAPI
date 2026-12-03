@@ -1,0 +1,55 @@
+{
+  "organisation": "NexEagle",
+  "product": "NexEagle 1HMS",
+  "milestone": "M1",
+  "api_version": "V3",
+  "category": "HMIS",
+  "entity_type": "private",
+  "role": "HIP",
+  "executed_by": "Dr Md Tabish Noori, with an AI agent driving the screens",
+  "test_dates": {"start": "2026-11-18", "end": "2026-11-20"},
+  "applications": [{"name": "NexEagle 1HMS web (Dev)", "url": "https://1hms-dev.nexeagle.com/abdm"}],
+  "environment": {
+    "browser": "Claude desktop app browser pane (Chromium based)",
+    "browser_version": "not recorded",
+    "playwright": "not used; the agent drove the browser pane",
+    "phr_app": "not used in this run",
+    "phr_app_version": "",
+    "emulator": "",
+    "model": "claude-opus-5-5 (Claude Fable 5.2 on 18 Nov)"
+  },
+  "test_data": [
+    {"item": "ABHA number used", "value": "XX-XXXX-XXXX-1643"},
+    {"item": "Second ABHA number used", "value": "XX-XXXX-XXXX-1153"},
+    {"item": "ABHA address used", "value": "...0204@sbx"},
+    {"item": "Mobile with no ABHA used", "value": "******9858"}
+  ],
+  "document": {
+    "id": "FT-M1-DRAFT",
+    "version": "0.1",
+    "release_date": "2026-11-20",
+    "prepared_by": "Dr Md Tabish Noori, co-founder",
+    "reviewed_by": "",
+    "approved_by": "",
+    "released_by": "",
+    "change_history": [{"version": "0.1", "date": "2026-11-20", "by": "Dr Md Tabish Noori", "change": "Draft from the 18 to 20 Nov UI run on Dev"}],
+    "distribution": [{"name": "Dr Md Tabish Noori", "organisation": "NexEagle", "role": "Co-founder"}]
+  },
+  "team": [{"name": "Dr Md Tabish Noori", "role": "Tester", "qualifications": ""}],
+  "flows": [],
+  "limitations": [
+    "Build tested: 1HMSAPI develop 62d4232 and 1HMSWeb develop b3cfff2, on Dev, 18 to 20 Nov 2026.",
+    "Share Profile (SHARE_PATIENT_PROFILE_701, 702) could not run: no facility (HIP) ID or callback URL is set on Dev.",
+    "No screen recordings were made; screenshots with identities blacked out are in the evidence folder."
+  ],
+  "findings": {},
+  "agreed_not_run": {},
+  "recordings": [],
+  "execution_summary": [
+    {"item": "ABHA address created with the Aadhaar OTP flow", "value": "...a_95@sbx"},
+    {"item": "Mobile number that returned several profiles", "value": "none available in this run"}
+  ],
+  "recording_links": {},
+  "narration": {},
+  "contact": [{"name": "Dr Md Tabish Noori", "role": "Co-founder", "organisation": "NexEagle", "email": ""}]
+}
