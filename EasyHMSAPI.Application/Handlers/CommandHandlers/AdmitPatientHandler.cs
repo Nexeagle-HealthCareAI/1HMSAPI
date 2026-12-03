@@ -21,6 +21,12 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
     /// </summary>
     public class AdmitPatientHandler : IRequestHandler<AdmitPatientRequestModel, AdmitPatientResponseModel>
     {
+        private static readonly string[] OpenStatuses =
+        {
+            IpdConstants.AdmissionStatus.PreAdmit, IpdConstants.AdmissionStatus.Admitted,
+            IpdConstants.AdmissionStatus.DischargeInitiated, IpdConstants.AdmissionStatus.DischargeBilled,
+        };
+
         private readonly AppDbContext _context;
         private readonly IUsageLimitService _usageLimitService;
 
@@ -75,6 +81,28 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         var isEmergency = admissionType == "EMERGENCY";
 
                         bool isNewPatient = patient == null;
+
+                        // One patient, one open stay: a second admission while the first is still open
+                        // splits the chart, the bill and the bed board between two records.
+                        if (!isNewPatient)
+                        {
+                            var open = await _context.Admission.AsNoTracking()
+                                .Where(a => a.HospitalId == request.HospitalId && a.PatientId == patient!.PatientId && OpenStatuses.Contains(a.StatusCode))
+                                .OrderByDescending(a => a.AdmittedAt)
+                                .Select(a => new { a.AdmissionNo, a.StatusCode })
+                                .FirstOrDefaultAsync(cancellationToken);
+                            if (open != null)
+                            {
+                                await tx.RollbackAsync(cancellationToken);
+                                return new AdmitPatientResponseModel
+                                {
+                                    Success = false,
+                                    Message = open.StatusCode == IpdConstants.AdmissionStatus.PreAdmit
+                                        ? $"This patient is already pre-registered as {open.AdmissionNo}. Confirm arrival on that admission instead."
+                                        : $"This patient is already admitted as {open.AdmissionNo}. Open that admission, or discharge it before admitting again.",
+                                };
+                            }
+                        }
                         if (isNewPatient)
                         {
                             if (string.IsNullOrWhiteSpace(request.FullName))
