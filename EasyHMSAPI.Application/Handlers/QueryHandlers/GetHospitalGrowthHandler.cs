@@ -449,7 +449,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 return new { v, p, Key = key, Pin = !string.IsNullOrEmpty(pin) && Pin.IsMatch(pin) ? pin : null };
             }).Where(x => !string.IsNullOrEmpty(x.Key)).ToList();
 
-            var total90 = rows.Count(x => x.v.Date > asOf.AddDays(-90));
+            var momentum = Momentum(visits, asOf, monthForecast);
             return rows.GroupBy(x => x.Key!)
                 .Select(g =>
                 {
@@ -472,7 +472,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                         Visits90Days = now.Count,
                         Patients90Days = now.Select(x => x.v.PatientId!.ToLowerInvariant()).Distinct().Count(),
                         GrowthPercent = before > 0 ? Math.Round((now.Count - before) * 100m / before, 1) : null,
-                        NextMonthForecast = total90 > 0 ? Math.Round(monthForecast * now.Count / total90) : 0,
+                        NextMonthForecast = Math.Round(now.Count / 3m * momentum),
                         TopSpecialty = now.GroupBy(x => specialtyOf(x.v.DoctorId)).OrderByDescending(s => s.Count()).Select(s => s.Key).FirstOrDefault(),
                         BookedOnline90Days = now.Count(x => x.v.BookingSource == AppConstants.BookingSource_NexeaglePublic),
                     };
@@ -497,6 +497,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 return new { v, District = district, State = (string.IsNullOrWhiteSpace(p.State) ? dir?.State : p.State)?.Trim(), Town = town };
             }).Where(x => !string.IsNullOrWhiteSpace(x.District)).ToList();
             var total90 = rows.Count(x => x.v.Date > asOf.AddDays(-90));
+            var momentum = Momentum(visits, asOf, monthForecast);
             var ti = CultureInfo.InvariantCulture.TextInfo;
             return rows.GroupBy(x => x.District!.ToLowerInvariant())
                 .Select(g =>
@@ -511,7 +512,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                         Patients90Days = now.Select(x => x.v.PatientId!.ToLowerInvariant()).Distinct().Count(),
                         GrowthPercent = before > 0 ? Math.Round((now.Count - before) * 100m / before, 1) : null,
                         SharePercent = total90 > 0 ? Math.Round(now.Count * 100m / total90, 1) : 0,
-                        NextMonthForecast = total90 > 0 ? Math.Round(monthForecast * now.Count / total90) : 0,
+                        NextMonthForecast = Math.Round(now.Count / 3m * momentum),
                         TopPlaces = now.Where(x => !string.IsNullOrWhiteSpace(x.Town)).GroupBy(x => ti.ToTitleCase(x.Town!.ToLowerInvariant()))
                             .OrderByDescending(t => t.Count()).Take(3).Select(t => $"{t.Key} ({t.Count()})").ToList(),
                     };
@@ -520,6 +521,16 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 .OrderByDescending(d => d.Visits90Days)
                 .Take(12)
                 .ToList();
+        }
+
+        /// <summary>How the hospital's next month compares with its average month over the last 90
+        /// days. Each place keeps its own monthly rate and moves with the hospital; most visits
+        /// carry no address, so sharing out the whole forecast among the few that do would
+        /// overstate every place. Kept between half and double.</summary>
+        public static decimal Momentum(List<Visit> visits, DateTime asOf, decimal monthForecast)
+        {
+            var perMonth = visits.Count(v => v.Date > asOf.AddDays(-90) && v.Date <= asOf) / 3m;
+            return perMonth > 0 ? Math.Clamp(monthForecast / perMonth, 0.5m, 2m) : 1m;
         }
 
         public static string? SexGroup(string? sex)
@@ -551,26 +562,30 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 var rows = groups.Select(g =>
                 {
                     var series = HospitalGrowthCalculator.ZeroFilled(g.Select(e => e.Date), asOf);
+                    var per30 = g.Count(e => e.Date > asOf.AddDays(-90) && e.Date <= asOf) / 3m;
+                    // Half from the group's own forecast (its recent level and trend), half from its
+                    // usual share over 90 days, so a group that happened not to come for four weeks
+                    // is not forecast to vanish.
                     return new
                     {
                         g.Key,
                         Last30 = g.Count(e => e.Date > asOf.AddDays(-30)),
-                        F7 = HospitalGrowthCalculator.ForecastDaily(series, asOf, 7, out _, out _, out _).Sum(d => d.Count),
-                        F30 = HospitalGrowthCalculator.ForecastDaily(series, asOf, 30, out _, out _, out _).Sum(d => d.Count),
+                        W7 = (HospitalGrowthCalculator.ForecastDaily(series, asOf, 7, out _, out _, out _).Sum(d => d.Count) + per30 * 7m / 30m) / 2m,
+                        W30 = (HospitalGrowthCalculator.ForecastDaily(series, asOf, 30, out _, out _, out _).Sum(d => d.Count) + per30) / 2m,
                     };
                 }).ToList();
-                decimal sum7 = rows.Sum(r => r.F7), sum30 = rows.Sum(r => r.F30);
+                decimal sum7 = rows.Sum(r => r.W7), sum30 = rows.Sum(r => r.W30);
                 var scale7 = sum7 > 0 ? total7 * coverage / sum7 : 0m;
                 var scale30 = sum30 > 0 ? total30 * coverage / sum30 : 0m;
                 foreach (var r in rows.OrderBy(r => Array.IndexOf(order, r.Key)))
                 {
-                    var n30 = Math.Round(r.F30 * scale30);
+                    var n30 = Math.Round(r.W30 * scale30);
                     result.Add(new GrowthSegmentModel
                     {
                         Kind = kind, Dimension = dimension, Segment = r.Key, Last30Days = r.Last30,
-                        Next7Days = Math.Round(r.F7 * scale7), Next30Days = n30,
+                        Next7Days = Math.Round(r.W7 * scale7), Next30Days = n30,
                         ChangePercent = r.Last30 > 0 ? Math.Round((n30 - r.Last30) * 100m / r.Last30, 1) : null,
-                        SharePercent = rows.Sum(x => x.F30) > 0 ? Math.Round(r.F30 * 100m / rows.Sum(x => x.F30), 1) : 0,
+                        SharePercent = sum30 > 0 ? Math.Round(r.W30 * 100m / sum30, 1) : 0,
                     });
                 }
             }

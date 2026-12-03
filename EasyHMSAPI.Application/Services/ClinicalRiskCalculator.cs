@@ -24,7 +24,8 @@ namespace EasyHMSAPI.Application.Services
         List<RiskPoint> Points,
         List<string> Missing,
         string Protocol,
-        ClinicalObservation? Latest);
+        ClinicalObservation? Latest,
+        bool Stale = false);
 
     public record LaceScore(int Total, int Length, int Acuity, int Emergency, string Band);
 
@@ -44,12 +45,41 @@ namespace EasyHMSAPI.Application.Services
         public const string Medium = "Medium";
         public const string High = "High";
 
+        /// <summary>Observations older than this no longer describe the patient: the score is still
+        /// shown, marked as old, but it does not count as a current warning.</summary>
+        public const int StaleAfterHours = 24;
+
+        /// <summary>Drops readings no living patient can have (a typing slip, a test entry, a
+        /// Fahrenheit value in the Celsius box), so they never add points. A temperature between
+        /// 86 and 110 is read as Fahrenheit and converted. Each dropped value is reported.</summary>
+        public static ClinicalObservation Plausible(ClinicalObservation o, List<string>? ignored = null)
+        {
+            T? Keep<T>(T? v, bool ok, string what) where T : struct
+            {
+                if (v == null || ok) return v;
+                ignored?.Add($"Ignored {what} {v}: not a possible value");
+                return null;
+            }
+            var temp = o.TemperatureC;
+            if (temp is >= 86m and <= 110m) temp = Math.Round((temp.Value - 32m) * 5m / 9m, 1);
+            return o with
+            {
+                RespiratoryRate = Keep(o.RespiratoryRate, o.RespiratoryRate is >= 4 and <= 60, "breathing rate"),
+                Spo2 = Keep(o.Spo2, o.Spo2 is >= 50m and <= 100m, "oxygen saturation"),
+                SystolicBp = Keep(o.SystolicBp, o.SystolicBp is >= 50 and <= 260, "systolic BP"),
+                Pulse = Keep(o.Pulse, o.Pulse is >= 20 and <= 250, "pulse"),
+                TemperatureC = Keep(temp, temp is >= 30m and <= 43m, "temperature"),
+            };
+        }
+
         public static RiskAssessment Assess(IReadOnlyList<ClinicalObservation> observations, IReadOnlyList<ClinicalLabValue> labs, int? age, DateTime at)
         {
-            var obs = observations.Where(o => o.At <= at).OrderBy(o => o.At).ToList();
-            var latest = obs.LastOrDefault();
             var points = new List<RiskPoint>();
             var missing = new List<string>();
+            var raw = observations.Where(o => o.At <= at).OrderBy(o => o.At).ToList();
+            var obs = raw.Select(o => Plausible(o)).ToList();
+            if (raw.Count > 0) Plausible(raw[^1], missing);
+            var latest = obs.LastOrDefault();
 
             var news2 = 0;
             var red = false;
@@ -72,7 +102,8 @@ namespace EasyHMSAPI.Application.Services
                 if (latest.RespiratoryRate == null || latest.Spo2 == null || latest.SystolicBp == null || latest.Pulse == null || latest.TemperatureC == null)
                     missing.Add("Last observations are incomplete; missing signs count as normal");
                 var hours = (at - latest.At).TotalHours;
-                if (hours > 6) missing.Add($"No observations for {Math.Floor(hours)} h");
+                if (hours > 48) missing.Add($"No observations for {Math.Floor(hours / 24)} days; this score describes the patient back then, not now");
+                else if (hours > 6) missing.Add($"No observations for {Math.Floor(hours)} h");
             }
             else
             {
@@ -143,12 +174,16 @@ namespace EasyHMSAPI.Application.Services
                 : red ? LowMedium
                 : Low;
 
+            var stale = latest != null && (at - latest.At).TotalHours > StaleAfterHours;
             return new RiskAssessment(at, news2, total, band, red, rise, qsofa, sepsis,
-                points.OrderByDescending(p => p.Points).ToList(), missing, Protocol(news2, red), latest);
+                points.OrderByDescending(p => p.Points).ToList(), missing, Protocol(news2, red), latest, stale);
         }
 
-        public static int News2Of(ClinicalObservation o) => EarlyWarningScoreCalculator.ComputeTotal(
-            o.RespiratoryRate, o.Spo2, o.OnOxygen, o.SystolicBp, o.Pulse, o.Consciousness, o.TemperatureC);
+        public static int News2Of(ClinicalObservation o)
+        {
+            var c = Plausible(o);
+            return EarlyWarningScoreCalculator.ComputeTotal(c.RespiratoryRate, c.Spo2, c.OnOxygen, c.SystolicBp, c.Pulse, c.Consciousness, c.TemperatureC);
+        }
 
         /// <summary>RCP NEWS2 clinical response, word for word in meaning. It depends on NEWS2 alone,
         /// never on the extra points, so it always matches the hospital's escalation policy.</summary>

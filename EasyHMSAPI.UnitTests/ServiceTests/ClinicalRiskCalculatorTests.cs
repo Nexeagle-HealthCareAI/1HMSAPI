@@ -76,6 +76,33 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [Test]
+        public void Impossible_readings_are_ignored_and_reported()
+        {
+            // RR 99 and 54.4 °C cannot happen; only SpO2 93 (2 points) counts.
+            var r = ClinicalRiskCalculator.Assess(new[] { Obs(1, rr: 99, spo2: 93, temp: 54.4m) }, Array.Empty<ClinicalLabValue>(), 30, Now);
+            Assert.That(r.News2, Is.EqualTo(2));
+            Assert.That(r.Points.Select(p => p.Label), Is.EqualTo(new[] { "Oxygen saturation" }));
+            Assert.That(r.Missing, Has.Some.StartsWith("Ignored breathing rate 99").And.Some.StartsWith("Ignored temperature 54.4"));
+        }
+
+        [Test]
+        public void A_Fahrenheit_temperature_is_converted()
+        {
+            var r = ClinicalRiskCalculator.Assess(new[] { Obs(1, temp: 102.2m) }, Array.Empty<ClinicalLabValue>(), 30, Now);
+            Assert.That(r.Latest!.TemperatureC, Is.EqualTo(39.0m));
+            Assert.That(r.Points.Single().Label, Is.EqualTo("Temperature"));
+        }
+
+        [Test]
+        public void Day_old_observations_make_the_score_stale()
+        {
+            var r = ClinicalRiskCalculator.Assess(new[] { Obs(24 * 150, rr: 26, spo2: 91) }, Array.Empty<ClinicalLabValue>(), 30, Now);
+            Assert.That(r.Stale, Is.True);
+            Assert.That(r.Missing, Has.Some.StartsWith("No observations for 150 days"));
+            Assert.That(ClinicalRiskCalculator.Assess(new[] { Obs(5) }, Array.Empty<ClinicalLabValue>(), 30, Now).Stale, Is.False);
+        }
+
+        [Test]
         public void Creatinine_rise_of_0_3_in_48h_adds_a_point()
         {
             var labs = new[] { new ClinicalLabValue(Now.AddHours(-40), "creatinine", 1.0m), new ClinicalLabValue(Now.AddHours(-2), "creatinine", 1.4m) };
