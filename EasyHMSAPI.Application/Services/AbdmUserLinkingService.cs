@@ -181,20 +181,13 @@ namespace EasyHMSAPI.Application.Services
             var linkReference = Guid.NewGuid().ToString();
             var expiresAt = DateTime.UtcNow.Add(AbdmDiscoveryRules.OtpLifetime);
 
+            // USER_INIT_LINK_605: the HIP sends the OTP to the patient's mobile. SMS goes first and always,
+            // because WhatsApp accepts a message for a number that has no WhatsApp and never delivers it.
+            // WhatsApp is sent as well, as a convenience; either channel succeeding counts as sent.
             var sent = false;
             if (AbdmDiscoveryRules.Mobile10(mobile) != null)
             {
-                try
-                {
-                    sent = await _whatsApp.SendOtpAsync(mobile!, otp);
-                }
-                catch (Exception ex)
-                {
-                    // The OTP never appears in a log line.
-                    _logger.LogWarning(ex, "ABDM linking OTP could not be sent by WhatsApp for transaction {TransactionId}.", transactionId);
-                }
-                // A mobile with no WhatsApp still has to get the OTP (USER_INIT_LINK_605): fall back to SMS.
-                if (!sent && _sms != null)
+                if (_sms != null)
                 {
                     try
                     {
@@ -202,8 +195,17 @@ namespace EasyHMSAPI.Application.Services
                     }
                     catch (Exception ex)
                     {
+                        // The OTP never appears in a log line.
                         _logger.LogWarning(ex, "ABDM linking OTP could not be sent by SMS for transaction {TransactionId}.", transactionId);
                     }
+                }
+                try
+                {
+                    sent = await _whatsApp.SendOtpAsync(mobile!, otp) || sent;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "ABDM linking OTP could not be sent by WhatsApp for transaction {TransactionId}.", transactionId);
                 }
             }
             if (!sent)

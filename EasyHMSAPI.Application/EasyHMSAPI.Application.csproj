@@ -11,6 +11,7 @@
   <ItemGroup>
     <!-- NexEagle eagle mark, composited at the center of the OPD check-in QR (QrCodeGenerator.cs) -->
     <EmbeddedResource Include="Resources\nexeagle-logo.png" />
+    <EmbeddedResource Include="Resources\pincodes.csv.gz" LogicalName="EasyHMSAPI.Application.Resources.pincodes.csv.gz" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AWSSDK.S3" Version="4.0.25.3" />

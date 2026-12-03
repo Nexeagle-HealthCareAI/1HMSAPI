@@ -1,0 +1,650 @@
+[
+ {
+  "id": "CRT_ABHA_101",
+  "outcome": "passed",
+  "response": "Screen: button \"Create ABHA\" on ABHA / ABDM > ABHA accounts",
+  "iterations": 1,
+  "remarks": "Expected: user has an option to create ABHA. Observed: button \"Create ABHA\" on the ABHA / ABDM page, ABHA accounts tab."
+ },
+ {
+  "id": "CRT_ABHA_102",
+  "outcome": "needs-human",
+  "response": "Screen: consent text shown before the Aadhaar number is asked for; checkbox \"I have read and agree to the above consent for sharing my Aadhaar details and creating an ABHA number.\" ticked by the tester; the wizard then moved to \"Aadhaar number\".",
+  "iterations": 1,
+  "remarks": "Needs tester: tester to confirm the stored consent record. Step 1 met: the consent text is shown first and the tester agreed with the checkbox. Step 2, the stored record with its time, cannot be seen on any screen of the application.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "consent text shown before the Aadhaar field; agreed by checkbox"
+   },
+   {
+    "step": 2,
+    "outcome": "needs-human",
+    "note": "the stored consent record is not shown on any screen; tester to confirm"
+   }
+  ]
+ },
+ {
+  "id": "CRT_ABHA_104",
+  "outcome": "conditional-pass",
+  "response": "Screen: \"Enter a valid 12-digit Aadhaar number\"; no call sent to ABDM for this attempt",
+  "iterations": 1,
+  "remarks": "Expected Result met: an 11 digit number typed by the tester was refused with \"Enter a valid 12-digit Aadhaar number\", which means the same as the sheet's \"Aadhaar Number is not valid\", and the activity log shows no call for the attempt. Condition: the Aadhaar number is shown in clear while typed, not masked as the sheet recommends. Only the fewer-than-12-digits form was tried; letters and special characters cannot be typed into the digit boxes."
+ },
+ {
+  "id": "CRT_ABHA_105",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/enrollment/request/otp HTTP 200, REQUEST-ID 052a386f-3220-45f8-a6d2-3cb6f1545227 and dad09787-11a0-480b-b3cf-7eda12a2e361; screen: OTP box accepted the letter \"a\"",
+  "iterations": 1,
+  "remarks": "Step 2 failed: the sheet expects the field to accept only a 6 digit numeric OTP, and the first OTP box accepted the letter \"a\" typed by the tester (application screen at fault; the six boxes do not filter to digits). Step 1 met: the OTP was sent and the tester could enter it on \"Enter the OTP sent to the Aadhaar-linked mobile\". Step 3 not captured: the message from the API is shown as a toast that had closed before the screenshot, and the screen itself does not show the masked mobile.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "OTP requested, HTTP 200; six OTP boxes shown"
+   },
+   {
+    "step": 2,
+    "outcome": "failed",
+    "note": "a letter was accepted in the OTP box"
+   },
+   {
+    "step": 3,
+    "outcome": "needs-human",
+    "note": "API message with the masked mobile shown only as a short toast; not captured"
+   }
+  ]
+ },
+ {
+  "id": "CRT_ABHA_107",
+  "outcome": "passed",
+  "response": "Wrong OTP: POST /abha/api/v3/enrollment/enrol/byAadhaar refused, ABDM-1204, REQUEST-ID dad38659-4fe0-4bcf-8bef-38dba4a3bec0. Right OTP: same call Done, REQUEST-ID e7a41c41-6570-43aa-b900-b86fe60c93c0",
+  "iterations": 1,
+  "remarks": "Wrong OTP: the screen showed \"UIDAI Error code : 400 : OTP validation failed (ABDM-1204)\" and stayed on the OTP step, so the Aadhaar number was not asked for again. Right OTP: verified and the wizard moved on to the ABHA address step. The wrong OTP was entered on the tester's own Aadhaar and the right one on the second Aadhaar the tester used after ABDM-1100 blocked further OTPs on the first.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "Verify pressed for send and for resend"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "wrong OTP: error from the API shown, retry allowed"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "right OTP: proceeded"
+   }
+  ]
+ },
+ {
+  "id": "CRT_ABHA_108",
+  "outcome": "passed",
+  "response": "After verify Aadhaar OTP (REQUEST-ID e7a41c41-6570-43aa-b900-b86fe60c93c0) the next call is address suggestions (REQUEST-ID cfc12afb-3010-49dc-9b22-6d0b460b7b37); no mobile verify OTP call between them",
+  "iterations": 1,
+  "remarks": "The tester entered the primary mobile on the OTP screen; the journey went from the Aadhaar OTP straight to \"Choose ABHA address\" with no second OTP asked for and no mobile verification call in the activity log."
+ },
+ {
+  "id": "CRT_ABHA_112",
+  "outcome": "failed",
+  "response": "GET /abha/api/v3/enrollment/enrol/suggestion HTTP 200, REQUEST-ID cfc12afb-3010-49dc-9b22-6d0b460b7b37 (10 suggestions). POST /abha/api/v3/enrollment/enrol/abha-address refused ABDM-1101, REQUEST-ID ab97854e-a561-4e07-aa03-61b57a1e3dc2",
+  "iterations": 2,
+  "remarks": "Step 3 failed: for an address already in use the screen showed \"This ABHA Address already exists. Please create with unique ABHA address (ABDM-1101)\", which means the same as the sheet's message, but it did not offer the two choices the sheet expects (proceed with the existing address, or create a new one); the person can only pick or type another address. Steps 1 and 2 met: ten suggested addresses ending @sbx and a custom address field. Also not met, from the Steps and Suggestions: no address rules are printed beside the custom field and nothing turns green or red; an address typed with @sbx on the end was sent as it was and refused as \"Invalid ABHA Address\" (REQUEST-ID fce4c38b-2036-4a93-9d83-4fbcc00ea1f8).",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "10 suggestions shown"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "custom address field offered"
+   },
+   {
+    "step": 3,
+    "outcome": "failed",
+    "note": "\"already exists\" message shown, but no choice to proceed with the existing address"
+   }
+  ]
+ },
+ {
+  "id": "CRT_ABHA_113",
+  "outcome": "conditional-pass",
+  "response": "Screen \"ABHA created\": name, \"ABHA number:\" ending 1153, \"ABHA address:\" ending a_95@sbx. POST /abha/api/v3/enrollment/enrol/abha-address HTTP 200, REQUEST-ID d0a9a918-6e19-4f9e-bb13-f44c26a7d79d",
+  "iterations": 1,
+  "remarks": "Expected Result met: the 14 digit ABHA number and the ABHA address chosen are shown with the person's name. Condition: the Steps ask for all profile details, and the screen shows only the name, number and address, not gender, date of birth, mobile, photo or address. The heading also says \"ABHA created\" although this Aadhaar already held an ABHA, so nothing new was created."
+ },
+ {
+  "id": "CRT_ABHA_114",
+  "outcome": "passed",
+  "response": "Screen: \"View ABHA card\" showed the ABHA card image (photo, name, ABHA number, QR code); \"Download card\" saved the card file, confirmed by the tester. GET /abha/api/v3/profile/account/abha-card HTTP 200, REQUEST-ID 0495c7d9-170e-426d-8fa0-30f5a8b130d7",
+  "iterations": 1,
+  "remarks": "The card from the API was shown on the \"ABHA created\" screen with the demographic details, and \"Download card\" saved the file to the tester's computer; the tester confirmed the saved file.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "ABHA card displayed on \"View ABHA card\""
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "download saved the file; confirmed by the tester"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_201",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/profile/login/request/otp HTTP 200, REQUEST-ID e8df7573-c33c-455e-bff7-650cdd5d3510; POST /abha/api/v3/profile/login/verify HTTP 200, REQUEST-ID d2daa372-4463-4490-ab42-81bc8e97bed8",
+  "iterations": 1,
+  "remarks": "Expected Result 1 and 3 not met (application screen at fault): after the OTP was verified the screen \"Confirm & save\" showed only the name, the ABHA number and the ABHA address. It did not show date of birth, gender, mobile number, photo, address, state or district, showed no fields as editable or locked, and gave no option to update the mobile number. The login itself worked: OTP sent to the ABHA linked mobile (\"OTP sent to mobile number ending with ******2339\"), verified, and \"Save to hospital records\" answered \"ABHA account already on record - details refreshed\". The wrong OTP and the resend were not exercised in this pass: the tester entered the right OTP first.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "ABHA number entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "OTP sent to the ABHA linked mobile"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "OTP entered and verified"
+   },
+   {
+    "step": 4,
+    "outcome": "needs-human",
+    "note": "resend not exercised in this pass"
+   },
+   {
+    "step": 5,
+    "outcome": "failed",
+    "note": "no option to update the mobile number; profile fields missing"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_101",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/profile/login/request/otp HTTP 200, REQUEST-ID 99d4ff2f-f4ed-41e4-823b-e61872018ec3 and, for the resend, 3fc61592-6d8a-44b9-a091-541a521c5a13; POST /abha/api/v3/profile/login/verify: wrong OTP REQUEST-ID e3c547a0-0fc0-43cc-8ded-c4dfd0dd775e, right OTP REQUEST-ID ba486469-19bc-4df7-a19a-6a59c2e356a8",
+  "iterations": 1,
+  "remarks": "Expected Result 1 and 3 not met (application screen at fault): after the OTP was verified the screen \"Confirm & save\" showed only the name, the ABHA number and the ABHA address; no date of birth, gender, mobile, photo or address, nothing shown as locked or editable, and no option to update the mobile number. Expected Result 2 met: a wrong OTP was refused with \"Please enter a valid OTP. Entered OTP is either expired or incorrect.\" and the screen stayed on the OTP step. Resend: enabled after 60 seconds, one resend sent a new OTP (\"OTP sent again. OTP sent to Aadhaar registered mobile number ending with ******7475\") which verified; a second and third resend were not pressed, to stay inside ABDM's OTP limit for this Aadhaar.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "ABHA number entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "OTP sent to the Aadhaar linked mobile"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "wrong OTP refused; right OTP verified"
+   },
+   {
+    "step": 4,
+    "outcome": "passed",
+    "note": "resend enabled after 60 s; one resend exercised"
+   },
+   {
+    "step": 5,
+    "outcome": "failed",
+    "note": "no option to update the mobile number; profile fields missing"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_202",
+  "outcome": "failed",
+  "response": "Screen \"Confirm & save\" after the OTP was verified: name, ABHA number ending 1153, ABHA address ending a_95@sbx, mobile ending 2339. ABHA address login calls, all HTTP 200: bb772be8-f38c-4867-9974-7e8e300965f5 (search), f9a04e4c-14a1-490f-a0cf-559084b6d3b2 (send OTP), a3d6d636-19ed-4d7f-b466-2e61524d2364 (check OTP), 5cd34a42-1a06-470a-b6b8-3ab0cbf59ab4 (profile)",
+  "iterations": 1,
+  "remarks": "Expected Result 1 and 3 not met (application screen at fault): after verification the screen showed name, ABHA number, ABHA address and mobile only; no date of birth, gender, photo, address, state or district, nothing shown as locked or editable, and no option to update the mobile number. The login itself worked: the tester typed the ABHA address, the OTP went to the ABHA linked mobile and was verified. Wrong OTP and resend are covered in VRFY_ABHA_101 on the same screen.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "ABHA address entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "OTP sent to the ABHA linked mobile"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "OTP verified"
+   },
+   {
+    "step": 4,
+    "outcome": "passed",
+    "note": "resend: same screen as VRFY_ABHA_101"
+   },
+   {
+    "step": 5,
+    "outcome": "failed",
+    "note": "no option to update the mobile number; profile fields missing"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_102",
+  "outcome": "failed",
+  "response": "Screen \"Confirm & save\" after the OTP to the Aadhaar linked mobile was verified: name, ABHA number ending 1153, ABHA address ending a_95@sbx, mobile ending 2339. ABHA address login calls, all HTTP 200: ebd1bcbb-d5ca-424f-9d26-3b59fb63cda5 (search), 7d07476e-58ad-44f4-ab52-19b2288e7189 (send OTP), ba570532-68bb-4c92-9100-499c615c52b9 (check OTP), f5bc0b46-d2bf-4993-a12c-c9d40276d5fe (profile)",
+  "iterations": 1,
+  "remarks": "Expected Result 1 and 3 not met (application screen at fault): after verification the screen showed name, ABHA number, ABHA address and mobile only; no date of birth, gender, photo, address, state or district, nothing shown as locked or editable, no option to update the mobile number. The login itself worked: the tester typed the ABHA address, chose \"Mobile linked to Aadhaar\", and the OTP was sent and verified. Wrong OTP and resend are covered in VRFY_ABHA_101 on the same screen. The set's note that auth modes for an ABHA address should come from the API is not met either: the two choices are fixed on the screen.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "ABHA address entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "OTP sent to the Aadhaar linked mobile"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "OTP verified"
+   },
+   {
+    "step": 4,
+    "outcome": "passed",
+    "note": "resend: same screen as VRFY_ABHA_101"
+   },
+   {
+    "step": 5,
+    "outcome": "failed",
+    "note": "no option to update the mobile number; profile fields missing"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_301",
+  "outcome": "passed",
+  "response": "Screen: \"Enter a valid 10-digit mobile number\"; no call sent to ABDM for this attempt (activity log unchanged)",
+  "iterations": 1,
+  "remarks": "A 9 digit mobile typed by the tester was refused with \"Enter a valid 10-digit mobile number\", which means the same as the sheet's \"Please enter a valid mobile number.\", and the search did not proceed. Letters and other characters were not tried in this pass."
+ },
+ {
+  "id": "VRFY_ABHA_302",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/profile/account/abha/search HTTP 200, REQUEST-ID d9168a3f-bb53-4c17-94c1-a78b8d74d350, then POST /abha/api/v3/profile/login/request/otp HTTP 200, REQUEST-ID 0d74c1b3-3166-462c-8ec9-5eba94de124b, in the same minute with no selection by the tester",
+  "iterations": 1,
+  "remarks": "Expected Result 1 and 3 not met (application screen at fault): the mobile typed by the tester holds one ABHA profile, and the screen did not show it; it sent the OTP at once (\"OTP sent to mobile number ending with ******2339\") and opened \"Verify OTP\". The set expects the list of profiles shown, with masked ABHA number, address or name, and no OTP before the patient selects. The application lists profiles only when the search returns more than one.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "mobile entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "Search pressed"
+   },
+   {
+    "step": 3,
+    "outcome": "failed",
+    "note": "single profile not shown; OTP sent without selection"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_304",
+  "outcome": "failed",
+  "response": "Same calls as VRFY_ABHA_302: search REQUEST-ID d9168a3f-bb53-4c17-94c1-a78b8d74d350, OTP REQUEST-ID 0d74c1b3-3166-462c-8ec9-5eba94de124b, sent with no selection",
+  "iterations": 1,
+  "remarks": "Expected Result 1 not met (application screen at fault): the OTP was triggered without the patient selecting a profile, because the search returned one profile and the screen skips the list for a single result. Expected Result 2 and 3 met: the OTP went to the communication mobile of that profile (\"******2339\") and the OTP screen opened. The tester has no mobile holding two or more ABHA profiles in this run, so the selection step itself could not be seen.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "failed",
+    "note": "no profile list to select from for one profile"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "OTP sent"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "OTP screen opened"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_307",
+  "outcome": "passed",
+  "response": "POST /abha/api/v3/profile/login/verify, wrong OTP, refused REQUEST-ID add6b7db-bc61-4943-8a2d-92b1f0b45504 (18:42; the activity log shows it as Done because ABDM answers a wrong OTP with HTTP 200 and authResult \"failed\")",
+  "iterations": 1,
+  "remarks": "A wrong OTP typed by the tester was refused with \"Please enter a valid OTP. Entered OTP is either expired or incorrect.\", which means the same as the sheet's \"Invalid OTP. Please enter a valid OTP.\"; the profile was not verified or opened, and the screen stayed on \"Verify OTP\"."
+ },
+ {
+  "id": "VRFY_ABHA_305",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/profile/login/verify HTTP 200 REQUEST-ID edd56f0a-e497-44bf-87ce-986fc9a2bfb7 (18:44); screen \"Confirm & save\": name, ABHA number ending 1153, ABHA address ending a_95@sbx",
+  "iterations": 1,
+  "remarks": "Expected Result 3 not met (application screen at fault): the OTP verified and the selected profile opened, but the screen showed only name, ABHA number and ABHA address; no date of birth or age, gender, mobile, state, district, photo or address. Expected Result 1, 2 and 4 met: OTP verified, the profile opened, and no other profile was shown.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "OTP entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "verified, profile opened"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_306",
+  "outcome": "failed",
+  "response": "After OTP verification: \"Save to hospital records\" saved the ABHA to the ABHA accounts list; no registration form opened",
+  "iterations": 1,
+  "remarks": "Expected Result 1 to 3 not met (application screen at fault): after verification the application offers only \"Save to hospital records\", which stores the ABHA in the ABHA accounts list; no HMIS registration or linking form opens with the profile filled in, so nothing is auto-populated and no field is locked or editable. Expected Result 4 cannot be seen: the list row shows no HMIS Beneficiary ID or UHID beside the ABHA.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "OTP verified"
+   },
+   {
+    "step": 2,
+    "outcome": "failed",
+    "note": "no registration or linking screen to navigate to"
+   },
+   {
+    "step": 3,
+    "outcome": "failed",
+    "note": "nothing auto-populated"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_308",
+  "outcome": "failed",
+  "response": "After OTP verification, \"Save to hospital records\" answered \"ABHA account linked / ABHA account already on record - details refreshed.\"; Accounts on Record stayed at 3",
+  "iterations": 1,
+  "remarks": "Expected Result 2 met: no duplicate was created; the list stayed at 3 rows. Expected Result 1 not met (application screen at fault): the screen did not say before saving that the profile is already linked to an HMIS Beneficiary ID and showed no comparison screen of ABHA details against the HMIS record; it showed a short toast after saving and refreshed the stored details without asking.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "mobile entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "failed",
+    "note": "single profile auto-selected (see VRFY_ABHA_302)"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "OTP verified"
+   },
+   {
+    "step": 4,
+    "outcome": "failed",
+    "note": "already-linked detected only on save; no message before, no comparison screen"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_303",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/profile/account/abha/search refused ABDM-1114 \"User not found\", REQUEST-ID 0489c2a5-8e2f-4cc7-9e74-720b8185e71b",
+  "iterations": 1,
+  "remarks": "Expected Result 1 and 2 not met (application screen at fault): for a mobile with no ABHA, typed by the tester, the screen showed \"Something went wrong / User not found (ABDM-1114)\" instead of the set's \"ABHA details not found. We did not find any ABHA number linked to this mobile number. Please use an ABHA-linked mobile number.\", and offered no way to create a new ABHA from there. Expected Result 3 met: no OTP screen opened.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "mobile with no ABHA entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "failed",
+    "note": "message is a generic error, no option to create an ABHA"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_401",
+  "outcome": "conditional-pass",
+  "response": "Screen: \"That is not a valid Aadhaar number. Check the 12 digits and try again.\"; no call sent to ABDM",
+  "iterations": 1,
+  "remarks": "Expected Result met: an 11 digit number typed by the tester was refused before any call with \"That is not a valid Aadhaar number. Check the 12 digits and try again.\", which means the same as the sheet's \"Aadhaar Number is not valid\". Condition: the Aadhaar number is shown in clear, not masked as the Suggestions recommend, and no consent text is shown on the Aadhaar login (Suggestions point 2)."
+ },
+ {
+  "id": "VRFY_ABHA_402",
+  "outcome": "passed",
+  "response": "POST /abha/api/v3/profile/login/verify, wrong Aadhaar OTP, refused REQUEST-ID cf6687f8-5d52-43eb-8747-4ee07b0c66cf (18:48; logged as Done, HTTP 200 with authResult \"failed\"); Aadhaar login OTP sent REQUEST-ID 23cb9820-2f8f-4919-bdc8-691f4bf523a8",
+  "iterations": 1,
+  "remarks": "A wrong OTP typed by the tester on the Aadhaar login was refused with \"Please enter a valid OTP. Entered OTP is either expired or incorrect.\"; the screen stayed on \"Verify OTP\" and did not go on."
+ },
+ {
+  "id": "VRFY_ABHA_404",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/profile/login/request/otp HTTP 200, REQUEST-ID d422b9dc-2336-42d8-b840-e5cf2de523a2; POST /abha/api/v3/profile/login/verify HTTP 200, REQUEST-ID e9640f7c-b40f-4143-bd87-af4426d9e645",
+  "iterations": 1,
+  "remarks": "Expected Result 2 not met and 1 only partly (application screen at fault): after the Aadhaar OTP was verified the screen \"Confirm & save\" showed name, ABHA number and ABHA address only, and offered no ABHA card download. Expected Result 3 met: \"Save to hospital records\" registered and linked the ABHA, answering \"ABHA account linked\", and the account appeared under Accounts on Record (1). The saved row shows no mobile (\"Contact: -\").",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "Aadhaar entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "OTP sent and verified"
+   },
+   {
+    "step": 3,
+    "outcome": "failed",
+    "note": "profile details partial; no ABHA card download"
+   },
+   {
+    "step": 4,
+    "outcome": "passed",
+    "note": "registered and linked via Save to hospital records"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_405",
+  "outcome": "conditional-pass",
+  "response": "Resend on the Aadhaar login: POST /abha/api/v3/profile/login/request/otp HTTP 200, REQUEST-ID 203de714-9a8d-4850-ac31-1f435c5351d3 (18 Nov 18:50)",
+  "iterations": 1,
+  "remarks": "Expected Result 1 met: \"Resend OTP\" was disabled with a countdown (\"Resend OTP in 47s\") and became active after 60 seconds; one resend sent a new OTP (\"OTP sent again. OTP sent to Aadhaar registered mobile number ending with ******7475\"). Condition: Expected Result 2, the message when the limit is exceeded, was not exercised, to stay inside ABDM's OTP limit for that Aadhaar; the link wizard shows no count of resends left.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "resend enabled after 60 s; one resend sent"
+   },
+   {
+    "step": 2,
+    "outcome": "not-run",
+    "note": "limit message not exercised"
+   }
+  ]
+ },
+ {
+  "id": "VRFY_ABHA_403",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/profile/login/verify refused ABDM-1114 \"No ABHA user registered with this Aadhaar number\", REQUEST-ID b969102e-92bf-49dd-a765-2c535b60f3c2",
+  "iterations": 1,
+  "remarks": "Expected Result 1 met in substance: after the OTP was verified the screen showed \"No ABHA user registered with this Aadhaar number (ABDM-1114)\", the sheet's own words, though under the heading \"Something went wrong\". Expected Result 2 not met (application screen at fault): the screen gave no option to create a new ABHA; the wizard stayed on \"Verify OTP\".",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "Aadhaar with no ABHA entered by the tester"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "OTP sent"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "message shown after verification"
+   },
+   {
+    "step": 4,
+    "outcome": "failed",
+    "note": "no redirect or option to create an ABHA"
+   }
+  ]
+ },
+ {
+  "id": "TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER",
+  "outcome": "failed",
+  "response": "No call: the ABHA creation and verification flows save the ABHA to the \"ABHA accounts\" list with no patient ID",
+  "iterations": 1,
+  "remarks": "Expected Result not met (application at fault): in the ABHA creation and verification flows, where the set says the tagging happens, no patient ID is created, searched or tagged. \"Save to hospital records\" adds the ABHA to the \"ABHA accounts\" list, whose rows carry no patient ID or UHID, and \"Edit\" on a row offers only an OTP re-verification of the ABHA profile, not a patient link. What does hold: saving an ABHA that is already on record does not add a second row (\"ABHA account already on record - details refreshed\", the list stayed at 3 on 18 Nov; 1 on 20 Nov). The appointment booking form, which also carries ABHA fields, was not exercised in this run.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "failed",
+    "note": "no patient ID created or checked in the ABHA flows"
+   },
+   {
+    "step": 2,
+    "outcome": "failed",
+    "note": "nothing tags the ABHA to a patient ID"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "a repeated save does not duplicate the ABHA account"
+   }
+  ]
+ },
+ {
+  "id": "CRT_ABHA_116",
+  "outcome": "failed",
+  "response": "No call: after ABHA creation (18 Nov) and verification (18 and 20 Nov) the application did not search its patient records",
+  "iterations": 1,
+  "remarks": "Expected Result not met (application at fault): after the ABHA creation and verification flows the application did not search existing beneficiaries by mobile, name, gender and age or by UHID/MRD, and did not reuse or create a Beneficiary ID; it only saved the ABHA to the \"ABHA accounts\" list, which carries no Beneficiary ID. See VRFY_ABHA_306 and TAGGING_UNIQUEPATIENTID_UNIQUEABHANUMBER for the same screens.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "patient information captured by creation and verification"
+   },
+   {
+    "step": 2,
+    "outcome": "failed",
+    "note": "no search of existing records"
+   },
+   {
+    "step": 3,
+    "outcome": "failed",
+    "note": "no UHID search"
+   },
+   {
+    "step": 4,
+    "outcome": "failed",
+    "note": "no link to an existing Beneficiary ID"
+   },
+   {
+    "step": 5,
+    "outcome": "failed",
+    "note": "no Beneficiary ID created"
+   }
+  ]
+ },
+ {
+  "id": "SHARE_PATIENT_PROFILE_701",
+  "outcome": "needs-human",
+  "response": "No call: the counter QR cannot be generated on Dev",
+  "iterations": 1,
+  "remarks": "Needs tester: tester to save the facility (HIP / HFR) ID and the callback URL on Dev, then scan the counter QR with the ABHA app. The ABHA / ABDM page says \"Enter your facility's HIP / HFR ID in Setup to generate the counter QR\", and the Setup tab reports the callback (bridge) URL as not configured (Abdm:PublicBaseUrl, Abdm:CallbackSecret). Chosen as needs-human by the tester at readiness."
+ },
+ {
+  "id": "SHARE_PATIENT_PROFILE_702",
+  "outcome": "needs-human",
+  "response": "No call: the counter QR cannot be generated on Dev",
+  "iterations": 1,
+  "remarks": "Needs tester: tester to save the facility (HIP / HFR) ID and the callback URL on Dev, then scan the counter QR with the ABHA app. The ABHA / ABDM page says \"Enter your facility's HIP / HFR ID in Setup to generate the counter QR\", and the Setup tab reports the callback (bridge) URL as not configured (Abdm:PublicBaseUrl, Abdm:CallbackSecret). Chosen as needs-human by the tester at readiness."
+ },
+ {
+  "id": "CRT_ABHA_106",
+  "outcome": "passed",
+  "response": "Pass 3 (20 Nov 19:22): send REQUEST-ID b506a499-3ae1-4a82-bc8e-c8b9e4ed732f; resend refused under the first transaction (61709947-566d-45f4-88e1-57e44e6f377a) then sent as a new request 53853660-417c-450b-a73c-5c4ac6cb7be5; the newly received OTP verified, POST /abha/api/v3/enrollment/enrol/byAadhaar HTTP 200, REQUEST-ID 94523386-bc63-4125-ad88-28010015bab2. Pass 2 (18:30 to 18:35): Send POST /abha/api/v3/enrollment/request/otp REQUEST-ID 3aa9fc97-6277-4e67-96ff-7a095953deea (18:30). Resend 1: refused \"txnId: Invalid Transaction Id\" 3e8398a2-18f9-49f0-9a11-84c63304ce43, then new request c5d0521e-9d45-44d0-a5fd-20978f0f5fc6 (18:31). Resend 2: refused 0b1ff29c-9177-4b8e-896a-4b45f2149665, then new request 9f5e08ab-e1bf-44a5-b821-f066db25f665 (18:32). Verify refused ABDM-1204: 86e635f3-fc10-4e5b-95c2-d78ec2f46ceb (18:33), c636637f-9bbf-48a0-9dae-b5da40b0b954 (18:35)",
+  "iterations": 3,
+  "remarks": "Expected Result 1 met (pass 2): Resend was disabled for 60 seconds each time, the counter showed \"(2 left)\" then \"(1 left)\", and after two resends the button was removed. Expected Result 2 met (pass 3): after a resend the newly received OTP was entered by the tester and verified, and the wizard moved on to \"Choose ABHA address\". Pass 2 had failed on Expected Result 2: three OTP requests reached ABDM, the third SMS never arrived, and the two OTPs received were refused with ABDM-1204 because each resend opens a new transaction. Notes: the sandbox refuses a resend under the previous txnId (\"txnId: Invalid Transaction Id\"), so the application sends a fresh request, which makes earlier OTPs invalid; the \"Maximum OTP resend attempts reached\" message from the Suggestions is not shown, the button is simply removed.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "passed",
+    "note": "resend after 60 s; max 2; counter shown"
+   },
+   {
+    "step": 2,
+    "outcome": "passed",
+    "note": "new OTP received (pass 3)"
+   },
+   {
+    "step": 3,
+    "outcome": "passed",
+    "note": "new OTP verified (pass 3)"
+   }
+  ]
+ },
+ {
+  "id": "CRT_ABHA_109",
+  "outcome": "failed",
+  "response": "POST /abha/api/v3/enrollment/request/otp REQUEST-ID a29ae41a-57c2-4d4d-96cd-914dc6914d1e; POST /abha/api/v3/enrollment/enrol/byAadhaar HTTP 200, REQUEST-ID 615de7d6-f859-4f9d-ae24-c328a4104675 (after two wrong OTPs, 3441d46e-6933-44a6-8630-262862629649 and 39ba44ce-b912-4da2-bc9e-78a91ecb16f0, refused ABDM-1204); next call address suggestions 756ce59c-05fe-49bf-8854-8c071314504e. No mobile OTP was sent",
+  "iterations": 2,
+  "remarks": "Expected Result not met (application at fault): the tester typed a communication mobile ending 9858, which is neither the Aadhaar-linked mobile (ending 7798) nor the mobile already on this ABHA (ending 6808); after the Aadhaar OTP verified, the wizard went straight to \"Choose ABHA address\" with no OTP sent to that mobile and no mobile verification call in the activity log. Cause read from the code: the server treats the mobile as verified whenever ABDM returns any mobile on the profile, without comparing it to the one typed. Step 3 met in passing: two wrong Aadhaar OTPs were refused with \"OTP validation failed (ABDM-1204)\". On 18 Nov the mobile OTP step did appear for an ABHA that had no mobile on it.",
+  "steps": [
+   {
+    "step": 1,
+    "outcome": "failed",
+    "note": "different mobile not verified"
+   },
+   {
+    "step": 2,
+    "outcome": "failed",
+    "note": "no OTP sent to that mobile"
+   },
+   {
+    "step": 3,
+    "outcome": "not-run",
+    "note": "no mobile OTP screen"
+   },
+   {
+    "step": 4,
+    "outcome": "not-run",
+    "note": "no mobile OTP screen"
+   },
+   {
+    "step": 5,
+    "outcome": "not-run",
+    "note": "no mobile OTP screen"
+   }
+  ]
+ }
+]

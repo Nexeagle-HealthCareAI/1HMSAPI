@@ -281,6 +281,94 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        [HttpGet("analytics/growth")]
+        [Authorize]
+        public async Task<ActionResult<GetHospitalGrowthResponseModel>> GetHospitalGrowth([FromQuery] Guid hospitalId)
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+
+            try
+            {
+                var response = await _mediator.Send(new GetHospitalGrowthRequestModel { HospitalId = hospitalId });
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetHospitalGrowth for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while computing hospital growth analytics." });
+            }
+        }
+
+        [HttpGet("analytics/clinical")]
+        [Authorize]
+        public async Task<ActionResult<GetClinicalBoardResponseModel>> GetClinicalBoard([FromQuery] Guid hospitalId)
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+            try
+            {
+                return Ok(await _mediator.Send(new GetClinicalBoardRequestModel { HospitalId = hospitalId }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetClinicalBoard for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while computing the clinical board." });
+            }
+        }
+
+        [HttpGet("analytics/clinical/patient")]
+        [Authorize]
+        public async Task<ActionResult<GetPatientRiskExplanationResponseModel>> GetPatientRiskExplanation([FromQuery] Guid hospitalId, [FromQuery] Guid admissionId)
+        {
+            if (hospitalId == Guid.Empty || admissionId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId and admissionId are required." });
+            try
+            {
+                return Ok(await _mediator.Send(new GetPatientRiskExplanationRequestModel { HospitalId = hospitalId, AdmissionId = admissionId }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetPatientRiskExplanation for admission {AdmissionId}", admissionId);
+                return StatusCode(500, new { Message = "An error occurred while explaining the risk." });
+            }
+        }
+
+        [HttpGet("analytics/clinical/track-record")]
+        [Authorize]
+        public async Task<ActionResult<GetClinicalTrackRecordResponseModel>> GetClinicalTrackRecord([FromQuery] Guid hospitalId, [FromQuery] int days = 90)
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+            try
+            {
+                return Ok(await _mediator.Send(new GetClinicalTrackRecordRequestModel { HospitalId = hospitalId, Days = days }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetClinicalTrackRecord for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while computing the track record." });
+            }
+        }
+
+        [HttpPost("analytics/clinical/feedback")]
+        [Authorize]
+        public async Task<ActionResult<SaveClinicalPredictionFeedbackResponseModel>> SaveClinicalPredictionFeedback([FromBody] SaveClinicalPredictionFeedbackRequestModel request)
+        {
+            if (request == null || request.HospitalId == Guid.Empty || request.AdmissionId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId and admissionId are required." });
+            try
+            {
+                request.LoggedInUserName = await UserContextHelper.GetCurrentUserFullNameAsync(HttpContext);
+                return Ok(await _mediator.Send(request));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in SaveClinicalPredictionFeedback for admission {AdmissionId}", request.AdmissionId);
+                return StatusCode(500, new { Message = "An error occurred while saving the feedback." });
+            }
+        }
+
         [HttpGet("analytics/lapsed-patients")]
         [Authorize]
         public async Task<ActionResult<GetLapsedPatientsResponseModel>> GetLapsedPatients([FromQuery] Guid hospitalId, [FromQuery] int page = 1, [FromQuery] int limit = 20)

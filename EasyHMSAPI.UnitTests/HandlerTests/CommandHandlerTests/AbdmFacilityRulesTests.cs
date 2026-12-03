@@ -46,6 +46,16 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public void AlreadyLinked_IsNotAFailure()
+        {
+            // ABDM's answer to a second press, 28 Nov 2026: both entries refused because the link exists.
+            var again = "[{\"error\":{\"code\":\"2500\",\"message\":\"Bridge-Id=SBXID_058814 is already associated with Hfr-Id=IN1010001608 for Service-Id=IN1010001608\"}}]";
+            Assert.That(AbdmFacilityRules.AlreadyLinked(AbdmFacilityRules.LinkError(again)), Is.True);
+            Assert.That(AbdmFacilityRules.AlreadyLinked(AbdmFacilityRules.LinkError("[{\"error\":{\"code\":\"2500\",\"message\":\"facility id is not registered in HFR or invalid\"}}]")), Is.False);
+            Assert.That(AbdmFacilityRules.AlreadyLinked(null), Is.False);
+        }
+
+        [Test]
         public void LinkError_FindsTheRefusalInsideAn200Answer()
         {
             var refusal = AbdmFacilityRules.LinkError("[{\"error\":{\"code\":\"2500\",\"message\":\"facility id is not registered in HFR or invalid\"}}]");
