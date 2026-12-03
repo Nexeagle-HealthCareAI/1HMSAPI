@@ -129,7 +129,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     .Distinct().ToList();
                 var registrations = (await _context.PatientRegistrations.AsNoTracking()
                         .Where(p => p.HospitalId == hospitalId && p.PatientId != null && patientIds.Contains(p.PatientId))
-                        .Select(p => new { p.PatientId, p.Pincode, p.City, p.District, p.State, p.Sex, p.Age, p.AgeUnit, p.DateOfBirth })
+                        .Select(p => new { p.PatientId, p.Pincode, p.City, p.Block, p.District, p.State, p.Sex, p.Age, p.AgeUnit, p.DateOfBirth })
                         .ToListAsync(ct))
                     .GroupBy(p => p.PatientId!.ToLowerInvariant())
                     .ToDictionary(g => g.Key, g => g.First());
@@ -146,7 +146,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 data.DemandGaps = ApplySearchDemand(data.Areas, searches, visitCities);
 
                 (string? Pin, string? City, string? District, string? State) PlaceOf(string pid) =>
-                    registrations.TryGetValue(pid, out var r) ? (r.Pincode, r.City, r.District, r.State) : (null, null, null, null);
+                    registrations.TryGetValue(pid, out var r) ? (r.Pincode, string.IsNullOrWhiteSpace(r.Block) ? r.City : r.Block, r.District, r.State) : (null, null, null, null);
                 data.Districts = Districts(visitList, asOf, monthForecast, PlaceOf);
 
                 (string? Sex, int? Age) WhoIs(string? pid) => pid != null && registrations.TryGetValue(pid.ToLowerInvariant(), out var r)

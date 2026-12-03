@@ -113,6 +113,7 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public decimal? GrowthPercent { get; set; }
         public decimal SharePercent { get; set; }
         public decimal NextMonthForecast { get; set; }
+        /// <summary>Busiest blocks in the district (city, then post office locality, when no block is recorded), with visits.</summary>
         public List<string> TopPlaces { get; set; } = new();
     }
 
