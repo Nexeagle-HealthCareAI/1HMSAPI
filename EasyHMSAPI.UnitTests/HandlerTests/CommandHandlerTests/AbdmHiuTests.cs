@@ -150,6 +150,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(body.GetProperty("hiu").GetProperty("id").GetString(), Is.EqualTo("IN2810014366"));
             Assert.That(body.GetProperty("hiTypes").GetArrayLength(), Is.EqualTo(2));
             Assert.That(body.GetProperty("permission").GetProperty("accessMode").GetString(), Is.EqualTo("VIEW"));
+            // ABDM-9999 "Identifiers cannot be null" without this (HIU_FLOW_102 on Dev, 3 Dec 2026).
+            var requester = body.GetProperty("requester");
+            Assert.That(requester.GetProperty("name").GetString(), Is.EqualTo("Dr Meera Iyer"));
+            var id = requester.GetProperty("identifier");
+            Assert.That(id.GetProperty("type").GetString(), Is.EqualTo("REGNO"));
+            Assert.That(id.GetProperty("value").GetString(), Is.EqualTo("IN2810014366"));
+            Assert.That(id.GetProperty("system").GetString(), Is.Not.Empty);
 
             Assert.That(consent.Role, Is.EqualTo(AbdmConsentRole.Hiu));
             Assert.That(consent.Status, Is.EqualTo(AbdmConsentStatus.Requested));

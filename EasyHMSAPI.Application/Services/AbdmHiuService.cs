@@ -80,6 +80,9 @@ namespace EasyHMSAPI.Application.Services
     /// </summary>
     public sealed class AbdmHiuService : IAbdmHiuService
     {
+        /// <summary>Where the requester's identifier (the HFR facility ID) is issued.</summary>
+        internal const string RequesterSystem = "https://facility.abdm.gov.in";
+
         private const string ConsentInitPath = "/api/hiecm/consent/v3/request/init";
         private const string ConsentOnNotifyPath = "/api/hiecm/consent/v3/request/hiu/on-notify";
         private const string ConsentFetchPath = "/api/hiecm/consent/v3/fetch";
@@ -203,7 +206,14 @@ namespace EasyHMSAPI.Application.Services
                             purpose = new { text = purposeText, code = consent.PurposeCode, refUri = "http://terminology.hl7.org/ValueSet/v3-PurposeOfUse" },
                             patient = new { id = abhaAddress },
                             hiu = new { id = hiuId },
-                            requester = new { name = string.IsNullOrWhiteSpace(ask.RequesterName) ? "Hospital staff" : ask.RequesterName!.Trim() },
+                            // ABDM refuses a requester with no identifier ("Identifiers cannot be null", ABDM-9999,
+                            // HIU_FLOW_102 on Dev, 3 Dec 2026). The request is made by this facility, so its
+                            // HFR facility ID identifies the requester.
+                            requester = new
+                            {
+                                name = string.IsNullOrWhiteSpace(ask.RequesterName) ? "Hospital staff" : ask.RequesterName!.Trim(),
+                                identifier = new { type = "REGNO", value = hiuId, system = RequesterSystem }
+                            },
                             hiTypes,
                             permission = new
                             {
