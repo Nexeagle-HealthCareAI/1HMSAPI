@@ -584,7 +584,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     {
                         Kind = kind, Dimension = dimension, Segment = r.Key, Last30Days = r.Last30,
                         Next7Days = Math.Round(r.W7 * scale7), Next30Days = n30,
-                        ChangePercent = r.Last30 > 0 ? Math.Round((n30 - r.Last30) * 100m / r.Last30, 1) : null,
+                        // A group expected less than once a month rounds to 0; that is "rare", not a 100% fall.
+                        ChangePercent = r.Last30 > 0 && n30 > 0 ? Math.Round((n30 - r.Last30) * 100m / r.Last30, 1) : null,
                         SharePercent = sum30 > 0 ? Math.Round(r.W30 * 100m / sum30, 1) : 0,
                     });
                 }

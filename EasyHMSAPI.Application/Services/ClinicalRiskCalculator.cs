@@ -174,7 +174,8 @@ namespace EasyHMSAPI.Application.Services
                 : red ? LowMedium
                 : Low;
 
-            var stale = latest != null && (at - latest.At).TotalHours > StaleAfterHours;
+            // No observations at all is no better than old ones: the score of 0 means "not measured", not "well".
+            var stale = latest == null || (at - latest.At).TotalHours > StaleAfterHours;
             return new RiskAssessment(at, news2, total, band, red, rise, qsofa, sepsis,
                 points.OrderByDescending(p => p.Points).ToList(), missing, Protocol(news2, red), latest, stale);
         }

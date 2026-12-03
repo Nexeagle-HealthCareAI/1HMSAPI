@@ -125,7 +125,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 // Current scores first; a score from day-old observations goes below them, since it
                 // describes the patient as they were. Those patients still show in "No vitals for 6+ hours".
                 data.Worklist = rows.Select(x => x.Row)
-                    .OrderBy(r => r.Stale)
+                    .OrderBy(r => r.Stale ? (r.LastObservationAt == null ? 2 : 1) : 0)
                     .ThenByDescending(r => Rank(r.Band)).ThenByDescending(r => r.Score).ThenByDescending(r => r.News2).ThenBy(r => r.PatientName)
                     .ToList();
 
@@ -264,7 +264,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 if (risk.Latest is ClinicalObservation o)
                 {
                     void Item(string name, string? value, bool abnormal) { if (value != null) data.DataUsed.Add(new() { Item = name, Value = value, At = o.At, Source = o.Source, Abnormal = abnormal }); }
-                    Item("Breathing rate", o.RespiratoryRate?.ToString() + " /min", EarlyWarningScoreCalculator.ComputeRespiratoryScore(o.RespiratoryRate) > 0);
+                    Item("Breathing rate", o.RespiratoryRate is int rr ? $"{rr} /min" : null, EarlyWarningScoreCalculator.ComputeRespiratoryScore(o.RespiratoryRate) > 0);
                     Item("Oxygen saturation", o.Spo2 is decimal s ? $"{s:0}%{(o.OnOxygen ? " on oxygen" : " on air")}" : null, EarlyWarningScoreCalculator.ComputeSpo2Score(o.Spo2) > 0 || o.OnOxygen);
                     Item("Blood pressure (systolic)", o.SystolicBp is int bp ? $"{bp} mmHg" : null, EarlyWarningScoreCalculator.ComputeBloodPressureScore(o.SystolicBp) > 0);
                     Item("Pulse", o.Pulse is int p ? $"{p} /min" : null, EarlyWarningScoreCalculator.ComputePulseScore(o.Pulse) > 0);
