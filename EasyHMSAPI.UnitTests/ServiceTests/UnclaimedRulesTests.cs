@@ -265,6 +265,30 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [Test]
+        public void Import_specialty_spellings_are_matched_loosely()
+        {
+            MedicalSpeciality S(string name, string? facing, string? category) =>
+                new() { SpecialityId = Guid.NewGuid(), Name = name, PatientFacingName = facing, PatientFacingCategory = category, QualificationTypeCode = "PG" };
+            var derm = S("Dermatology, Venereology and Leprosy", "Dermatologist / Skin Doctor", "Dermatologist (Skin)");
+            var ortho = S("Orthopaedics", "Orthopaedic Surgeon / Bone Doctor", "Orthopaedic Surgeon (Bone)");
+            var paedOrtho = S("Paediatric Orthopaedics", "Paediatric Orthopaedic Surgeon", "Orthopaedic Surgeon (Bone)");
+            var gyn = S("Obstetrics and Gynecology", "Gynaecologist / Obstetrician", "Gynaecologist");
+            var eye = S("Ophthalmology", "Eye Specialist / Ophthalmologist", "Ophthalmologist (Eye)");
+            var anatomy = S("Anatomy", null, null);
+            var all = new List<MedicalSpeciality> { anatomy, paedOrtho, derm, ortho, gyn, eye };
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Dermatologist"), Is.EqualTo(derm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "skin"), Is.EqualTo(derm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Orthopaedic"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Orthopedic surgeon"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Gynae"), Is.EqualTo(gyn));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Gynecologist"), Is.EqualTo(gyn));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Eye"), Is.EqualTo(eye));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "anatomy"), Is.EqualTo(anatomy));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Astrology"), Is.Null);
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, ""), Is.Null);
+        }
+
+        [Test]
         public void Import_file_headers_and_times_are_read_loosely()
         {
             var csv = "Doctor,Speciality,Clinic,Town,OPD days,From,To,Fee,Other\n\"Dr. N. Alam\",Urologist,\"Heart Care Centre, Kishanganj\",Kishanganj,Mon-Sat,0.4166666667,14:00:00,400,x\n,,,,,,,,\n";

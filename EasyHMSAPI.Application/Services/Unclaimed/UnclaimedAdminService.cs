@@ -397,6 +397,29 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
 
         private static readonly string[] Week = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
 
+        /// <summary>
+        /// Finds the specialty a sheet means, loosely: the full name, the patient-facing name or category, any part of
+        /// them ("Dermatologist" in "Dermatologist / Skin Doctor", "Skin" in "Dermatologist (Skin)"), then the start of a
+        /// word with British and American spellings treated alike ("Orthopaedic" for "Orthopaedics", "Gynae" for
+        /// "Gynaecologist"). Specialties with a patient-facing category come first, then the shortest name, so "Orthopaedic" is Orthopaedics rather than Paediatric Orthopaedics.
+        /// </summary>
+        public static MedicalSpeciality? MatchSpecialty(IEnumerable<MedicalSpeciality> specs, string? text)
+        {
+            static string N(string? v) => string.Join(' ', (v ?? "").ToLowerInvariant().Replace("ae", "e").Replace("oe", "e")
+                .Split(new[] { ' ', '.', '-', ',' }, StringSplitOptions.RemoveEmptyEntries));
+            static IEnumerable<string> Parts(MedicalSpeciality x) =>
+                new[] { x.Name, x.PatientFacingName, x.PatientFacingCategory }
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .SelectMany(v => v!.Split(new[] { '/', '(', ')', '&' }, StringSplitOptions.RemoveEmptyEntries).Append(v!))
+                    .Select(N).Where(v => v.Length > 0);
+            var t = N(text);
+            if (t.Length == 0) return null;
+            var list = specs.OrderBy(x => string.IsNullOrWhiteSpace(x.PatientFacingCategory) ? 1 : 0).ThenBy(x => x.Name.Length).ToList();
+            return list.FirstOrDefault(x => N(x.Name) == t || N(x.PatientFacingName) == t || N(x.PatientFacingCategory) == t)
+                ?? list.FirstOrDefault(x => Parts(x).Contains(t))
+                ?? (t.Length >= 4 ? list.FirstOrDefault(x => Parts(x).Any(p => p.StartsWith(t) || (t.Length >= 6 && t.StartsWith(p) && p.Length >= 6))) : null);
+        }
+
         /// <summary>"Mon-Sat", "Mon, Wed, Fri", "Daily" -> day names.</summary>
         public static List<string> ParseDays(string? text)
         {
@@ -438,9 +461,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 if (string.IsNullOrWhiteSpace(row.ClinicName)) res.Problems.Add("Clinic name is missing.");
                 if (string.IsNullOrWhiteSpace(row.City)) res.Problems.Add("Town is missing.");
                 var s = (row.Specialty ?? "").Trim();
-                var spec = specs.FirstOrDefault(x => string.Equals(x.Name, s, StringComparison.OrdinalIgnoreCase))
-                    ?? specs.FirstOrDefault(x => string.Equals(x.PatientFacingName, s, StringComparison.OrdinalIgnoreCase))
-                    ?? specs.FirstOrDefault(x => string.Equals(x.PatientFacingCategory, s, StringComparison.OrdinalIgnoreCase));
+                var spec = MatchSpecialty(specs, s);
                 if (spec == null) res.Problems.Add($"Unknown specialty \"{s}\".");
                 var days = ParseDays(row.Days);
                 if (days.Count == 0) res.Problems.Add("OPD days not understood (for example Mon-Sat or Mon, Wed, Fri).");
