@@ -415,26 +415,56 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         private static readonly string[] Week = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
 
         /// <summary>
-        /// Finds the specialty a sheet means, loosely: the full name, the patient-facing name or category, any part of
-        /// them ("Dermatologist" in "Dermatologist / Skin Doctor", "Skin" in "Dermatologist (Skin)"), then the start of a
-        /// word with British and American spellings treated alike ("Orthopaedic" for "Orthopaedics", "Gynae" for
-        /// "Gynaecologist"). Specialties with a patient-facing category come first, then the shortest name, so "Orthopaedic" is Orthopaedics rather than Paediatric Orthopaedics.
+        /// Finds the specialty a sheet means, loosely: a whole name first, then a part of one ("Dermatologist" in
+        /// "Dermatologist / Skin Doctor", "Skin" in "Dermatologist (Skin)"), then the start of a name ("Orthopaedic" for
+        /// "Orthopaedics", "Gynae" for "Gynaecologist", "Gastro" for "Gastroenterologist"), then one word starting a word in a
+        /// name ("Physician" in "General Physician"), with "ae" and "e" spellings treated alike. Within each, a main specialty
+        /// (one with a patient-facing category) comes first, then the plainest in its category (its patient-facing name starts
+        /// with the category), its own name before its patient-facing name before the category, the one matched in more of its
+        /// names, and the shortest name: so "Orthopaedic" is Orthopaedics, not Hand Surgery. A single word that fits main
+        /// specialties of different kinds ("Surgeon", "Doctor") matches none, so the row asks for a clearer specialty.
         /// </summary>
         public static MedicalSpeciality? MatchSpecialty(IEnumerable<MedicalSpeciality> specs, string? text)
         {
-            static string N(string? v) => string.Join(' ', (v ?? "").ToLowerInvariant().Replace("ae", "e").Replace("oe", "e")
+            static string N(string? v) => string.Join(' ', (v ?? "").ToLowerInvariant().Replace("ae", "e")
                 .Split(new[] { ' ', '.', '-', ',' }, StringSplitOptions.RemoveEmptyEntries));
-            static IEnumerable<string> Parts(MedicalSpeciality x) =>
-                new[] { x.Name, x.PatientFacingName, x.PatientFacingCategory }
-                    .Where(v => !string.IsNullOrWhiteSpace(v))
-                    .SelectMany(v => v!.Split(new[] { '/', '(', ')', '&' }, StringSplitOptions.RemoveEmptyEntries).Append(v!))
-                    .Select(N).Where(v => v.Length > 0);
+            static List<string> Parts(string? v) => string.IsNullOrWhiteSpace(v) ? new List<string>()
+                : v.Split(new[] { '/', '(', ')', '&' }, StringSplitOptions.RemoveEmptyEntries).Append(v).Select(N).Where(x => x.Length > 0).ToList();
             var t = N(text);
             if (t.Length == 0) return null;
-            var list = specs.OrderBy(x => string.IsNullOrWhiteSpace(x.PatientFacingCategory) ? 1 : 0).ThenBy(x => x.Name.Length).ToList();
-            return list.FirstOrDefault(x => N(x.Name) == t || N(x.PatientFacingName) == t || N(x.PatientFacingCategory) == t)
-                ?? list.FirstOrDefault(x => Parts(x).Contains(t))
-                ?? (t.Length >= 4 ? list.FirstOrDefault(x => Parts(x).Any(p => p.StartsWith(t) || (t.Length >= 6 && t.StartsWith(p) && p.Length >= 6))) : null);
+            // How a field matches: 0 whole, 1 a part, 2 the start of a part, 3 the start of a word in a part, null not at all.
+            int? How(string? field)
+            {
+                if (N(field) == t) return 0;
+                var parts = Parts(field);
+                if (parts.Contains(t)) return 1;
+                if (t.Length >= 4 && parts.Any(x => x.StartsWith(t) || (t.Length >= 6 && x.Length >= 6 && t.StartsWith(x)))) return 2;
+                if (t.Length >= 4 && !t.Contains(' ') && parts.Any(x => x.Split(' ').Any(w => w.StartsWith(t)))) return 3;
+                return null;
+            }
+            var ranked = specs
+                .Select(x =>
+                {
+                    var f = new[] { How(x.Name), How(x.PatientFacingName), How(x.PatientFacingCategory) };
+                    var hit = f.Where(v => v != null).Select(v => v!.Value).ToList();
+                    if (hit.Count == 0) return null;
+                    var kind = hit.Min();
+                    var head = N((x.PatientFacingCategory ?? "").Split('(')[0]);
+                    return new
+                    {
+                        x, kind, main = string.IsNullOrWhiteSpace(x.PatientFacingCategory) ? 1 : 0,
+                        plain = head.Length > 0 && N(x.PatientFacingName).StartsWith(head) ? 0 : 1,
+                        field = Array.FindIndex(f, v => v == kind), count = hit.Count,
+                    };
+                })
+                .Where(m => m != null).Select(m => m!)
+                .OrderBy(m => m.kind).ThenBy(m => m.main).ThenBy(m => m.plain).ThenBy(m => m.field)
+                .ThenByDescending(m => m.count).ThenBy(m => m.x.Name.Length)
+                .ToList();
+            if (ranked.Count == 0) return null;
+            if (ranked[0].kind == 3 && ranked.Where(m => m.kind == 3 && m.main == 0 && m.plain == 0)
+                    .Select(m => m.x.PatientFacingCategory).Distinct().Count() != 1) return null;
+            return ranked[0].x;
         }
 
         /// <summary>"Mon-Sat", "Mon, Wed, Fri", "Daily" -> day names.</summary>

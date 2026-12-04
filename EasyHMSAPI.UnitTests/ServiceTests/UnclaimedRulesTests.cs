@@ -292,7 +292,13 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             var gyn = S("Obstetrics and Gynecology", "Gynaecologist / Obstetrician", "Gynaecologist");
             var eye = S("Ophthalmology", "Eye Specialist / Ophthalmologist", "Ophthalmologist (Eye)");
             var anatomy = S("Anatomy", null, null);
-            var all = new List<MedicalSpeciality> { anatomy, paedOrtho, derm, ortho, gyn, eye };
+            var hand = S("Hand Surgery", "Hand Surgeon", "Orthopaedic Surgeon (Bone)");
+            var gynOnc = S("Gynecological Oncology", "Gynaecologic Oncologist", null);
+            var gm = S("General Medicine", "General Physician / Internist", "General Physician");
+            var fm = S("Family Medicine", "Family Physician / General Physician", "General Physician");
+            var gs = S("General Surgery", "General Surgeon", "General Surgeon");
+            var gastro = S("Medical Gastroenterology", "Gastroenterologist", "Gastroenterologist");
+            var all = new List<MedicalSpeciality> { anatomy, hand, gynOnc, paedOrtho, fm, derm, ortho, gyn, eye, gm, gs, gastro };
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Dermatologist"), Is.EqualTo(derm));
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, "skin"), Is.EqualTo(derm));
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Orthopaedic"), Is.EqualTo(ortho));
@@ -301,6 +307,14 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Gynecologist"), Is.EqualTo(gyn));
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Eye"), Is.EqualTo(eye));
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, "anatomy"), Is.EqualTo(anatomy));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Orthopaedic Surgeon"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Bone"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Hand surgeon"), Is.EqualTo(hand));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "General Physician"), Is.EqualTo(gm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Physician"), Is.EqualTo(gm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Family physician"), Is.EqualTo(fm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Gastro"), Is.EqualTo(gastro));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Surgeon"), Is.Null);
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Astrology"), Is.Null);
             Assert.That(UnclaimedAdminService.MatchSpecialty(all, ""), Is.Null);
         }
