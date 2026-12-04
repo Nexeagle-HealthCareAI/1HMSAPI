@@ -230,6 +230,26 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(_context.HrNeedleStickLog.Single().PepStartDate, Is.Null);
         }
 
+        [Test]
+        public async Task PepStartedTheSameDayAsTheIncident_IsAccepted()
+        {
+            // The form sends PEP as a date (midnight) and the incident with its time.
+            var incident = DateTime.UtcNow.Date.AddHours(-14);
+            var request = new AddHrNeedleStickRequestModel
+            {
+                HospitalId = _hospitalA, HrEmployeeId = _nurseA.HrEmployeeId, CallerUserId = _hrManagerA,
+                IncidentDateTime = incident, SourcePatientStatus = "UNKNOWN",
+                PepStarted = true, PepStartDate = incident.Date, ReportedBy = "Ward sister"
+            };
+            var result = await new AddHrNeedleStickHandler(_context).Handle(request, CancellationToken.None);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            Assert.That(_context.HrNeedleStickLog.Single().PepStartDate, Is.EqualTo(incident.Date));
+
+            request.PepStartDate = incident.Date.AddDays(-1);
+            Assert.That((await new AddHrNeedleStickHandler(_context).Handle(request, CancellationToken.None)).Success, Is.False);
+        }
+
         // ─── Add staff with salary and credential ────────────────────────────
 
         [Test]
@@ -242,6 +262,20 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(e.UanNumber, Is.EqualTo("100200300400"));
             Assert.That(_context.HrSalaryStructure.Single(s => s.HrEmployeeId == e.HrEmployeeId).MonthlyGrossCtc, Is.EqualTo(30000m));
             Assert.That(_context.HrEmployeeCredential.Single(c => c.HrEmployeeId == e.HrEmployeeId).RegistrationNumber, Is.EqualTo("BNRC-4567"));
+        }
+
+        [Test]
+        public async Task AddingStaff_WithAVerifiedCredential_RecordsWhoVerifiedIt()
+        {
+            var request = NewStaff(_payrollA, withSalary: false);
+            request.Credential!.IsVerified = true;
+            var result = await new CreateHrEmployeeHandler(_context).Handle(request, CancellationToken.None);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            var c = _context.HrEmployeeCredential.Single(x => x.HrEmployeeId == result.HrEmployeeId);
+            Assert.That(c.IsVerified, Is.True);
+            Assert.That(c.VerifiedByUserId, Is.EqualTo(_payrollA));
+            Assert.That(c.VerifiedAt, Is.Not.Null);
         }
 
         [Test]
