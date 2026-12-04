@@ -64,5 +64,20 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
 
         [MaxLength(20)]
         public string? BankIfsc { get; set; }
+
+        [MaxLength(5)]
+        public string? BloodGroup { get; set; }
+        public Guid? ReportingManagerId { get; set; }
+        public DateOnly? ProbationEndDate { get; set; }
+        [MaxLength(20)]
+        public string? UanNumber { get; set; }
+        [MaxLength(20)]
+        public string? EsiNumber { get; set; }
+
+        /// <summary>Optional opening salary (salaried staff). Can also be set later from the staff drawer.</summary>
+        public SetHrSalaryStructureRequestModel? Salary { get; set; }
+
+        /// <summary>Optional first professional credential (doctors, nurses, technicians).</summary>
+        public SaveHrCredentialRequestModel? Credential { get; set; }
     }
 }

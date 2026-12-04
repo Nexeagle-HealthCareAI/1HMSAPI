@@ -49,6 +49,28 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     };
                 }
 
+                if (request.DepartmentId == Guid.Empty || !await _context.Departments.AnyAsync(d => d.DepartmentID == request.DepartmentId, cancellationToken))
+                {
+                    return new CreateHrEmployeeResponseModel { Success = false, Message = "Choose a department.", Errors = new List<string> { "Choose a department." } };
+                }
+                if (request.DateOfJoining < request.DateOfBirth)
+                {
+                    return new CreateHrEmployeeResponseModel { Success = false, Message = "Date of joining cannot be before date of birth.", Errors = new List<string> { "Date of joining cannot be before date of birth." } };
+                }
+                if (request.Salary != null && !await EasyHMSAPI.Application.Common.CallerGuards.HasPermissionAtHospitalAsync(_context, request.UserId, request.HospitalId, "hr.manage_payroll", cancellationToken))
+                {
+                    return new CreateHrEmployeeResponseModel { Success = false, Message = "Setting a salary needs payroll permission. Add the staff member without one, and ask a payroll manager to set it.", Errors = new List<string> { "Missing hr.manage_payroll." } };
+                }
+                if (request.Salary != null && request.Salary.BasicSalary <= 0)
+                {
+                    return new CreateHrEmployeeResponseModel { Success = false, Message = "Basic salary must be more than zero.", Errors = new List<string> { "Basic salary must be more than zero." } };
+                }
+                var credentialGiven = request.Credential != null && !string.IsNullOrWhiteSpace(request.Credential.RegistrationNumber);
+                if (credentialGiven && (string.IsNullOrWhiteSpace(request.Credential!.CouncilName) || string.IsNullOrWhiteSpace(request.Credential.QualificationDegree) || request.Credential.LicenseValidUntil == default))
+                {
+                    return new CreateHrEmployeeResponseModel { Success = false, Message = "Complete the credential: council, degree and licence validity.", Errors = new List<string> { "Incomplete credential." } };
+                }
+
                 // Generate Employee Code (e.g., EMP-2026-0042)
                 var currentYear = DateTime.UtcNow.Year;
                 var latestEmployee = await _context.HrEmployee
@@ -83,11 +105,16 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     DepartmentId = request.DepartmentId,
                     Designation = request.Designation,
                     DateOfJoining = request.DateOfJoining,
-                    PanNumber = request.PanNumber,
+                    PanNumber = (request.PanNumber ?? string.Empty).Trim().ToUpperInvariant(),
                     PayrollTrack = request.PayrollTrack,
                     BankName = request.BankName,
                     BankAccountNumber = request.BankAccountNumber,
-                    BankIfsc = request.BankIfsc,
+                    BankIfsc = string.IsNullOrWhiteSpace(request.BankIfsc) ? null : request.BankIfsc.Trim().ToUpperInvariant(),
+                    BloodGroup = string.IsNullOrWhiteSpace(request.BloodGroup) ? null : request.BloodGroup.Trim(),
+                    ReportingManagerId = request.ReportingManagerId,
+                    ProbationEndDate = request.ProbationEndDate,
+                    UanNumber = string.IsNullOrWhiteSpace(request.UanNumber) ? null : request.UanNumber.Trim(),
+                    EsiNumber = string.IsNullOrWhiteSpace(request.EsiNumber) ? null : request.EsiNumber.Trim(),
                     IsActive = true,
                     Status = "ACTIVE",
                     CreatedAt = DateTime.UtcNow,
@@ -97,6 +124,55 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 };
 
                 _context.HrEmployee.Add(newEmployee);
+
+                if (request.Salary != null)
+                {
+                    var sal = request.Salary;
+                    var regime = string.Equals(sal.TaxRegime, "OLD", StringComparison.OrdinalIgnoreCase) ? "OLD" : "NEW";
+                    _context.HrSalaryStructure.Add(new HrSalaryStructure
+                    {
+                        HrSalaryStructureId = Guid.NewGuid(),
+                        HrEmployeeId = newEmployee.HrEmployeeId,
+                        EffectiveFrom = sal.EffectiveFrom == default ? request.DateOfJoining : sal.EffectiveFrom,
+                        MonthlyGrossCtc = sal.BasicSalary + sal.Hra + sal.DearnessAllowance + sal.SpecialAllowance + sal.MedicalAllowance + sal.UniformAllowance,
+                        BasicSalary = sal.BasicSalary,
+                        Hra = sal.Hra,
+                        DearnessAllowance = sal.DearnessAllowance,
+                        SpecialAllowance = sal.SpecialAllowance,
+                        MedicalAllowance = sal.MedicalAllowance,
+                        UniformAllowance = sal.UniformAllowance,
+                        NightShiftAllowanceRate = sal.NightShiftAllowanceRate,
+                        IsPfEligible = sal.IsPfEligible,
+                        IsEsiEligible = sal.IsEsiEligible,
+                        ProfessionalTax = sal.ProfessionalTax,
+                        TaxRegime = regime,
+                        AnnualDeclaredDeductions = regime == "OLD" ? sal.AnnualDeclaredDeductions : 0m,
+                        IsActive = true,
+                        CreatedAt = DateTime.UtcNow,
+                        UpdatedAt = DateTime.UtcNow
+                    });
+                }
+
+                if (credentialGiven)
+                {
+                    var c = request.Credential!;
+                    _context.HrEmployeeCredential.Add(new HrEmployeeCredential
+                    {
+                        HrEmployeeCredentialId = Guid.NewGuid(),
+                        HrEmployeeId = newEmployee.HrEmployeeId,
+                        CouncilName = c.CouncilName.Trim(),
+                        RegistrationNumber = c.RegistrationNumber.Trim(),
+                        QualificationDegree = c.QualificationDegree.Trim(),
+                        DegreeCompletionYear = c.DegreeCompletionYear,
+                        LicenseValidUntil = c.LicenseValidUntil,
+                        BlsExpiryDate = c.BlsExpiryDate,
+                        AclsExpiryDate = c.AclsExpiryDate,
+                        PalsExpiryDate = c.PalsExpiryDate,
+                        CreatedAt = DateTime.UtcNow,
+                        UpdatedAt = DateTime.UtcNow
+                    });
+                }
+
                 await _context.SaveChangesAsync(cancellationToken);
 
                 return new CreateHrEmployeeResponseModel

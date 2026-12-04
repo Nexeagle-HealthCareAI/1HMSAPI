@@ -312,6 +312,14 @@ namespace EasyHMSAPI.Domain.Context
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            // An employee keeps a history of salary structures and consultant fee configs (payroll reads the latest
+            // active row). By convention EF read the single-valued navigations as one-to-one, so saving a second
+            // row made it delete the first. Map them as one-to-many and ignore the single navigations.
+            modelBuilder.Entity<HrEmployee>().Ignore(e => e.SalaryStructure);
+            modelBuilder.Entity<HrEmployee>().Ignore(e => e.ConsultantFeeConfig);
+            modelBuilder.Entity<HrSalaryStructure>().HasOne(s => s.HrEmployee).WithMany().HasForeignKey(s => s.HrEmployeeId);
+            modelBuilder.Entity<HrConsultantFeeConfig>().HasOne(c => c.HrEmployee).WithMany().HasForeignKey(c => c.HrEmployeeId);
+
             modelBuilder.Entity<User>().ToTable("Users");
             modelBuilder.Entity<UserAuth>().ToTable("UserAuth");
             modelBuilder.Entity<UserProfile>().ToTable("UserProfiles");
