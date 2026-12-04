@@ -223,6 +223,38 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task TrackA_ARevisionEffectiveNextMonth_DoesNotChangeThisMonthsPay()
+        {
+            // The August structure is the one seeded (effective 2023-06-01). A raise effective
+            // 1 September becomes the active row, but August must still be paid on the old basic.
+            foreach (var old in _context.Set<HrSalaryStructure>().Where(s => s.HrEmployeeId == _salariedEmployee.HrEmployeeId))
+                old.IsActive = false;
+            _context.Set<HrSalaryStructure>().Add(new HrSalaryStructure
+            {
+                HrSalaryStructureId = Guid.NewGuid(), HrEmployeeId = _salariedEmployee.HrEmployeeId,
+                EffectiveFrom = new DateOnly(2026, 9, 1), BasicSalary = TestBasic * 2, Hra = TestHra,
+                MonthlyGrossCtc = TestMonthlyGross + TestBasic, ProfessionalTax = 200m, IsPfEligible = true, IsActive = true
+            });
+            await _context.SaveChangesAsync();
+            await SeedFullMonthAttendance(_salariedEmployee.HrEmployeeId);
+
+            var result = await new SalariedPayrollStrategy(_context).ComputeAsync(_salariedEmployee, _august2026, CancellationToken.None);
+
+            Assert.That(result.BasicEarned, Is.EqualTo(TestBasic), "August is paid on the structure in force in August.");
+        }
+
+        [Test]
+        public async Task TrackA_AStructureEffectiveOnlyAfterTheMonth_IsNotUsed()
+        {
+            foreach (var old in _context.Set<HrSalaryStructure>().Where(s => s.HrEmployeeId == _salariedEmployee.HrEmployeeId))
+                old.EffectiveFrom = new DateOnly(2026, 9, 1);
+            await _context.SaveChangesAsync();
+
+            Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new SalariedPayrollStrategy(_context).ComputeAsync(_salariedEmployee, _august2026, CancellationToken.None));
+        }
+
+        [Test]
         public async Task TrackA_EsiDeductedAt075PercentWhenEsiEligible()
         {
             // Arrange: a distinct, lower-gross employee whose Gross stays within the ESIC wage
