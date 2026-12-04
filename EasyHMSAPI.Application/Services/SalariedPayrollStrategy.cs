@@ -119,8 +119,11 @@ namespace EasyHMSAPI.Application.Services
 
             decimal basicEarned = Math.Round(salary.BasicSalary * prorateRatio, 2);
             decimal hraEarned = Math.Round(salary.Hra * prorateRatio, 2);
-            decimal allowancesEarned = Math.Round(
-                (salary.DearnessAllowance + salary.SpecialAllowance + salary.MedicalAllowance + salary.UniformAllowance) * prorateRatio, 2);
+            // Allowances take the rounding remainder, so the three heads add up to the prorated
+            // monthly pay exactly (₹30,000 × 29/30 is ₹29,000, not ₹28,999.99).
+            decimal allowanceHeads = salary.DearnessAllowance + salary.SpecialAllowance + salary.MedicalAllowance + salary.UniformAllowance;
+            decimal proratedTotal = Math.Round((salary.BasicSalary + salary.Hra + allowanceHeads) * prorateRatio, 2);
+            decimal allowancesEarned = allowanceHeads == 0m ? 0m : proratedTotal - basicEarned - hraEarned;
 
             // Night shift allowance: flat rate × completed night shifts (no proration)
             decimal nightAllowance = Math.Round(nightShiftCount * salary.NightShiftAllowanceRate, 2);
