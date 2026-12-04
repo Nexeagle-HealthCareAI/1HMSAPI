@@ -236,10 +236,30 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(_db.AbdmConsents.Single().Status, Is.EqualTo(AbdmConsentStatus.Denied));
             Assert.That(_calls.Any(c => c.Kind == "consent-fetch"), Is.False);
             // ABDM-9999 "Acknowledgment should not be null or empty" for an empty list (HIU_FLOW_105 on Dev, 3 Dec 2026).
-            var ack = Body(_calls.Single(c => c.Kind == "hiu-consent-on-notify"));
+            var ack = Body(_calls.Single(c => c.Kind.StartsWith("hiu-consent-on-notify")));
             Assert.That(ack.GetProperty("acknowledgement").GetArrayLength(), Is.EqualTo(1));
             Assert.That(ack.GetProperty("acknowledgement")[0].GetProperty("consentId").GetString(), Is.EqualTo("creq-1"));
             Assert.That(ack.GetProperty("response").GetProperty("requestId").GetString(), Is.EqualTo("req-notify"));
+        }
+
+        [Test]
+        public async Task ADenialAcknowledgementThatABDMRefuses_IsRetriedInTheNextForm_UntilOneIsAccepted()
+        {
+            var service = Service();
+            await service.RequestConsentAsync(Ask(), CancellationToken.None);
+            await service.OnConsentInitAnsweredAsync(Answer("consent-init", new { consentRequest = new { id = "creq-1" }, response = new { requestId = "x" } }), CancellationToken.None);
+            _hie.Setup(h => h.SendAsync(It.Is<AbdmHieCall>(c => c.Kind == "hiu-consent-on-notify:request-id" || c.Kind == "hiu-consent-on-notify:single-object"), It.IsAny<CancellationToken>()))
+                .Callback<AbdmHieCall, CancellationToken>((call, _) => _calls.Add(call))
+                .ThrowsAsync(new AbdmException("Invalid Consent artefact id (ABDM-1080).", "ABDM-1080", 400, "r"));
+
+            await service.OnConsentNotifyAsync(Notice("req-notify", new { notification = new { consentRequestId = "creq-1", status = "DENIED" } }), CancellationToken.None);
+
+            Assert.That(_calls.Where(c => c.Kind.StartsWith("hiu-consent-on-notify")).Select(c => c.Kind),
+                Is.EqualTo(new[] { "hiu-consent-on-notify:request-id", "hiu-consent-on-notify:single-object", "hiu-consent-on-notify:error" }));
+            var last = Body(_calls.Last());
+            Assert.That(last.GetProperty("response").GetProperty("requestId").GetString(), Is.EqualTo("req-notify"));
+            Assert.That(last.TryGetProperty("error", out _), Is.True);
+            Assert.That(_db.AbdmConsents.Single().Status, Is.EqualTo(AbdmConsentStatus.Denied));
         }
 
         [Test]

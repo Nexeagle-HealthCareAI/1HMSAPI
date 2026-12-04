@@ -279,23 +279,27 @@ namespace EasyHMSAPI.Application.Services
 
             var (rows, _) = await ApplyDecisionAsync(hospitalId, requestId, status, artefactIds, cancellationToken);
 
-            await _hie.SendAsync(new AbdmHieCall
+            if (artefactIds.Count > 0)
             {
-                Kind = "hiu-consent-on-notify",
-                Path = ConsentOnNotifyPath,
-                HospitalId = hospitalId,
-                SubjectRef = requestId,
-                ExpectsCallback = false,
-                FacilityHeader = AbdmFacilityHeader.Hiu,
-                Body = new
+                await _hie.SendAsync(new AbdmHieCall
                 {
-                    // ABDM refuses an empty list (ABDM-9999 "Acknowledgment should not be null or empty"),
-                    // and a denial or an unanswered expiry carries no artefact: acknowledge the request itself.
-                    acknowledgement = (artefactIds.Count > 0 ? artefactIds : string.IsNullOrWhiteSpace(requestId) ? new List<string>() : new List<string> { requestId! })
-                        .Select(id => new { status = "OK", consentId = id }).ToArray(),
-                    response = new { requestId = inbound.HeaderRequestId }
-                }
-            }, cancellationToken);
+                    Kind = "hiu-consent-on-notify",
+                    Path = ConsentOnNotifyPath,
+                    HospitalId = hospitalId,
+                    SubjectRef = requestId,
+                    ExpectsCallback = false,
+                    FacilityHeader = AbdmFacilityHeader.Hiu,
+                    Body = new
+                    {
+                        acknowledgement = artefactIds.Select(id => new { status = "OK", consentId = id }).ToArray(),
+                        response = new { requestId = inbound.HeaderRequestId }
+                    }
+                }, cancellationToken);
+            }
+            else
+            {
+                await AcknowledgeWithoutArtefactAsync(hospitalId, requestId, status, inbound.HeaderRequestId, cancellationToken);
+            }
 
             if (rows.Count == 0 || status != AbdmConsentStatus.Granted)
                 return;
@@ -487,6 +491,48 @@ namespace EasyHMSAPI.Application.Services
                     _logger.LogWarning("ABDM consent fetch for {ConsentId} was refused: {Code}.", artefactId, ex.Code ?? "none");
                 }
             }
+        }
+
+        /// <summary>
+        /// A denial (or an expiry nobody answered) carries no consent artefact, and ABDM's specification
+        /// gives no body for that case. The sandbox refused an empty list (ABDM-9999 "Acknowledgment
+        /// should not be null or empty") and the request id in place of an artefact id (ABDM-1080
+        /// "Invalid Consent artefact id"). Each remaining form is tried in turn until one is accepted;
+        /// every attempt is kept in the activity log under its own name.
+        /// </summary>
+        private async Task AcknowledgeWithoutArtefactAsync(Guid hospitalId, string? requestId, string status, string? notifyRequestId, CancellationToken cancellationToken)
+        {
+            var response = new { requestId = notifyRequestId };
+            var attempts = new (string Name, object Body)[]
+            {
+                ("request-id", new { acknowledgement = new[] { new { status = "OK", consentId = requestId } }, response }),
+                ("single-object", new { acknowledgement = new { status = "OK", consentId = requestId }, response }),
+                ("error", new { error = new { code = "ABDM-1080", message = $"No consent artefact to acknowledge: the consent request was {status}." }, response }),
+            };
+            AbdmException? last = null;
+            foreach (var (name, body) in attempts)
+            {
+                try
+                {
+                    await _hie.SendAsync(new AbdmHieCall
+                    {
+                        Kind = "hiu-consent-on-notify:" + name,
+                        Path = ConsentOnNotifyPath,
+                        HospitalId = hospitalId,
+                        SubjectRef = requestId,
+                        ExpectsCallback = false,
+                        FacilityHeader = AbdmFacilityHeader.Hiu,
+                        Body = body
+                    }, cancellationToken);
+                    return;
+                }
+                catch (AbdmException ex) when (ex.StatusCode is >= 400 and < 500)
+                {
+                    _logger.LogWarning("ABDM refused the {Form} acknowledgement of a {Status} consent request: {Code}.", name, status, ex.Code ?? "none");
+                    last = ex;
+                }
+            }
+            throw last!;
         }
 
         // ---- 3. the artefact, then the request for records ------------------------------------
