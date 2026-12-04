@@ -119,6 +119,12 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             c.Latitude = b.Latitude;
             c.Longitude = b.Longitude;
             c.ReceptionPhone = UnclaimedData.Cut(b.ReceptionPhone, 20);
+            if (b.OtherPhones != null)
+            {
+                var (others, problem) = UnclaimedRules.ContactPhones(b.OtherPhones, "the clinic's");
+                if (problem != null) return (null, problem);
+                c.OtherPhones = others;
+            }
             c.Website = UnclaimedData.Cut(b.Website, 300);
             c.Has24x7Emergency = b.Has24x7Emergency; c.HasAmbulance = b.HasAmbulance; c.HasLab = b.HasLab; c.HasXray = b.HasXray;
             c.HasPharmacy = b.HasPharmacy; c.PmjayEmpanelled = b.PmjayEmpanelled;
@@ -198,9 +204,14 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             var now = Now();
             var chambers = await _db.UnclaimedChambers.AsNoTracking().Where(c => c.DoctorId == id).ToListAsync(ct);
             var since = now - UnclaimedRules.FlagWindow;
+            var clinicIds = chambers.Select(c => c.ClinicId).Distinct().ToList();
+            var clinicPhones = await _db.UnclaimedClinics.AsNoTracking().Where(c => clinicIds.Contains(c.ClinicId) && c.OtherPhones != null)
+                .Select(c => new { c.ClinicId, c.OtherPhones }).ToListAsync(ct);
             return new DoctorAdmin
             {
                 Profile = (await UnclaimedData.ToPublicAsync(_db, new[] { d }, ct))[0], Status = d.Status, SpecialityId = d.SpecialityId,
+                ContactPhones = UnclaimedRules.SplitPhones(d.ContactPhones),
+                ClinicPhones = clinicPhones.Select(c => new ClinicPhones(c.ClinicId, UnclaimedRules.SplitPhones(c.OtherPhones))).ToList(),
                 RegistrationNumber = d.RegistrationNumber, RegistrationCouncil = d.RegistrationCouncil, RegistrationYear = d.RegistrationYear,
                 RegistrationVerifiedAt = d.RegistrationVerifiedAt, RegistrationVerifiedBy = d.RegistrationVerifiedBy, DelistReason = d.DelistReason,
                 ReviewFlaggedAt = d.ReviewFlaggedAt, ReviewFlagReason = d.ReviewFlagReason, Source = d.Source, SourceNote = d.SourceNote,
@@ -239,6 +250,12 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             d.Qualifications = UnclaimedData.Cut(b.Qualifications, 300);
             d.ExperienceYears = b.ExperienceYears is >= 0 and < 70 ? b.ExperienceYears : null;
             d.Languages = UnclaimedData.Cut(b.Languages, 200);
+            if (b.ContactPhones != null)
+            {
+                var (phones, problem) = UnclaimedRules.ContactPhones(b.ContactPhones, "the doctor's");
+                if (problem != null) return Result.Bad(problem);
+                d.ContactPhones = phones;
+            }
             if (d.RegistrationNumber != UnclaimedData.Cut(b.RegistrationNumber, 50)) { d.RegistrationVerifiedAt = null; d.RegistrationVerifiedBy = null; }
             d.RegistrationNumber = UnclaimedData.Cut(b.RegistrationNumber, 50);
             d.RegistrationCouncil = UnclaimedData.Cut(b.RegistrationCouncil, 100);

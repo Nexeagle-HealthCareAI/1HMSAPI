@@ -24,6 +24,8 @@ namespace EasyHMSAPI.Domain.Entities
         public decimal? Latitude { get; set; }
         public decimal? Longitude { get; set; }
         public string? ReceptionPhone { get; set; }
+        /// <summary>Up to three more numbers for the team, separated by "; ". Never shown on Doctor Dekho or used for claim codes.</summary>
+        public string? OtherPhones { get; set; }
         public string? Website { get; set; }
 
         public bool Has24x7Emergency { get; set; }
@@ -78,6 +80,8 @@ namespace EasyHMSAPI.Domain.Entities
         public string? Qualifications { get; set; }
         public int? ExperienceYears { get; set; }
         public string? Languages { get; set; }
+        /// <summary>Up to three of the doctor's own numbers for the team, separated by "; ". Never shown on Doctor Dekho.</summary>
+        public string? ContactPhones { get; set; }
 
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }

@@ -369,6 +369,44 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [Test]
+        public async Task Contact_numbers_are_kept_for_the_team_and_never_published()
+        {
+            var saved = await _admin.SaveDoctorAsync(null, new DoctorWrite
+            {
+                FullName = "Dr. Contact Test", SpecialityId = _specId, Source = "signboard", ConsentStatus = "written", Verified = true,
+                ContactPhones = new List<string> { "98765 43210", "", "+91 98765 43210", "06454-222333" },
+                Chambers = new List<ChamberWrite>
+                {
+                    new()
+                    {
+                        NewClinic = new ClinicWrite { Name = "Second Clinic", City = "Purnea", ReceptionPhone = "06454-111222", OtherPhones = new List<string> { "91234 56789", "06454-333444" } },
+                        Days = new List<UnclaimedRules.ScheduleDay> { new("Tue", "10:00", "14:00") },
+                    },
+                },
+            }, "asha", None);
+            Assert.That(saved.Ok, Is.True, saved.Error);
+            var id = ((SavedDoctor)saved.Data!).DoctorId;
+            Assert.That(_db.UnclaimedDoctors.Single(x => x.DoctorId == id).ContactPhones, Is.EqualTo("98765 43210; 06454-222333"));
+
+            var admin = (await _admin.GetDoctorAsync(id, None))!;
+            Assert.That(admin.ContactPhones, Is.EqualTo(new List<string> { "98765 43210", "06454-222333" }));
+            Assert.That(admin.ClinicPhones.Single().OtherPhones, Is.EqualTo(new List<string> { "91234 56789", "06454-333444" }));
+
+            Assert.That((await _admin.PublishAsync(id, "asha", None)).Ok, Is.True);
+            var page = System.Text.Json.JsonSerializer.Serialize(await _pub.GetAsync(id, None));
+            Assert.That(page, Does.Contain("06454-111222"));
+            foreach (var hidden in new[] { "43210", "222333", "56789", "333444" }) Assert.That(page.Contains(hidden), Is.False, hidden);
+
+            // Leaving the list out keeps the numbers; a bad number or a fourth number is refused and nothing changes.
+            var keep = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Contact Test", SpecialityId = _specId, ConsentStatus = "written", Chambers = new List<ChamberWrite> { new() { ClinicId = admin.Profile.Chambers[0].Clinic.ClinicId, Days = new List<UnclaimedRules.ScheduleDay> { new("Tue", "10:00", "14:00") } } } }, "asha", None);
+            Assert.That(keep.Ok, Is.True, keep.Error);
+            Assert.That((await _admin.GetDoctorAsync(id, None))!.ContactPhones, Has.Count.EqualTo(2));
+            var bad = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Contact Test", SpecialityId = _specId, ContactPhones = new List<string> { "call me" } }, "asha", None);
+            Assert.That(bad.Ok, Is.False);
+            Assert.That(bad.Error, Is.EqualTo("Check the doctor's number \"call me\"."));
+        }
+
+        [Test]
         public async Task Import_checks_every_row_before_saving()
         {
             var rows = new List<ImportRow>

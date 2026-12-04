@@ -216,6 +216,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public decimal? Latitude { get; set; }
         public decimal? Longitude { get; set; }
         public string? ReceptionPhone { get; set; }
+        /// <summary>Up to three more numbers for the team; never published. Null leaves them as they are.</summary>
+        public List<string>? OtherPhones { get; set; }
         public string? Website { get; set; }
         public bool Has24x7Emergency { get; set; }
         public bool HasAmbulance { get; set; }
@@ -261,6 +263,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public string? Qualifications { get; set; }
         public int? ExperienceYears { get; set; }
         public string? Languages { get; set; }
+        /// <summary>Up to three of the doctor's own numbers for the team; never published. Null leaves them as they are.</summary>
+        public List<string>? ContactPhones { get; set; }
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }
         public int? RegistrationYear { get; set; }
@@ -278,6 +282,10 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public UnclaimedDoctorPublic Profile { get; set; } = new();
         public string Status { get; set; } = "";
         public Guid SpecialityId { get; set; }
+        /// <summary>The doctor's own numbers, for the team only.</summary>
+        public List<string> ContactPhones { get; set; } = new();
+        /// <summary>Each of the doctor's clinics' numbers besides reception, for the team only.</summary>
+        public List<ClinicPhones> ClinicPhones { get; set; } = new();
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }
         public int? RegistrationYear { get; set; }
@@ -300,6 +308,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public int Visits30 { get; set; }
         public int Leads30 { get; set; }
     }
+
+    public sealed record ClinicPhones(Guid ClinicId, List<string> OtherPhones);
 
     public sealed class DoctorRow
     {

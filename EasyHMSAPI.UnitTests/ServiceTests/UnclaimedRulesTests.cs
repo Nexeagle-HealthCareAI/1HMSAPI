@@ -265,6 +265,23 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [Test]
+        public void Contact_numbers_are_checked_and_kept_tidy()
+        {
+            Assert.That(UnclaimedRules.ContactPhones(null, "the doctor's"), Is.EqualTo(((string?)null, (string?)null)));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { " ", "" }, "the doctor's").Stored, Is.Null);
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "+91  98765 43210", "06454-222333", "(0612) 2233445" }, "the doctor's").Stored,
+                Is.EqualTo("+91 98765 43210; 06454-222333; (0612) 2233445"));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "98765 43210", "9876543210" }, "the doctor's").Stored, Is.EqualTo("98765 43210"));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "1", "2" }.Select(x => x + "23456789"), "the clinic's").Problem, Is.Null);
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "12345" }, "the clinic's").Problem, Is.EqualTo("Check the clinic's number \"12345\"."));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "98765 4321O" }, "the doctor's").Problem, Does.StartWith("Check"));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "9100000001", "9100000002", "9100000003", "9100000004" }, "the doctor's").Problem,
+                Is.EqualTo("Keep up to 3 of the doctor's numbers."));
+            Assert.That(UnclaimedRules.SplitPhones("98765 43210; 06454-222333"), Is.EqualTo(new List<string> { "98765 43210", "06454-222333" }));
+            Assert.That(UnclaimedRules.SplitPhones(null), Is.Empty);
+        }
+
+        [Test]
         public void Import_specialty_spellings_are_matched_loosely()
         {
             MedicalSpeciality S(string name, string? facing, string? category) =>
