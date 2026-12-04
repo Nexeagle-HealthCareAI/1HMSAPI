@@ -276,7 +276,17 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             foreach (var cw in b.Chambers)
             {
                 Guid clinicId;
-                if (cw.ClinicId != null && await _db.UnclaimedClinics.AnyAsync(c => c.ClinicId == cw.ClinicId.Value, ct)) clinicId = cw.ClinicId.Value;
+                var listed = cw.ClinicId != null ? await _db.UnclaimedClinics.FirstOrDefaultAsync(c => c.ClinicId == cw.ClinicId.Value, ct) : null;
+                if (listed != null)
+                {
+                    clinicId = listed.ClinicId;
+                    if (cw.ClinicOtherPhones != null)
+                    {
+                        var (others, problem) = UnclaimedRules.ContactPhones(cw.ClinicOtherPhones, "the clinic's");
+                        if (problem != null) return Result.Bad(problem);
+                        if (listed.OtherPhones != others) { listed.OtherPhones = others; listed.UpdatedAt = now; listed.UpdatedBy = actor; }
+                    }
+                }
                 else if (cw.NewClinic != null)
                 {
                     var (clinic, error) = await UpsertClinicAsync(cw.NewClinic, actor, ct);
@@ -494,6 +504,10 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             return result.Distinct().ToList();
         }
 
+        /// <summary>Numbers typed in one sheet cell, split at commas, semicolons, slashes or new lines.</summary>
+        public static List<string> SplitCell(string? cell) =>
+            (cell ?? "").Split(new[] { ',', ';', '/', '\n', '|' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
         public async Task<Result> ImportAsync(List<ImportRow> rows, bool commit, string actor, CancellationToken ct)
         {
             if (rows.Count > 500) return Result.Bad("Import up to 500 rows at a time.");
@@ -513,6 +527,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 var days = ParseDays(row.Days);
                 if (days.Count == 0) res.Problems.Add("OPD days not understood (for example Mon-Sat or Mon, Wed, Fri).");
                 if (UnclaimedRules.ParseTime(row.From) == null || UnclaimedRules.ParseTime(row.To) == null) res.Problems.Add("OPD hours not understood (for example 10:00 and 14:00).");
+                if (UnclaimedRules.ContactPhones(SplitCell(row.DoctorPhones), "the doctor's").Problem is { } dp) res.Problems.Add(dp);
+                if (UnclaimedRules.ContactPhones(SplitCell(row.OtherClinicPhones), "the clinic's").Problem is { } cp) res.Problems.Add(cp);
                 var key = $"{row.DoctorName?.Trim()}|{row.ClinicName?.Trim()}|{row.City?.Trim()}";
                 if (!seen.Add(key)) res.Problems.Add("The same doctor and clinic appear twice in the file.");
                 else if (!string.IsNullOrWhiteSpace(row.DoctorName) && !string.IsNullOrWhiteSpace(row.ClinicName))
@@ -539,12 +555,15 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 var write = new DoctorWrite
                 {
                     FullName = row.DoctorName, SpecialityId = specId, Qualifications = row.Qualifications, Source = ValidSource(row.Source) ?? "other",
+                    ContactPhones = SplitCell(row.DoctorPhones),
                     Chambers = new List<ChamberWrite>
                     {
                         new()
                         {
                             ClinicId = clinic?.ClinicId, IsPrimary = true, Fee = row.Fee,
-                            NewClinic = clinic == null ? new ClinicWrite { Name = row.ClinicName, City = row.City, Address = row.Address, ReceptionPhone = row.ReceptionPhone, Source = ValidSource(row.Source) ?? "other" } : null,
+                            NewClinic = clinic == null ? new ClinicWrite { Name = row.ClinicName, City = row.City, Address = row.Address, ReceptionPhone = row.ReceptionPhone, OtherPhones = SplitCell(row.OtherClinicPhones), Source = ValidSource(row.Source) ?? "other" } : null,
+                            // A clinic already listed keeps the numbers it has; the sheet's numbers fill them in only when it has none.
+                            ClinicOtherPhones = clinic != null && string.IsNullOrWhiteSpace(clinic.OtherPhones) && !string.IsNullOrWhiteSpace(row.OtherClinicPhones) ? SplitCell(row.OtherClinicPhones) : null,
                             Days = days.Select(x => new UnclaimedRules.ScheduleDay(x, row.From!.Trim(), row.To!.Trim())).ToList(),
                         },
                     },

@@ -244,6 +244,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public Guid? ClinicId { get; set; }
         /// <summary>A new clinic to create for this chamber, when ClinicId is not given.</summary>
         public ClinicWrite? NewClinic { get; set; }
+        /// <summary>For a listed clinic (ClinicId given): its numbers besides reception, for the team. Null leaves them as they are.</summary>
+        public List<string>? ClinicOtherPhones { get; set; }
         public bool IsPrimary { get; set; }
         public List<UnclaimedRules.ScheduleDay> Days { get; set; } = new();
         public string? TokenStartTime { get; set; }
@@ -342,6 +344,9 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public string? To { get; set; }
         public decimal? Fee { get; set; }
         public string? Source { get; set; }
+        /// <summary>The doctor's numbers and the clinic's numbers besides reception, as typed in one cell each (team only).</summary>
+        public string? DoctorPhones { get; set; }
+        public string? OtherClinicPhones { get; set; }
     }
 
     public sealed class ImportRowResult

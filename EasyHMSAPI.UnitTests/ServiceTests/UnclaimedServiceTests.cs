@@ -427,6 +427,54 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(_db.UnclaimedClinics.Count(c => c.City == "Kishanganj"), Is.EqualTo(1));
         }
 
+        [Test]
+        public async Task Import_takes_the_doctors_and_clinics_numbers_from_the_sheet()
+        {
+            var rows = new List<ImportRow>
+            {
+                new() { Row = 2, DoctorName = "Dr. N. Alam", Specialty = "Urologist", ClinicName = "Phone Clinic", City = "Kishanganj", Days = "Mon", From = "10:00", To = "14:00",
+                        DoctorPhones = "98765 43210, 06456-222333", OtherClinicPhones = "91234 56789 / 06456-444555" },
+                new() { Row = 3, DoctorName = "Dr. P. Sinha", Specialty = "Urologist", ClinicName = "Phone Clinic", City = "Kishanganj", Days = "Tue", From = "10:00", To = "14:00",
+                        DoctorPhones = "ring me" },
+            };
+            var preview = await _admin.ImportAsync(rows, false, "asha", None);
+            var json = System.Text.Json.JsonSerializer.Serialize(preview.Data);
+            Assert.That(json, Does.Contain("Check the doctor\\u0027s number"));
+            var commit = await _admin.ImportAsync(rows.Take(1).ToList(), true, "asha", None);
+            Assert.That(commit.Ok, Is.True);
+            var d = _db.UnclaimedDoctors.Single(x => x.FullName == "Dr. N. Alam");
+            Assert.That(d.ContactPhones, Is.EqualTo("98765 43210; 06456-222333"));
+            Assert.That(_db.UnclaimedClinics.Single(c => c.Name == "Phone Clinic").OtherPhones, Is.EqualTo("91234 56789; 06456-444555"));
+            Assert.That(UnclaimedImportFile.Field("Doctor's phones"), Is.EqualTo("DoctorPhones"));
+            Assert.That(UnclaimedImportFile.Field("More clinic phones"), Is.EqualTo("OtherClinicPhones"));
+            Assert.That(UnclaimedImportFile.Field("Phone"), Is.EqualTo("ReceptionPhone"));
+        }
+
+        [Test]
+        public async Task A_listed_clinics_numbers_can_be_changed_from_a_doctors_page()
+        {
+            var saved = await _admin.SaveDoctorAsync(null, new DoctorWrite
+            {
+                FullName = "Dr. Listed Clinic", SpecialityId = _specId,
+                Chambers = new List<ChamberWrite> { new() { NewClinic = new ClinicWrite { Name = "Listed Clinic", City = "Purnea", OtherPhones = new List<string> { "91234 56789" } }, Days = new List<UnclaimedRules.ScheduleDay> { new("Mon", "10:00", "14:00") } } },
+            }, "asha", None);
+            var id = ((SavedDoctor)saved.Data!).DoctorId;
+            var clinicId = _db.UnclaimedClinics.Single(c => c.Name == "Listed Clinic").ClinicId;
+            ChamberWrite Chamber(List<string>? phones) => new() { ClinicId = clinicId, ClinicOtherPhones = phones, Days = new List<UnclaimedRules.ScheduleDay> { new("Mon", "10:00", "14:00") } };
+
+            var keep = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Listed Clinic", SpecialityId = _specId, Chambers = new List<ChamberWrite> { Chamber(null) } }, "asha", None);
+            Assert.That(keep.Ok, Is.True, keep.Error);
+            Assert.That(_db.UnclaimedClinics.Single(c => c.ClinicId == clinicId).OtherPhones, Is.EqualTo("91234 56789"));
+
+            var change = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Listed Clinic", SpecialityId = _specId, Chambers = new List<ChamberWrite> { Chamber(new List<string> { "06454-111222", "91234 56789" }) } }, "asha", None);
+            Assert.That(change.Ok, Is.True, change.Error);
+            Assert.That(_db.UnclaimedClinics.Single(c => c.ClinicId == clinicId).OtherPhones, Is.EqualTo("06454-111222; 91234 56789"));
+
+            var bad = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Listed Clinic", SpecialityId = _specId, Chambers = new List<ChamberWrite> { Chamber(new List<string> { "123" }) } }, "asha", None);
+            Assert.That(bad.Ok, Is.False);
+            Assert.That(bad.Error, Is.EqualTo("Check the clinic's number \"123\"."));
+        }
+
         // ---- Today: one list, most urgent first ----------------------------------------------------------------------------
 
         private UnclaimedTodayService Today() =>

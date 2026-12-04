@@ -12,6 +12,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public static readonly string[] TemplateHeaders =
         {
             "Doctor name", "Specialty", "Qualifications", "Clinic name", "Address", "Town", "Reception phone", "OPD days", "From", "To", "Fee", "Source",
+            "Doctor's phones", "More clinic phones",
         };
 
         private static readonly Dictionary<string, string[]> Aliases = new()
@@ -28,6 +29,9 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             ["To"] = new[] { "to", "end", "opd to", "end time" },
             ["Fee"] = new[] { "fee", "fees", "consultation fee" },
             ["Source"] = new[] { "source", "where from" },
+            // Team-only numbers, up to three in a cell, separated by commas or slashes.
+            ["DoctorPhones"] = new[] { "doctor's phones", "doctor's phone", "doctors phones", "doctor phones", "doctor phone", "doctor's mobile", "doctor mobile", "doctor's numbers", "doctor numbers" },
+            ["OtherClinicPhones"] = new[] { "more clinic phones", "other clinic phones", "clinic phones", "more phones", "other phones", "other numbers" },
         };
 
         private static string Norm(string? s) => string.Join(' ', (s ?? "").Trim().ToLowerInvariant().Replace('_', ' ').Replace('.', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries));
@@ -45,7 +49,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Doctors");
             for (var i = 0; i < TemplateHeaders.Length; i++) ws.Cell(1, i + 1).Value = TemplateHeaders[i];
-            var example = new[] { "Dr. Example Name", "Urologist", "MBBS, MS, MCh", "Example Clinic", "Main Road", "Purnea", "06454-000000", "Mon-Sat", "10:00", "14:00", "400", "field_visit" };
+            var example = new[] { "Dr. Example Name", "Urologist", "MBBS, MS, MCh", "Example Clinic", "Main Road", "Purnea", "06454-000000", "Mon-Sat", "10:00", "14:00", "400", "field_visit", "", "" };
             for (var i = 0; i < example.Length; i++) ws.Cell(2, i + 1).Value = example[i];
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
@@ -78,7 +82,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                     Row = r + 1, DoctorName = Get("DoctorName"), Specialty = Get("Specialty"), Qualifications = Get("Qualifications"), ClinicName = Get("ClinicName"),
                     Address = Get("Address"), City = Get("City"), ReceptionPhone = Get("ReceptionPhone"), Days = Get("Days"), From = Time(Get("From")), To = Time(Get("To")),
                     Fee = decimal.TryParse(Get("Fee"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var fee) ? fee : null,
-                    Source = Get("Source"),
+                    Source = Get("Source"), DoctorPhones = Get("DoctorPhones"), OtherClinicPhones = Get("OtherClinicPhones"),
                 });
             }
             return rows;
