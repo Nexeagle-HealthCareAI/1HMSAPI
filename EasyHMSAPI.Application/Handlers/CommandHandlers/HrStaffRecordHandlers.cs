@@ -253,7 +253,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (refusal != null) return refusal;
             if (request.IncidentDateTime == default || request.IncidentDateTime > DateTime.UtcNow.AddMinutes(5))
                 return HrStaffRecordGuard.Invalid("Enter when the incident happened; it cannot be in the future.");
-            if (request.PepStarted && request.PepStartDate.HasValue && request.PepStartDate.Value < request.IncidentDateTime)
+            if (request.PepStarted && request.PepStartDate.HasValue && request.PepStartDate.Value.Date < request.IncidentDateTime.Date)
                 return HrStaffRecordGuard.Invalid("PEP cannot start before the incident.");
 
             var log = new HrNeedleStickLog

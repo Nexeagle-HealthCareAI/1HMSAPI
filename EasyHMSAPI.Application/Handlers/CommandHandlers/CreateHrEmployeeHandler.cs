@@ -168,6 +168,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         BlsExpiryDate = c.BlsExpiryDate,
                         AclsExpiryDate = c.AclsExpiryDate,
                         PalsExpiryDate = c.PalsExpiryDate,
+                        IsVerified = c.IsVerified,
+                        VerifiedByUserId = c.IsVerified ? request.UserId : null,
+                        VerifiedAt = c.IsVerified ? DateTime.UtcNow : null,
                         CreatedAt = DateTime.UtcNow,
                         UpdatedAt = DateTime.UtcNow
                     });
