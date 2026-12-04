@@ -139,5 +139,26 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(result.NightShiftCount, Is.EqualTo(1));
             Assert.That(result.NightAllowanceAmount, Is.EqualTo(300m));
         }
+
+        [Test]
+        public async Task ProratedPay_AddsUpToThePennyAcrossTheHeads()
+        {
+            _context.HrSalaryStructure.Add(new HrSalaryStructure
+            {
+                HrSalaryStructureId = Guid.NewGuid(), HrEmployeeId = _nurse.HrEmployeeId, EffectiveFrom = new DateOnly(2026, 1, 1),
+                BasicSalary = 20000m, Hra = 8000m, SpecialAllowance = 2000m, MonthlyGrossCtc = 30000m, IsActive = true,
+            });
+            // Present every day of November except the 26th: 29 of 30 payable (Sundays are paid offs).
+            for (var d = new DateOnly(2026, 11, 1); d <= new DateOnly(2026, 11, 30); d = d.AddDays(1))
+                if (d.Day != 26 && d.DayOfWeek != DayOfWeek.Sunday)
+                    _context.HrAttendanceLog.Add(new HrAttendanceLog { HrEmployeeId = _nurse.HrEmployeeId, AttendanceDate = d, Status = "PRESENT", PunchSource = "BIOMETRIC" });
+            _context.SaveChanges();
+
+            var r = await new SalariedPayrollStrategy(_context).ComputeAsync(_nurse, new PayrollPeriod(11, 2026), CancellationToken.None);
+
+            Assert.That(r.PayableDays, Is.EqualTo(29m));
+            Assert.That(r.BasicEarned + r.HraEarned + r.AllowancesEarned, Is.EqualTo(29000m));
+            Assert.That(r.GrossEarnings, Is.EqualTo(29000m));
+        }
     }
 }
