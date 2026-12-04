@@ -175,6 +175,8 @@ builder.Services.AddSingleton<EasyHMSAPI.Application.Services.IAbdmM1CallLog, Ea
 // Custom Services
 // ------------------------------------------------------------
 builder.Services.AddScoped<IJwtAuthService, JwtAuthService>();
+// Sign-up option A: the signup token (own audience; no [Authorize] endpoint accepts it). See SignupTokenService.
+builder.Services.AddSingleton<ISignupTokenService, SignupTokenService>();
 builder.Services.AddScoped<IMagicLinkService, MagicLinkService>();
 builder.Services.AddScoped<IMaskingService, MaskingService>();
 // Object storage: S3-compatible (MinIO) bucket.

@@ -67,6 +67,8 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<User> Users { get; set; }
         public DbSet<UserAuth> UserAuths { get; set; }
         public DbSet<PublicPatientAuth> PublicPatientAuths { get; set; }
+        public DbSet<PendingSignup> PendingSignups { get; set; }
+        public DbSet<PendingSignupSend> PendingSignupSends { get; set; }
         public DbSet<WebsiteVisit> WebsiteVisits { get; set; }
         public DbSet<AnalyticsEvent> AnalyticsEvents { get; set; }
         public DbSet<HospitalLead> HospitalLeads { get; set; }
@@ -1626,6 +1628,31 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(e => e.LastLoginAt).HasColumnType("datetime2(3)");
                 entity.Property(e => e.CreatedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
                 entity.Property(e => e.UpdatedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
+            });
+
+            // Sign-up option A: a number being verified before any account exists (create_pending_signups_tables_2026_12.sql).
+            modelBuilder.Entity<PendingSignup>(entity =>
+            {
+                entity.ToTable("PendingSignups");
+                entity.HasKey(e => e.MobileNumber);
+                entity.Property(e => e.MobileNumber).HasMaxLength(20);
+                entity.Property(e => e.OtpHash).HasMaxLength(100);
+                entity.Property(e => e.OtpExpireAt).HasColumnType("datetime2(3)");
+                entity.Property(e => e.VerifiedAt).HasColumnType("datetime2(3)");
+                entity.Property(e => e.CreatedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
+                // Concurrency token: of parallel verify attempts only one saves (SignupOtpVerifyHandler), so the 5-guess lock holds.
+                entity.Property(e => e.UpdatedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()").IsConcurrencyToken();
+                entity.HasMany(e => e.Sends).WithOne().HasForeignKey(s => s.MobileNumber).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<PendingSignupSend>(entity =>
+            {
+                entity.ToTable("PendingSignupSends");
+                entity.HasKey(e => e.SendId);
+                entity.Property(e => e.SendId).ValueGeneratedOnAdd();
+                entity.Property(e => e.MobileNumber).HasMaxLength(20);
+                entity.Property(e => e.SentAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
+                entity.HasIndex(e => new { e.MobileNumber, e.SentAt });
             });
 
             modelBuilder.Entity<WebsiteVisit>(entity =>

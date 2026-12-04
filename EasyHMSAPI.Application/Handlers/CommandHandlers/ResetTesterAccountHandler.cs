@@ -96,12 +96,25 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (!TesterAccounts.IsTester(_configuration, mobile))
                 return Fail(response, 400, "This number is not a tester number (StaffAuth:TesterMobiles). Only tester numbers can be reset.");
 
+            // Sign-up option A: a tester who stopped before the last step has a PendingSignups row (the code and its send log, no user data).
+            // It goes too, with or without an account, so the number starts clean. Done only once the reset will go ahead (never on a dry
+            // run or a refused reset).
+            async Task ClearPendingSignupAsync()
+            {
+                if (request.DryRun) return;
+                var pendingRows = await _context.PendingSignups.Where(p => p.MobileNumber == mobile).ToListAsync(cancellationToken);
+                if (pendingRows.Count == 0) return;
+                _context.PendingSignups.RemoveRange(pendingRows);
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
             var user = await _context.Users.AsNoTracking()
                 .Where(u => u.MobileNumber == mobile)
                 .Select(u => new { u.UserID })
                 .FirstOrDefaultAsync(cancellationToken);
             if (user == null)
             {
+                await ClearPendingSignupAsync();
                 response.Success = true;
                 response.AccountFound = false;
                 response.Message = "This number has no account. It is free to sign up.";
@@ -241,6 +254,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 .Where(t => t.Rows > 0)
                 .ToList();
             response.TotalRows = response.Tables.Sum(t => t.Rows);
+            await ClearPendingSignupAsync();
             response.Success = true;
             response.Message = run.DryRun
                 ? "Dry run: this is what a reset would delete. Nothing was changed."

@@ -125,6 +125,57 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        // ---- Sign-up option A (decision B26): prove the number first, create the account only at the end. Anonymous by design;
+        // the per-IP limit applies on top of the per-number limits inside the handlers. Nothing above is changed.
+
+        [HttpPost("signup/otp/send")]
+        [AllowAnonymous]
+        [EnableRateLimiting("StaffAuthPolicy")]
+        public async Task<ActionResult<SignupOtpSendResponseModel>> SignupOtpSend([FromBody] SignupOtpSendRequestModel request)
+        {
+            try
+            {
+                return Ok(await _mediator.Send(request));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in SignupOtpSend");
+                return StatusCode(500, new { Message = "An error occurred while sending OTP" });
+            }
+        }
+
+        [HttpPost("signup/otp/verify")]
+        [AllowAnonymous]
+        [EnableRateLimiting("StaffAuthPolicy")]
+        public async Task<ActionResult<SignupOtpVerifyResponseModel>> SignupOtpVerify([FromBody] SignupOtpVerifyRequestModel request)
+        {
+            try
+            {
+                return Ok(await _mediator.Send(request));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in SignupOtpVerify");
+                return StatusCode(500, new { Message = "An error occurred while verifying OTP" });
+            }
+        }
+
+        [HttpPost("signup/complete")]
+        [AllowAnonymous]
+        [EnableRateLimiting("StaffAuthPolicy")]
+        public async Task<ActionResult<SignupCompleteResponseModel>> SignupComplete([FromBody] SignupCompleteRequestModel request)
+        {
+            try
+            {
+                return Ok(await _mediator.Send(request));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in SignupComplete");
+                return StatusCode(500, new { Message = "An error occurred during signup" });
+            }
+        }
+
         [HttpPatch("user/password")]
         [Authorize]
         public async Task<IActionResult> SetOrResetPassword([FromQuery] string scope, [FromBody] SetOrResetPasswordRequestModel request)

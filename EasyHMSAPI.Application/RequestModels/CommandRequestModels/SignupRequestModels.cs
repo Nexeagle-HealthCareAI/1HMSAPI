@@ -1,0 +1,55 @@
+using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
+using MediatR;
+using System.Diagnostics.CodeAnalysis;
+
+namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
+{
+    // Sign-up option A (decision B26): the number is proved first, with no account; the account, clinic and password are created together at the end.
+
+    /// <summary>POST auth/signup/otp/send: sends a code to a number that has no account yet.</summary>
+    [ExcludeFromCodeCoverage]
+    public class SignupOtpSendRequestModel : IRequest<SignupOtpSendResponseModel>
+    {
+        public string? MobileNumber { get; set; }
+    }
+
+    /// <summary>POST auth/signup/otp/verify: checks the code. A right code returns a signup token.</summary>
+    [ExcludeFromCodeCoverage]
+    public class SignupOtpVerifyRequestModel : IRequest<SignupOtpVerifyResponseModel>
+    {
+        public string? MobileNumber { get; set; }
+        public string? Otp { get; set; }
+    }
+
+    /// <summary>
+    /// POST auth/signup/complete: creates the account, role, profile, email, password and clinic in one transaction.
+    /// The number comes from the signup token, never from this body.
+    /// </summary>
+    [ExcludeFromCodeCoverage]
+    public class SignupCompleteRequestModel : IRequest<SignupCompleteResponseModel>
+    {
+        public string? SignupToken { get; set; }
+        public string? FullName { get; set; }
+        /// <summary>Admin or AdminDoctor only.</summary>
+        public string? Role { get; set; }
+        public string? Email { get; set; }
+        public string? Password { get; set; }
+
+        // The clinic (same meaning as POST hospitals/register).
+        public string? HospitalName { get; set; }
+        public string? HospitalType { get; set; }
+        public string? RegistrationNumber { get; set; }
+        /// <summary>Clinic contact number. Defaults to the verified mobile number.</summary>
+        public string? Contact { get; set; }
+        public string? Location { get; set; }
+        public string? City { get; set; }
+        public string? State { get; set; }
+        public string? Country { get; set; }
+        public string? Pincode { get; set; }
+        public string? TimeZone { get; set; }
+        public decimal? Latitude { get; set; }
+        public decimal? Longitude { get; set; }
+        public string? GstIn { get; set; }
+        public string? ReferralCode { get; set; }
+    }
+}
