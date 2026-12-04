@@ -76,13 +76,23 @@ namespace EasyHMSAPI.Application.Services
                 .ToListAsync(cancellationToken);
 
             // ─── Roster: count night shifts in period ─────────────────────────
-            var nightShiftCount = await _context.Set<HrDutyRoster>()
+            // A night duty is one on the SFT_N shift or on any shift that runs past midnight. It earns
+            // the allowance when it was worked: marked COMPLETED, or attendance shows the person in on
+            // the day the duty starts. (Nothing ever set COMPLETED, so counting only those paid none.)
+            var nightDuties = await _context.Set<HrDutyRoster>()
                 .Include(r => r.HrHospitalShift)
-                .CountAsync(r => r.HrEmployeeId == employee.HrEmployeeId
-                              && r.RosterDate >= period.FirstDay
-                              && r.RosterDate <= period.LastDay
-                              && r.HrHospitalShift.ShiftCode == "SFT_N"
-                              && r.Status == "COMPLETED", cancellationToken);
+                .Where(r => r.HrEmployeeId == employee.HrEmployeeId
+                         && r.RosterDate >= period.FirstDay
+                         && r.RosterDate <= period.LastDay
+                         && r.Status != "ABSENT" && r.Status != "SWAPPED")
+                .ToListAsync(cancellationToken);
+            var workedDates = attendance
+                .Where(a => a.Status == "PRESENT" || a.Status == "LATE" || a.Status == "HALF_DAY")
+                .Select(a => a.AttendanceDate)
+                .ToHashSet();
+            var nightShiftCount = nightDuties.Count(r =>
+                (r.HrHospitalShift.ShiftCode == "SFT_N" || r.HrHospitalShift.EndTime <= r.HrHospitalShift.StartTime)
+                && (r.Status == "COMPLETED" || workedDates.Contains(r.RosterDate)));
 
             // ─── Compute payable days ─────────────────────────────────────────
             // Worked and approved-leave days (PRESENT / LATE / HALF_DAY / ON_LEAVE -- CASUAL, SICK and
