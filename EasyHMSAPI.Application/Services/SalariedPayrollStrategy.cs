@@ -56,11 +56,16 @@ namespace EasyHMSAPI.Application.Services
             PayrollPeriod period,
             CancellationToken cancellationToken = default)
         {
+            // The structure in force for this month: the latest one effective on or before the
+            // month's last day. A revision effective next month must not change this month's pay,
+            // and re-running an old month must use the salary of that month, not today's.
             var salary = await _context.Set<HrSalaryStructure>()
-                .Where(s => s.HrEmployeeId == employee.HrEmployeeId && s.IsActive)
+                .Where(s => s.HrEmployeeId == employee.HrEmployeeId && s.EffectiveFrom <= period.LastDay)
                 .OrderByDescending(s => s.EffectiveFrom)
+                .ThenByDescending(s => s.IsActive)
+                .ThenByDescending(s => s.CreatedAt)
                 .FirstOrDefaultAsync(cancellationToken)
-                ?? throw new InvalidOperationException($"No active salary structure for employee {employee.EmployeeCode}");
+                ?? throw new InvalidOperationException($"No salary structure in force for {period.Month:00}/{period.Year} for employee {employee.EmployeeCode}");
 
             // ─── Attendance data for the period ───────────────────────────────
             var attendance = await _context.Set<HrAttendanceLog>()
