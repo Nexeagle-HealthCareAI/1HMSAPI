@@ -63,6 +63,69 @@ namespace EasyHMSAPI.Api.Controllers.V1
             return Ok(result);
         }
 
+        [HttpGet("employees/{hrEmployeeId:guid}")]
+        [RequiresPermission("hr.manage_employees", "hr.view_dashboard")]
+        public async Task<ActionResult<GetHrEmployeeDetailResponseModel>> GetEmployee(Guid hrEmployeeId, [FromQuery] Guid hospitalId)
+        {
+            var result = await _mediator.Send(new GetHrEmployeeDetailRequestModel
+            {
+                HospitalId = hospitalId,
+                HrEmployeeId = hrEmployeeId,
+                CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty
+            });
+            if (result.Forbidden) return StatusCode(403, result);
+            if (result.NotFound) return NotFound(result);
+            return Ok(result);
+        }
+
+        [HttpPut("employees/{hrEmployeeId:guid}")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> UpdateEmployee(Guid hrEmployeeId, [FromBody] UpdateHrEmployeeRequestModel request)
+            => SendStaffRecord(hrEmployeeId, request);
+
+        [HttpPut("employees/{hrEmployeeId:guid}/salary-structure")]
+        [RequiresPermission("hr.manage_payroll")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> SetSalaryStructure(Guid hrEmployeeId, [FromBody] SetHrSalaryStructureRequestModel request)
+            => SendStaffRecord(hrEmployeeId, request);
+
+        [HttpPost("employees/{hrEmployeeId:guid}/credentials")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> AddCredential(Guid hrEmployeeId, [FromBody] SaveHrCredentialRequestModel request)
+        {
+            request.HrEmployeeCredentialId = null;
+            return SendStaffRecord(hrEmployeeId, request);
+        }
+
+        [HttpPut("employees/{hrEmployeeId:guid}/credentials/{credentialId:guid}")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> UpdateCredential(Guid hrEmployeeId, Guid credentialId, [FromBody] SaveHrCredentialRequestModel request)
+        {
+            request.HrEmployeeCredentialId = credentialId;
+            return SendStaffRecord(hrEmployeeId, request);
+        }
+
+        [HttpPost("employees/{hrEmployeeId:guid}/vaccinations")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> AddVaccination(Guid hrEmployeeId, [FromBody] AddHrVaccinationRequestModel request)
+            => SendStaffRecord(hrEmployeeId, request);
+
+        [HttpPost("employees/{hrEmployeeId:guid}/needle-sticks")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> AddNeedleStick(Guid hrEmployeeId, [FromBody] AddHrNeedleStickRequestModel request)
+            => SendStaffRecord(hrEmployeeId, request);
+
+        private async Task<ActionResult<HrStaffRecordResponseModel>> SendStaffRecord(Guid hrEmployeeId, HrStaffRecordCommand request)
+        {
+            if (request.HospitalId == Guid.Empty)
+                return BadRequest(new HrStaffRecordResponseModel { Success = false, Message = "hospitalId is required." });
+            request.HrEmployeeId = hrEmployeeId;
+            request.CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
+            var result = (HrStaffRecordResponseModel)(await _mediator.Send((object)request))!;
+            if (result.Forbidden) return StatusCode(403, result);
+            if (result.NotFound) return NotFound(result);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         // ─── Payroll ──────────────────────────────────────────────────────────
         [HttpPost("payroll/run")]
         [RequiresPermission("hr.manage_payroll")]

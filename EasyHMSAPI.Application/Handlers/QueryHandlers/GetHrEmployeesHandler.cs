@@ -55,9 +55,32 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Designation = e.Designation,
                     DepartmentName = e.Department != null ? e.Department.Name : "N/A",
                     DateOfJoining = e.DateOfJoining,
-                    Status = e.Status
+                    Status = e.Status,
+                    HospitalId = e.HospitalId,
+                    DateOfBirth = e.DateOfBirth,
+                    BloodGroup = e.BloodGroup,
+                    DepartmentId = e.DepartmentId,
+                    ReportingManagerId = e.ReportingManagerId,
+                    ProbationEndDate = e.ProbationEndDate,
+                    PayrollTrack = e.PayrollTrack,
+                    IsActive = e.IsActive,
+                    CreatedAt = e.CreatedAt,
+                    PanNumber = e.PanNumber,
+                    BankName = e.BankName,
+                    BankAccountNumber = e.BankAccountNumber,
+                    HasSalaryStructure = _context.HrSalaryStructure.Any(s => s.HrEmployeeId == e.HrEmployeeId && s.IsActive),
+                    MonthlyGross = _context.HrSalaryStructure.Where(s => s.HrEmployeeId == e.HrEmployeeId && s.IsActive)
+                        .OrderByDescending(s => s.EffectiveFrom).Select(s => (decimal?)s.MonthlyGrossCtc).FirstOrDefault(),
+                    NextLicenceExpiry = _context.HrEmployeeCredential.Where(c => c.HrEmployeeId == e.HrEmployeeId)
+                        .OrderBy(c => c.LicenseValidUntil).Select(c => (DateOnly?)c.LicenseValidUntil).FirstOrDefault()
                 })
                 .ToListAsync(cancellationToken);
+
+            foreach (var row in employees)
+            {
+                row.PanNumber = HrMasking.Mask(row.PanNumber);
+                row.BankAccountNumber = HrMasking.Mask(row.BankAccountNumber);
+            }
 
             return new GetHrEmployeesResponseModel
             {

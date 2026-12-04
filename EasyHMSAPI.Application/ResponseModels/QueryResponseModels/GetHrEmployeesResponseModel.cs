@@ -28,5 +28,25 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string DepartmentName { get; set; } = null!;
         public DateOnly DateOfJoining { get; set; }
         public string Status { get; set; } = null!;
+        public Guid HospitalId { get; set; }
+        public DateOnly DateOfBirth { get; set; }
+        public string? BloodGroup { get; set; }
+        public Guid DepartmentId { get; set; }
+        public Guid? ReportingManagerId { get; set; }
+        public DateOnly? ProbationEndDate { get; set; }
+        public string PayrollTrack { get; set; } = null!;
+        public bool IsActive { get; set; }
+        public DateTime CreatedAt { get; set; }
+        /// <summary>Masked (last four shown) unless the detail endpoint shows it to a payroll manager.</summary>
+        public string? PanNumber { get; set; }
+        public string? UanNumber { get; set; }
+        public string? EsiNumber { get; set; }
+        public string? BankName { get; set; }
+        public string? BankAccountNumber { get; set; }
+        public string? BankIfsc { get; set; }
+        /// <summary>True when an active salary structure exists (salaried payroll cannot run without one).</summary>
+        public bool HasSalaryStructure { get; set; }
+        public decimal? MonthlyGross { get; set; }
+        public DateOnly? NextLicenceExpiry { get; set; }
     }
 }
