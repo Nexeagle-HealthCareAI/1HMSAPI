@@ -48,6 +48,14 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (employee == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, employee.HospitalId, "hr.manage_employees", cancellationToken))
                 return Fail("Employee not found.");
 
+            // A correction records what happened, so it cannot be for a day that has not come yet
+            // (hospital time, IST) or for before the staff member joined.
+            var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+            if (request.AttendanceDate > todayIst)
+                return Fail("Attendance cannot be recorded for a future date.");
+            if (request.AttendanceDate < employee.DateOfJoining)
+                return Fail($"Attendance cannot be recorded before the joining date ({employee.DateOfJoining:dd MMM yyyy}).");
+
             var log = await _context.HrAttendanceLog.FirstOrDefaultAsync(
                 a => a.HrEmployeeId == request.HrEmployeeId && a.AttendanceDate == request.AttendanceDate, cancellationToken);
             var isNew = log == null;

@@ -195,5 +195,22 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(result.Success, Is.False);
             Assert.That(_context.HrAttendanceLog.Any(), Is.False);
         }
+
+        [Test]
+        public async Task ACorrectionForAFutureDay_OrBeforeJoining_IsRefused()
+        {
+            var future = Request();
+            future.AttendanceDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(3));
+            var f = await new SetAttendanceOverrideHandler(_context).Handle(future, CancellationToken.None);
+            Assert.That(f.Success, Is.False);
+            Assert.That(f.Message, Does.Contain("future"));
+
+            var early = Request();
+            early.AttendanceDate = new DateOnly(2019, 12, 31);
+            var e = await new SetAttendanceOverrideHandler(_context).Handle(early, CancellationToken.None);
+            Assert.That(e.Success, Is.False);
+            Assert.That(e.Message, Does.Contain("joining date"));
+            Assert.That(_context.HrAttendanceLog.Count(), Is.EqualTo(0));
+        }
     }
 }

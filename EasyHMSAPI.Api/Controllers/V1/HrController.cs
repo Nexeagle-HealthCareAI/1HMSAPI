@@ -279,6 +279,18 @@ namespace EasyHMSAPI.Api.Controllers.V1
             return Ok(result);
         }
 
+        /// <summary>Enters a leave application for a staff member; it waits for approval like any other.</summary>
+        [HttpPost("leave-requests")]
+        [RequiresPermission("hr.manage_leaves", "hr.manage_employees")]
+        public async Task<ActionResult<ApplyHrLeaveResponseModel>> ApplyLeave([FromBody] ApplyHrLeaveRequestModel request)
+        {
+            request.CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
+            var result = await _mediator.Send(request);
+            if (result.Forbidden) return StatusCode(403, result);
+            if (result.NotFound) return NotFound(result);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         [HttpPut("leave-requests/{leaveId}/status")]
         [RequiresPermission("hr.manage_leaves")]
         public async Task<ActionResult<DecideHrLeaveResponseModel>> DecideLeave(

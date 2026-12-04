@@ -28,22 +28,43 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             {
                 // Verify no existing payroll run for this month/year
                 var existingRun = await _context.HrPayrollRun
-                    .AnyAsync(r => r.HospitalId == request.HospitalId && r.Month == request.Month && r.Year == request.Year, cancellationToken);
-                
-                if (existingRun)
+                    .FirstOrDefaultAsync(r => r.HospitalId == request.HospitalId && r.Month == request.Month && r.Year == request.Year, cancellationToken);
+
+                var replacedDraft = false;
+                if (existingRun != null)
                 {
-                    return new RunMonthlyPayrollResponseModel
+                    // A draft is a working calculation: after fixing a salary, attendance or a fee
+                    // config, HR must be able to run the month again. Once a run is approved or
+                    // disbursed, or any payslip has gone out to staff, it is final.
+                    var oldPayslips = await _context.HrPayslip
+                        .Where(p => p.HrPayrollRunId == existingRun.HrPayrollRunId)
+                        .ToListAsync(cancellationToken);
+                    var anySent = oldPayslips.Any(p => p.IsSentWhatsapp);
+                    if (existingRun.Status != "DRAFT" || anySent)
                     {
-                        Success = false,
-                        Message = "Payroll already run for this month.",
-                        Errors = new List<string> { "Duplicate Payroll Run" }
-                    };
+                        return new RunMonthlyPayrollResponseModel
+                        {
+                            Success = false,
+                            Message = anySent
+                                ? "Payroll for this month has already been sent to staff, so it cannot be recalculated."
+                                : $"Payroll for this month is {existingRun.Status.ToLowerInvariant()} and cannot be recalculated.",
+                            Errors = new List<string> { "Duplicate Payroll Run" }
+                        };
+                    }
+
+                    _context.HrPayslip.RemoveRange(oldPayslips);
+                    _context.HrPayrollRun.Remove(existingRun);
+                    // Saved on its own so the new payslips (same numbers) never collide with the old ones.
+                    await _context.SaveChangesAsync(cancellationToken);
+                    replacedDraft = true;
                 }
 
                 var period = new PayrollPeriod(request.Month, request.Year);
-                
+
+                // Staff who join after the month ends have nothing to be paid for it.
                 var activeEmployees = await _context.HrEmployee
-                    .Where(e => e.HospitalId == request.HospitalId && e.IsActive && e.Status != "INACTIVE")
+                    .Where(e => e.HospitalId == request.HospitalId && e.IsActive && e.Status != "INACTIVE"
+                             && e.DateOfJoining <= period.LastDay)
                     .ToListAsync(cancellationToken);
 
                 var run = new HrPayrollRun
@@ -149,9 +170,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 return new RunMonthlyPayrollResponseModel
                 {
                     Success = true,
-                    Message = skipped.Count == 0
+                    Message = (replacedDraft ? "Draft recalculated. " : "") + (skipped.Count == 0
                         ? "Monthly payroll generated successfully"
-                        : $"Payroll generated, but {skipped.Count} employee(s) were skipped and have NO payslip: {string.Join("; ", skipped)}",
+                        : $"Payroll generated, but {skipped.Count} employee(s) were skipped and have NO payslip: {string.Join("; ", skipped)}"),
                     SkippedEmployees = skipped,
                     HrPayrollRunId = run.HrPayrollRunId,
                     PayslipsGenerated = _context.ChangeTracker.Entries<HrPayslip>().Count(e => e.State == EntityState.Unchanged || e.State == EntityState.Added),

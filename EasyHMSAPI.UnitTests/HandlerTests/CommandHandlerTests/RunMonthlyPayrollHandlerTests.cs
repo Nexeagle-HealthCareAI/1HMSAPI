@@ -222,6 +222,62 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
                 $"PF should be 12% of the (possibly capped) PF wage base (₹{pfWageBase}). Expected ₹{expectedPf}, got ₹{result.PfEmployee}");
         }
 
+        // ─── Run handler: re-running a month ───────────────────────────────────
+
+        private Task<EasyHMSAPI.Application.ResponseModels.CommandResponseModels.RunMonthlyPayrollResponseModel> RunAugust() =>
+            new EasyHMSAPI.Application.Handlers.CommandHandlers.RunMonthlyPayrollHandler(_context).Handle(
+                new EasyHMSAPI.Application.RequestModels.CommandRequestModels.RunMonthlyPayrollRequestModel
+                { HospitalId = _salariedEmployee.HospitalId, Month = 8, Year = 2026, ProcessedByUserId = Guid.NewGuid() },
+                CancellationToken.None);
+
+        [Test]
+        public async Task RunningADraftMonthAgain_RecalculatesIt_AndKeepsOneRun()
+        {
+            await SeedFullMonthAttendance(_salariedEmployee.HrEmployeeId);
+            var first = await RunAugust();
+            Assert.That(first.Success, Is.True, first.Message);
+
+            var second = await RunAugust();
+
+            Assert.That(second.Success, Is.True, second.Message);
+            Assert.That(second.Message, Does.StartWith("Draft recalculated"));
+            Assert.That(_context.HrPayrollRun.Count(r => r.Month == 8 && r.Year == 2026), Is.EqualTo(1));
+            Assert.That(_context.HrPayslip.Count(p => p.HrEmployeeId == _salariedEmployee.HrEmployeeId), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task AnApprovedRun_OrOneAlreadySentToStaff_CannotBeRecalculated()
+        {
+            await SeedFullMonthAttendance(_salariedEmployee.HrEmployeeId);
+            Assert.That((await RunAugust()).Success, Is.True);
+
+            _context.HrPayslip.First().IsSentWhatsapp = true;
+            await _context.SaveChangesAsync();
+            var sent = await RunAugust();
+            Assert.That(sent.Success, Is.False);
+            Assert.That(sent.Message, Does.Contain("sent to staff"));
+
+            _context.HrPayslip.First().IsSentWhatsapp = false;
+            _context.HrPayrollRun.First().Status = "APPROVED";
+            await _context.SaveChangesAsync();
+            var approved = await RunAugust();
+            Assert.That(approved.Success, Is.False);
+            Assert.That(approved.Message, Does.Contain("approved"));
+        }
+
+        [Test]
+        public async Task StaffWhoJoinAfterTheMonth_AreNotPaidForIt()
+        {
+            _salariedEmployee.DateOfJoining = new DateOnly(2026, 9, 1);
+            await _context.SaveChangesAsync();
+
+            var result = await RunAugust();
+
+            Assert.That(result.Success, Is.True, result.Message);
+            Assert.That(_context.HrPayslip.Any(p => p.HrEmployeeId == _salariedEmployee.HrEmployeeId), Is.False);
+            Assert.That(result.SkippedEmployees, Is.Empty);
+        }
+
         [Test]
         public async Task TrackA_ARevisionEffectiveNextMonth_DoesNotChangeThisMonthsPay()
         {

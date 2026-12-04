@@ -2,6 +2,7 @@ using EasyHMSAPI.Application.Common;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Domain.Context;
+using EasyHMSAPI.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -63,6 +64,28 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     UpdatedAt = b.UpdatedAt
                 })
                 .FirstOrDefaultAsync(cancellationToken);
+
+            // No row yet means nothing has been approved this year: show the opening entitlement
+            // (the same defaults the first approval creates) rather than nothing at all.
+            if (balance == null && hasManageLeaves)
+            {
+                var opening = new HrLeaveBalance { HrEmployeeId = request.EmployeeId, Year = year };
+                balance = new HrLeaveBalanceDto
+                {
+                    HrLeaveBalanceId = Guid.Empty,
+                    HrEmployeeId = request.EmployeeId,
+                    Year = year,
+                    CasualLeaveBalance = opening.CasualLeaveBalance,
+                    SickLeaveBalance = opening.SickLeaveBalance,
+                    EarnedLeaveBalance = opening.EarnedLeaveBalance,
+                    CompOffBalance = opening.CompOffBalance,
+                    MaternityLeaveBalance = opening.MaternityLeaveBalance,
+                    CmeLeaveBalance = opening.CmeLeaveBalance,
+                    CasualLeaveUsed = 0,
+                    SickLeaveUsed = 0,
+                    EarnedLeaveUsed = 0,
+                };
+            }
 
             return new GetHrLeaveBalanceResponseModel
             {
