@@ -333,6 +333,51 @@ namespace EasyHMSAPI.Api.Controllers.V1
             return Ok(result);
         }
 
+        [HttpPost("shifts")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrRosterResponseModel>> CreateShift([FromBody] SaveHrShiftRequestModel request)
+        {
+            request.HrHospitalShiftId = null;
+            return SendRoster(request);
+        }
+
+        [HttpPut("shifts/{shiftId:guid}")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrRosterResponseModel>> UpdateShift(Guid shiftId, [FromBody] SaveHrShiftRequestModel request)
+        {
+            request.HrHospitalShiftId = shiftId;
+            return SendRoster(request);
+        }
+
+        /// <summary>Puts a staff member on a shift for the given dates (replacing a scheduled duty on any of them).</summary>
+        [HttpPost("rosters")]
+        [RequiresPermission("hr.manage_employees")]
+        public async Task<ActionResult<HrRosterResponseModel>> AssignRoster([FromBody] AssignHrRosterRequestModel request)
+        {
+            request.CallerName = await UserContextHelper.GetCurrentUserFullNameAsync(HttpContext);
+            return await SendRoster(request);
+        }
+
+        [HttpDelete("rosters/{rosterId:guid}")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrRosterResponseModel>> RemoveRoster(Guid rosterId, [FromQuery] Guid hospitalId)
+            => SendRoster(new RemoveHrRosterRequestModel { HospitalId = hospitalId, HrDutyRosterId = rosterId });
+
+        private async Task<ActionResult<HrRosterResponseModel>> SendRoster(IRequest<HrRosterResponseModel> request)
+        {
+            var caller = UserContextHelper.GetUserId(User) ?? Guid.Empty;
+            switch (request)
+            {
+                case SaveHrShiftRequestModel r: r.CallerUserId = caller; break;
+                case AssignHrRosterRequestModel r: r.CallerUserId = caller; break;
+                case RemoveHrRosterRequestModel r: r.CallerUserId = caller; break;
+            }
+            var result = await _mediator.Send(request);
+            if (result.Forbidden) return StatusCode(403, result);
+            if (result.NotFound) return NotFound(result);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         [HttpGet("rosters")]
         public async Task<ActionResult<GetHrDutyRostersResponseModel>> GetDutyRosters(
             [FromQuery] Guid hospitalId,

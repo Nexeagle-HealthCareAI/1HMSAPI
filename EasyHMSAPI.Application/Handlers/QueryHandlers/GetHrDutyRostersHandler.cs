@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Common;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Domain.Context;
@@ -25,11 +26,11 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             var endDate = DateOnly.FromDateTime(request.EndDate);
 
             // RBAC Check for Self-Service Isolation
-            var hasManageRoster = await _context.UserRoles
-                .Include(ur => ur.Role)
-                .ThenInclude(r => r.RolePermissions)
-                .AnyAsync(ur => ur.UserID == request.LoggedInUserId &&
-                                ur.Role.RolePermissions.Any(p => p.PermissionKey == "hr.manage_roster" && p.IsAllowed), cancellationToken);
+            // The whole hospital's roster is for whoever runs HR there; anyone else sees their own duties.
+            // (This checked "hr.manage_roster", a key no role has, on any hospital, so admins saw nothing.)
+            var hasManageRoster =
+                await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId, "hr.manage_employees", cancellationToken)
+                || await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId, "hr.view_dashboard", cancellationToken);
 
             var query = _context.HrDutyRoster
                 .Include(r => r.HrEmployee)
