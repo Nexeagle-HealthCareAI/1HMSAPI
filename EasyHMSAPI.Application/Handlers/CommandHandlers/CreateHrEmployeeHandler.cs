@@ -53,7 +53,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 {
                     return new CreateHrEmployeeResponseModel { Success = false, Message = "Choose a department.", Errors = new List<string> { "Choose a department." } };
                 }
-                if (request.DateOfJoining < request.DateOfBirth)
+                if (request.DateOfBirth.HasValue && request.DateOfJoining < request.DateOfBirth.Value)
                 {
                     return new CreateHrEmployeeResponseModel { Success = false, Message = "Date of joining cannot be before date of birth.", Errors = new List<string> { "Date of joining cannot be before date of birth." } };
                 }

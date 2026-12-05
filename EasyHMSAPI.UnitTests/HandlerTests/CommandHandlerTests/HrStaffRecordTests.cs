@@ -289,6 +289,31 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task AddingStaff_WithoutADateOfBirthOrPan_IsAccepted()
+        {
+            var request = NewStaff(_hrManagerA, withSalary: false);
+            request.DateOfBirth = null;
+            request.PanNumber = null;
+            var result = await new CreateHrEmployeeHandler(_context).Handle(request, CancellationToken.None);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            var e = _context.HrEmployee.Single(x => x.HrEmployeeId == result.HrEmployeeId);
+            Assert.That(e.DateOfBirth, Is.Null);
+            Assert.That(e.PanNumber, Is.EqualTo(string.Empty));
+        }
+
+        [Test]
+        public async Task EditingAProfile_CanClearTheDateOfBirth()
+        {
+            var request = Edit(_hrManagerA, _nurseA);
+            request.DateOfBirth = null;
+            var result = await new UpdateHrEmployeeHandler(_context).Handle(request, CancellationToken.None);
+
+            Assert.That(result.Success, Is.True, result.Message);
+            Assert.That(_context.HrEmployee.Single(x => x.HrEmployeeId == _nurseA.HrEmployeeId).DateOfBirth, Is.Null);
+        }
+
+        [Test]
         public async Task AddingStaffWithoutADepartment_IsRefused()
         {
             var request = NewStaff(_hrManagerA, withSalary: false);

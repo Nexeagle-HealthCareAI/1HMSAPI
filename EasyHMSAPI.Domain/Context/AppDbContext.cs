@@ -282,6 +282,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<HrEmployeeCredential> HrEmployeeCredential { get; set; }
         public DbSet<HrVaccinationRecord> HrVaccinationRecord { get; set; }
         public DbSet<HrNeedleStickLog> HrNeedleStickLog { get; set; }
+        public DbSet<HrEmployeeDocument> HrEmployeeDocument { get; set; }
         public DbSet<HrHospitalShift> HrHospitalShift { get; set; }
         public DbSet<HrDutyRoster> HrDutyRoster { get; set; }
         public DbSet<HrAttendanceLog> HrAttendanceLog { get; set; }

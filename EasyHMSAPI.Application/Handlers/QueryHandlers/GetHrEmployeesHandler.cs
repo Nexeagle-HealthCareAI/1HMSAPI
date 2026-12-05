@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
+using EasyHMSAPI.Application.Services.Interfaces;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Domain.Context;
@@ -14,10 +17,14 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
     public class GetHrEmployeesHandler : IRequestHandler<GetHrEmployeesRequestModel, GetHrEmployeesResponseModel>
     {
         private readonly AppDbContext _context;
+        private readonly IBlobStorageService? _storage;
+        private readonly string _photoContainer;
 
-        public GetHrEmployeesHandler(AppDbContext context)
+        public GetHrEmployeesHandler(AppDbContext context, IBlobStorageService? storage = null, IConfiguration? configuration = null)
         {
             _context = context;
+            _storage = storage;
+            _photoContainer = configuration != null ? HrStaffFiles.PhotoContainer(configuration) : "hrphotos";
         }
 
         public async Task<GetHrEmployeesResponseModel> Handle(GetHrEmployeesRequestModel request, CancellationToken cancellationToken)
@@ -67,6 +74,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     IsActive = e.IsActive,
                     CreatedAt = e.CreatedAt,
                     PanNumber = e.PanNumber,
+                    PhotoUrl = e.PhotoObjectUrl,
                     BankName = e.BankName,
                     BankAccountNumber = e.BankAccountNumber,
                     HasSalaryStructure = _context.HrSalaryStructure.Any(s => s.HrEmployeeId == e.HrEmployeeId),
@@ -84,6 +92,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             {
                 row.PanNumber = HrMasking.Mask(row.PanNumber);
                 row.BankAccountNumber = HrMasking.Mask(row.BankAccountNumber);
+                if (row.PhotoUrl != null)
+                    row.PhotoUrl = await HrStaffPhotos.FreshUrlAsync(_storage, _photoContainer, row.HrEmployeeId, row.PhotoUrl, cancellationToken);
             }
 
             return new GetHrEmployeesResponseModel

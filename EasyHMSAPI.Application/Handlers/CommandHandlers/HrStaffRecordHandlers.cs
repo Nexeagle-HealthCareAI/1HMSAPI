@@ -53,7 +53,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             var (employee, refusal) = await HrStaffRecordGuard.LoadAsync(_context, request, HrStaffRecordGuard.ManageEmployees, cancellationToken);
             if (refusal != null) return refusal;
 
-            if (request.DateOfJoining < request.DateOfBirth)
+            if (request.DateOfBirth.HasValue && request.DateOfJoining < request.DateOfBirth.Value)
                 return HrStaffRecordGuard.Invalid("Date of joining cannot be before date of birth.");
             if (request.ProbationEndDate.HasValue && request.ProbationEndDate.Value < request.DateOfJoining)
                 return HrStaffRecordGuard.Invalid("Probation cannot end before the date of joining.");

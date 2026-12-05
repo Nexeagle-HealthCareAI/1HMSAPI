@@ -29,7 +29,7 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         [Required, MaxLength(100)] public string FirstName { get; set; } = null!;
         [Required, MaxLength(100)] public string LastName { get; set; } = null!;
         [Required, MaxLength(20)] public string Gender { get; set; } = null!;
-        public DateOnly DateOfBirth { get; set; }
+        public DateOnly? DateOfBirth { get; set; }
         [MaxLength(5)] public string? BloodGroup { get; set; }
         [Required, MaxLength(20)] public string ContactNumber { get; set; } = null!;
         [MaxLength(150)] public string? Email { get; set; }

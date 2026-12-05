@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
+using EasyHMSAPI.Application.Services.Interfaces;
 using System;
 using System.Linq;
 using System.Threading;
@@ -26,7 +29,17 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
     public class GetHrEmployeeDetailHandler : IRequestHandler<GetHrEmployeeDetailRequestModel, GetHrEmployeeDetailResponseModel>
     {
         private readonly AppDbContext _context;
-        public GetHrEmployeeDetailHandler(AppDbContext context) => _context = context;
+        private readonly IBlobStorageService? _storage;
+        private readonly string _photoContainer;
+        private readonly string _documentContainer;
+
+        public GetHrEmployeeDetailHandler(AppDbContext context, IBlobStorageService? storage = null, IConfiguration? configuration = null)
+        {
+            _context = context;
+            _storage = storage;
+            _photoContainer = configuration != null ? HrStaffFiles.PhotoContainer(configuration) : "hrphotos";
+            _documentContainer = configuration != null ? HrStaffFiles.DocumentContainer(configuration) : "hrdocuments";
+        }
 
         public async Task<GetHrEmployeeDetailResponseModel> Handle(GetHrEmployeeDetailRequestModel request, CancellationToken cancellationToken)
         {
@@ -127,6 +140,27 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     PepStarted = n.PepStarted, PepStartDate = n.PepStartDate, ReportedBy = n.ReportedBy, Notes = n.Notes
                 })
                 .ToListAsync(cancellationToken);
+
+            if (e.PhotoObjectUrl != null)
+                dto.PhotoUrl = await HrStaffPhotos.FreshUrlAsync(_storage, _photoContainer, e.HrEmployeeId, e.PhotoObjectUrl, cancellationToken);
+
+            // ID proofs and certificates are for the people who keep staff records, not every dashboard viewer.
+            if (await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_employees", cancellationToken))
+            {
+                dto.DocumentsShown = true;
+                dto.Documents = await _context.HrEmployeeDocument.AsNoTracking()
+                    .Where(d => d.HrEmployeeId == e.HrEmployeeId && d.HospitalId == e.HospitalId && !d.IsDeleted)
+                    .OrderByDescending(d => d.UploadedAt)
+                    .Select(d => new HrDocumentDto
+                    {
+                        Id = d.HrEmployeeDocumentId, DocumentType = d.DocumentType, Title = d.Title, FileName = d.FileName,
+                        ContentType = d.ContentType, SizeBytes = d.SizeBytes, UploadedAt = d.UploadedAt, Url = d.StorageUrl
+                    })
+                    .ToListAsync(cancellationToken);
+                if (_storage != null)
+                    foreach (var doc in dto.Documents)
+                        doc.Url = await _storage.RefreshUrlAsync(_documentContainer, HrStaffFiles.KeyPrefix(doc.Id, _documentContainer), doc.Url, cancellationToken);
+            }
 
             return new GetHrEmployeeDetailResponseModel { Success = true, Employee = dto };
         }

@@ -26,6 +26,9 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public List<HrCredentialDto> Credentials { get; set; } = new();
         public List<HrVaccinationDto> VaccinationRecords { get; set; } = new();
         public List<HrNeedleStickDto> NeedleStickLogs { get; set; } = new();
+        /// <summary>Documents on the record; only filled for callers who manage staff records.</summary>
+        public List<HrDocumentDto> Documents { get; set; } = new();
+        public bool DocumentsShown { get; set; }
     }
 
     [ExcludeFromCodeCoverage]
@@ -87,5 +90,17 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public DateTime? PepStartDate { get; set; }
         public string ReportedBy { get; set; } = null!;
         public string? Notes { get; set; }
+    }
+
+    public class HrDocumentDto
+    {
+        public Guid Id { get; set; }
+        public string DocumentType { get; set; } = null!;
+        public string? Title { get; set; }
+        public string FileName { get; set; } = null!;
+        public string? ContentType { get; set; }
+        public long SizeBytes { get; set; }
+        public DateTime UploadedAt { get; set; }
+        public string? Url { get; set; }
     }
 }

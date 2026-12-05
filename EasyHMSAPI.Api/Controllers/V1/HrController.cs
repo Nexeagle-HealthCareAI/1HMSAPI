@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using EasyHMSAPI.Api.Common;
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
@@ -113,6 +114,34 @@ namespace EasyHMSAPI.Api.Controllers.V1
         [RequiresPermission("hr.manage_employees")]
         public Task<ActionResult<HrStaffRecordResponseModel>> AddNeedleStick(Guid hrEmployeeId, [FromBody] AddHrNeedleStickRequestModel request)
             => SendStaffRecord(hrEmployeeId, request);
+
+        /// <summary>Set or replace the staff photo (multipart: file). JPEG, PNG or WebP up to 5 MB.</summary>
+        [HttpPost("employees/{hrEmployeeId:guid}/photo")]
+        [RequiresPermission("hr.manage_employees")]
+        [RequestSizeLimit(6_000_000)]
+        public Task<ActionResult<HrStaffRecordResponseModel>> UploadPhoto(Guid hrEmployeeId, [FromQuery] Guid hospitalId, IFormFile? file)
+            => SendStaffRecord(hrEmployeeId, new UploadHrEmployeePhotoRequestModel { HospitalId = hospitalId, File = file });
+
+        [HttpDelete("employees/{hrEmployeeId:guid}/photo")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> RemovePhoto(Guid hrEmployeeId, [FromQuery] Guid hospitalId)
+            => SendStaffRecord(hrEmployeeId, new RemoveHrEmployeePhotoRequestModel { HospitalId = hospitalId });
+
+        /// <summary>Keep a document on the staff record (multipart: file, documentType, title). PDF or picture up to 10 MB.</summary>
+        [HttpPost("employees/{hrEmployeeId:guid}/documents")]
+        [RequiresPermission("hr.manage_employees")]
+        [RequestSizeLimit(11_000_000)]
+        public Task<ActionResult<HrStaffRecordResponseModel>> AddDocument(Guid hrEmployeeId, [FromQuery] Guid hospitalId, IFormFile? file,
+            [FromForm] string? documentType, [FromForm] string? title)
+            => SendStaffRecord(hrEmployeeId, new AddHrEmployeeDocumentRequestModel
+            {
+                HospitalId = hospitalId, File = file, DocumentType = documentType ?? "OTHER", Title = title
+            });
+
+        [HttpDelete("employees/{hrEmployeeId:guid}/documents/{documentId:guid}")]
+        [RequiresPermission("hr.manage_employees")]
+        public Task<ActionResult<HrStaffRecordResponseModel>> RemoveDocument(Guid hrEmployeeId, Guid documentId, [FromQuery] Guid hospitalId)
+            => SendStaffRecord(hrEmployeeId, new RemoveHrEmployeeDocumentRequestModel { HospitalId = hospitalId, DocumentId = documentId });
 
         private async Task<ActionResult<HrStaffRecordResponseModel>> SendStaffRecord(Guid hrEmployeeId, HrStaffRecordCommand request)
         {
