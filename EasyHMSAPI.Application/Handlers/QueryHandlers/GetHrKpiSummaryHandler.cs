@@ -101,29 +101,24 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             var payrollStatus = payrollRun?.Status ?? "NOT_RUN";
 
             // 8. License Expiring Soon
-            var thresholdDate = today.AddDays(30);
-            var expiringCredentials = await _context.HrEmployeeCredential
+            // Same documents and severities as the License Alerts tab (registrations and BLS/ACLS/PALS),
+            // within 30 days; the overview used to count registrations only, so the two disagreed.
+            var credentialsForAlerts = await _context.HrEmployeeCredential
                 .Include(c => c.HrEmployee)
-                .Where(c => c.HrEmployee.HospitalId == request.HospitalId 
-                            && c.HrEmployee.IsActive 
-                            && c.LicenseValidUntil <= thresholdDate)
+                .Where(c => c.HrEmployee.HospitalId == request.HospitalId && c.HrEmployee.IsActive && c.HrEmployee.Status != "INACTIVE")
                 .ToListAsync(cancellationToken);
-
-            var licenseAlerts = expiringCredentials.Select(c => {
-                var daysLeft = c.LicenseValidUntil.DayNumber - today.DayNumber;
-                
-                string severity = daysLeft < 0 ? "CRITICAL" : (daysLeft <= 7 ? "HIGH" : "MEDIUM");
-                
-                return new HrLicenseAlertDto
+            var alertToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+            var licenseAlerts = GetLicenseExpiryAlertsHandler.Collect(credentialsForAlerts, alertToday, 30)
+                .Select(a => new HrLicenseAlertDto
                 {
-                    EmployeeId = c.HrEmployeeId,
-                    EmployeeName = $"{c.HrEmployee.FirstName} {c.HrEmployee.LastName}",
-                    CredentialType = c.CouncilName + " Registration",
-                    ExpiryDate = c.LicenseValidUntil.ToString("yyyy-MM-dd"),
-                    DaysUntilExpiry = daysLeft,
-                    Severity = severity
-                };
-            }).OrderBy(c => c.DaysUntilExpiry).ToList();
+                    EmployeeId = a.Alert.HrEmployeeId,
+                    EmployeeName = a.Alert.EmployeeName,
+                    CredentialType = a.Alert.DocumentName,
+                    ExpiryDate = a.Expiry.ToString("yyyy-MM-dd"),
+                    DaysUntilExpiry = a.Alert.DaysLeft,
+                    Severity = a.Alert.Severity,
+                })
+                .ToList();
 
             return new GetHrKpiSummaryResponseModel
             {
