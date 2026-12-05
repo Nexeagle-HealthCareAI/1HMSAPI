@@ -79,18 +79,18 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     .Where(m => m.HrEmployeeId == e.ReportingManagerId && m.HospitalId == e.HospitalId)
                     .Select(m => m.FirstName + " " + m.LastName).FirstOrDefaultAsync(cancellationToken);
 
-            dto.SalaryStructure = await _context.HrSalaryStructure.AsNoTracking()
-                .Where(s => s.HrEmployeeId == e.HrEmployeeId && s.IsActive)
-                .OrderByDescending(s => s.EffectiveFrom)
-                .Select(s => new HrSalaryStructureDto
-                {
-                    Id = s.HrSalaryStructureId, EffectiveFrom = s.EffectiveFrom, MonthlyGrossCtc = s.MonthlyGrossCtc,
-                    BasicSalary = s.BasicSalary, Hra = s.Hra, DearnessAllowance = s.DearnessAllowance,
-                    SpecialAllowance = s.SpecialAllowance, MedicalAllowance = s.MedicalAllowance, UniformAllowance = s.UniformAllowance,
-                    NightShiftAllowanceRate = s.NightShiftAllowanceRate, IsPfEligible = s.IsPfEligible, IsEsiEligible = s.IsEsiEligible,
-                    ProfessionalTax = s.ProfessionalTax, TaxRegime = s.TaxRegime, AnnualDeclaredDeductions = s.AnnualDeclaredDeductions
-                })
-                .FirstOrDefaultAsync(cancellationToken);
+            // The salary in force today (hospital time) is the one shown; a revision dated later is
+            // shown separately as upcoming, so a raise booked for next month does not read as today's pay.
+            var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+            var structures = await _context.HrSalaryStructure.AsNoTracking()
+                .Where(s => s.HrEmployeeId == e.HrEmployeeId)
+                .OrderByDescending(s => s.EffectiveFrom).ThenByDescending(s => s.CreatedAt)
+                .ToListAsync(cancellationToken);
+            var current = structures.FirstOrDefault(s => s.EffectiveFrom <= todayIst);
+            var upcoming = structures.Where(s => s.EffectiveFrom > todayIst).OrderBy(s => s.EffectiveFrom).FirstOrDefault();
+            // Someone whose only salary starts in the future (a new joiner) shows that one as theirs.
+            dto.SalaryStructure = ToDto(current ?? upcoming);
+            dto.UpcomingSalaryStructure = current != null ? ToDto(upcoming) : null;
             dto.HasSalaryStructure = dto.SalaryStructure != null;
             dto.MonthlyGross = dto.SalaryStructure?.MonthlyGrossCtc;
 
@@ -130,5 +130,14 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
 
             return new GetHrEmployeeDetailResponseModel { Success = true, Employee = dto };
         }
+
+        private static HrSalaryStructureDto? ToDto(EasyHMSAPI.Domain.Entities.HrSalaryStructure? s) => s == null ? null : new HrSalaryStructureDto
+        {
+            Id = s.HrSalaryStructureId, EffectiveFrom = s.EffectiveFrom, MonthlyGrossCtc = s.MonthlyGrossCtc,
+            BasicSalary = s.BasicSalary, Hra = s.Hra, DearnessAllowance = s.DearnessAllowance,
+            SpecialAllowance = s.SpecialAllowance, MedicalAllowance = s.MedicalAllowance, UniformAllowance = s.UniformAllowance,
+            NightShiftAllowanceRate = s.NightShiftAllowanceRate, IsPfEligible = s.IsPfEligible, IsEsiEligible = s.IsEsiEligible,
+            ProfessionalTax = s.ProfessionalTax, TaxRegime = s.TaxRegime, AnnualDeclaredDeductions = s.AnnualDeclaredDeductions
+        };
     }
 }

@@ -22,6 +22,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
 
         public async Task<GetHrEmployeesResponseModel> Handle(GetHrEmployeesRequestModel request, CancellationToken cancellationToken)
         {
+            var todayIst = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
             var query = _context.HrEmployee
                 .Include(e => e.Department)
                 .Where(e => e.HospitalId == request.HospitalId);
@@ -68,9 +69,12 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     PanNumber = e.PanNumber,
                     BankName = e.BankName,
                     BankAccountNumber = e.BankAccountNumber,
-                    HasSalaryStructure = _context.HrSalaryStructure.Any(s => s.HrEmployeeId == e.HrEmployeeId && s.IsActive),
-                    MonthlyGross = _context.HrSalaryStructure.Where(s => s.HrEmployeeId == e.HrEmployeeId && s.IsActive)
-                        .OrderByDescending(s => s.EffectiveFrom).Select(s => (decimal?)s.MonthlyGrossCtc).FirstOrDefault(),
+                    HasSalaryStructure = _context.HrSalaryStructure.Any(s => s.HrEmployeeId == e.HrEmployeeId),
+                    // Today's salary; a later-dated revision is not today's pay (a new joiner's first one is).
+                    MonthlyGross = _context.HrSalaryStructure.Where(s => s.HrEmployeeId == e.HrEmployeeId && s.EffectiveFrom <= todayIst)
+                        .OrderByDescending(s => s.EffectiveFrom).Select(s => (decimal?)s.MonthlyGrossCtc).FirstOrDefault()
+                        ?? _context.HrSalaryStructure.Where(s => s.HrEmployeeId == e.HrEmployeeId)
+                            .OrderBy(s => s.EffectiveFrom).Select(s => (decimal?)s.MonthlyGrossCtc).FirstOrDefault(),
                     NextLicenceExpiry = _context.HrEmployeeCredential.Where(c => c.HrEmployeeId == e.HrEmployeeId)
                         .OrderBy(c => c.LicenseValidUntil).Select(c => (DateOnly?)c.LicenseValidUntil).FirstOrDefault()
                 })

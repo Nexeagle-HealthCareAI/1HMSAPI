@@ -97,7 +97,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 .FirstOrDefaultAsync(cancellationToken);
 
             var payrollTotal = payrollRun?.TotalNetDisbursement ?? 0;
-            var payrollStatus = payrollRun?.Status ?? "DRAFT";
+            // No run yet is its own state; reporting it as DRAFT read as "payroll done, awaiting approval".
+            var payrollStatus = payrollRun?.Status ?? "NOT_RUN";
 
             // 8. License Expiring Soon
             var thresholdDate = today.AddDays(30);

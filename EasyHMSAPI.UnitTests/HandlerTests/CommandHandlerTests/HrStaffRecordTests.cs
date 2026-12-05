@@ -371,5 +371,22 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Credential = new SaveHrCredentialRequestModel { CouncilName = "Bihar Nurses Registration Council", RegistrationNumber = "BNRC-4567",
                 QualificationDegree = "GNM", DegreeCompletionYear = 2015, LicenseValidUntil = new DateOnly(2028, 12, 31) }
         };
+
+        [Test]
+        public async Task ARaiseDatedNextMonth_ShowsAsUpcoming_NotAsTodaysSalary()
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+            await new SetHrSalaryStructureHandler(_context).Handle(new SetHrSalaryStructureRequestModel
+            { HospitalId = _hospitalA, HrEmployeeId = _nurseA.HrEmployeeId, CallerUserId = _payrollA, EffectiveFrom = today.AddMonths(-1), BasicSalary = 20000m, Hra = 8000m, TaxRegime = "NEW" }, CancellationToken.None);
+            await new SetHrSalaryStructureHandler(_context).Handle(new SetHrSalaryStructureRequestModel
+            { HospitalId = _hospitalA, HrEmployeeId = _nurseA.HrEmployeeId, CallerUserId = _payrollA, EffectiveFrom = today.AddMonths(1), BasicSalary = 24000m, Hra = 9600m, TaxRegime = "NEW" }, CancellationToken.None);
+
+            var detail = await new GetHrEmployeeDetailHandler(_context).Handle(new GetHrEmployeeDetailRequestModel
+            { HospitalId = _hospitalA, HrEmployeeId = _nurseA.HrEmployeeId, CallerUserId = _payrollA }, CancellationToken.None);
+
+            Assert.That(detail.Employee!.SalaryStructure!.MonthlyGrossCtc, Is.EqualTo(28000m));
+            Assert.That(detail.Employee.UpcomingSalaryStructure!.MonthlyGrossCtc, Is.EqualTo(33600m));
+            Assert.That(detail.Employee.MonthlyGross, Is.EqualTo(28000m));
+        }
     }
 }
