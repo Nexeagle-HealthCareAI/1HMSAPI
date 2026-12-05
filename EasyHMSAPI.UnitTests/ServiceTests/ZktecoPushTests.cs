@@ -136,6 +136,8 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(result.Body, Does.StartWith("GET OPTION FROM: CJDE192360123"));
             Assert.That(result.Body, Does.Contain("ATTLOGStamp=None"));
             Assert.That(result.Body, Does.Contain("Realtime=1"));
+            // India time, so the reader's clock (synced from the server) is not left on its factory GMT+8.
+            Assert.That(result.Body, Does.Contain("\nTimeZone=330\n"));
             var device = _context.HrBiometricDevice.Single();
             Assert.That(device.LastSeenAt, Is.Not.Null);
             Assert.That(device.LastSeenIp, Is.EqualTo("203.0.113.7"));
