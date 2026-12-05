@@ -17,6 +17,14 @@ namespace EasyHMSAPI.Application.Services.Implementations
     {
         private const string Rejected = "ERROR: device not registered";
 
+        /// <summary>
+        /// India Standard Time, UTC+05:30, in minutes. A connected reader sets its clock from the server and
+        /// adds the time zone it is given here; without it, it uses its factory zone (GMT+8 on ZKTeco), so
+        /// every punch arrives 2.5 hours late. The push protocol takes whole hours as hours (8) and a
+        /// half-hour zone in minutes (330).
+        /// </summary>
+        public const int ReaderTimeZoneMinutes = 330;
+
         private readonly AppDbContext _context;
         private readonly IBiometricPunchIngestionService _ingestion;
         private readonly ILogger<ZktecoPushService> _logger;
@@ -55,6 +63,7 @@ namespace EasyHMSAPI.Application.Services.Implementations
                 "TransFlag=TransData AttLog",
                 "Realtime=1",
                 "Encrypt=0",
+                $"TimeZone={ReaderTimeZoneMinutes}",
             }) + "\n";
 
             return new ZktecoPushResult(200, options);
