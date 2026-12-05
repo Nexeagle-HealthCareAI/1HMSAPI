@@ -33,5 +33,6 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? AlternateMobile { get; set; }
         public string? GuardianName { get; set; }
         public string? GuardianRelation { get; set; }
+        public string? AbhaId { get; set; }
     }
 }

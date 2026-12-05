@@ -47,7 +47,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 Block = patient.Block,
                 AlternateMobile = patient.AlternateMobile,
                 GuardianName = patient.GuardianName,
-                GuardianRelation = patient.GuardianRelation
+                GuardianRelation = patient.GuardianRelation,
+                AbhaId = patient.AbhaId
             };
         }
     }
