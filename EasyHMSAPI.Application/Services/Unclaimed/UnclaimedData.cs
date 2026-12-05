@@ -152,6 +152,12 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public static async Task<bool> NotifyAsync(AppDbContext db, IWhatsAppMessagingService whatsApp, string kind, AppointmentRequest r, string linkSecret,
             DateTime nowUtc, CancellationToken ct)
         {
+            // Nothing goes to a number the patient hasn't proved until the team has called them.
+            if (!r.MobileVerified)
+            {
+                AddEvent(db, r, UnclaimedRules.ActorSystem, null, null, "Not sent on WhatsApp: the number isn't verified yet", kind, nowUtc);
+                return false;
+            }
             var context = await ContextAsync(db, r, linkSecret, ct);
             var sent = await UnclaimedMessages.SendAsync(whatsApp, kind, context);
             AddEvent(db, r, UnclaimedRules.ActorSystem, null, null, sent.Accepted ? null : "WhatsApp did not accept the message", kind, nowUtc);

@@ -598,7 +598,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 {
                     Id = r.RequestId, Reference = r.Reference, Patient = r.PatientName ?? "", Mobile = showMobile ? r.PatientMobile ?? "" : UnclaimedRules.MaskMobile(r.PatientMobile),
                     DoctorName = names.GetValueOrDefault(r.DoctorId, "Doctor"), ClinicName = clinic?.Name ?? "", ClinicPhone = clinic?.RequestPhone ?? clinic?.ReceptionPhone,
-                    PreferredDate = r.PreferredDate, PreferredSlot = r.PreferredSlot, Status = r.Status, Route = r.Route,
+                    PreferredDate = r.PreferredDate, PreferredSlot = r.PreferredSlot, Status = r.Status, Route = r.Route, MobileVerified = r.MobileVerified,
                     LinkState = link == null ? null : link.UsedAt != null ? "answered" : r.MovedToCallAt != null ? "no reply" : link.OpenedAt != null ? "opened" : "sent",
                     DueAt = r.DueAt, Overdue = UnclaimedRules.IsOverdue(r, now), AssignedTo = r.AssignedTo, CreatedAt = r.CreatedAt,
                     ConfirmedDate = r.ConfirmedDate, ConfirmedTime = r.ConfirmedTime, VisitOutcome = r.VisitOutcome, FeedbackOverall = r.FeedbackOverall,
@@ -696,6 +696,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             if (!UnclaimedData.Move(_db, r, to, UnclaimedRules.ActorStaff, actor, b.Note, now))
                 return Result.Bad($"A request that is {r.Status.Replace('_', ' ')} can't become {to.Replace('_', ' ')}.", 409);
             r.AssignedTo ??= actor;
+            // The team calls an unverified patient before settling a request, so an outcome from staff means the number is real.
+            if (!r.MobileVerified && to is UnclaimedRules.Confirmed or UnclaimedRules.Suggested or UnclaimedRules.Declined or UnclaimedRules.Visited) r.MobileVerified = true;
             if (message != null && b.Notify) await UnclaimedData.NotifyAsync(_db, _whatsApp, message, r, _options.LinkSecret, now, ct);
             await _db.SaveChangesAsync(ct);
             return Result.Fine(new { status = r.Status });

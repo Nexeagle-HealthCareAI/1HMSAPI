@@ -93,6 +93,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public bool Consent { get; set; }
         public string? ConsentText { get; set; }
         public string? Source { get; set; }
+        /// <summary>The patient's mobile, for a request made without the WhatsApp sign-in (ignored otherwise).</summary>
+        public string? Mobile { get; set; }
     }
 
     public sealed record CreatedRequest(string Reference, Guid RequestId, DateTime DueAt, string Promise, bool Existing);
@@ -370,6 +372,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public string PreferredSlot { get; set; } = "";
         public string Status { get; set; } = "";
         public string? Route { get; set; }
+        /// <summary>False when the patient gave a number without the WhatsApp code: call the patient first.</summary>
+        public bool MobileVerified { get; set; } = true;
         public string? LinkState { get; set; }
         public DateTime DueAt { get; set; }
         public bool Overdue { get; set; }

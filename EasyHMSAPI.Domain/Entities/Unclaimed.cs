@@ -179,6 +179,8 @@ namespace EasyHMSAPI.Domain.Entities
         public DateTime? VisitCheckRetriedAt { get; set; }
         public string? VisitOutcome { get; set; }
         public DateTime? VisitAnsweredAt { get; set; }
+        /// <summary>False when the patient booked with a number but no WhatsApp code: the team calls before anything else happens.</summary>
+        public bool MobileVerified { get; set; } = true;
         public string? FeedbackOverall { get; set; }
         public string? FeedbackOnTime { get; set; }
         public DateTime? FeedbackAt { get; set; }

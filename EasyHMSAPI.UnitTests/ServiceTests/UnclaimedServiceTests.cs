@@ -249,6 +249,77 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(detail!.History.Any(h => h.ActorId == "asha" && h.Status == UnclaimedRules.Confirmed), Is.True);
         }
 
+        // ---- Booking with a phone number and no WhatsApp code -----------------------------------------------------------------
+
+        [Test]
+        public async Task A_request_by_phone_goes_to_the_team_and_nothing_goes_to_the_number()
+        {
+            var body = Body(new DateTime(2026, 12, 2));
+            body.Mobile = "+91 98765 00011";
+            var made = await _pub.CreateUnverifiedRequestAsync(body, None);
+            Assert.That(made.Ok, Is.True, made.Error);
+            var r = _db.AppointmentRequests.Single();
+            Assert.That(r.MobileVerified, Is.False);
+            Assert.That(r.PatientMobile, Is.EqualTo(Patient));
+            // The clinic is opted in, but an unverified request never goes to it by link, and the number gets no WhatsApp.
+            Assert.That(r.Route, Is.EqualTo(UnclaimedRules.RouteCall));
+            Assert.That(_wa.Sent.Count, Is.EqualTo(0));
+            var detail = (await _admin.GetRequestAsync(r.RequestId, false, None))!;
+            Assert.That(detail.History.Any(h => h.Note == "Number not verified: call the patient first"), Is.True);
+
+            var today = (await Today().ListAsync(null, true, None)).Single(i => i.Type == "request");
+            Assert.That(today.CallWho, Is.EqualTo("the patient"));
+            Assert.That(today.CallNumber, Is.EqualTo(Patient));
+            Assert.That(today.Why, Does.Contain("number not verified"));
+            Assert.That((await _admin.RequestQueueAsync(null, false, null, false, None))[0].MobileVerified, Is.False);
+
+            // The job's delay notice is held back too.
+            await _job.RunAsync(r.DueAt.AddMinutes(31), None);
+            Assert.That(_wa.Sent.Count(m => m.To == Patient), Is.EqualTo(0));
+
+            // Once the team has spoken to the patient and settled it, messages go as usual.
+            var done = await _admin.RequestOutcomeAsync(r.RequestId, new OutcomeBody { Status = "confirmed", Time = "18:00" }, "asha", None);
+            Assert.That(done.Ok, Is.True, done.Error);
+            Assert.That(r.MobileVerified, Is.True);
+            Assert.That(LastToPatient(), Is.EqualTo("request_confirmed_hi"));
+        }
+
+        [Test]
+        public async Task A_request_by_phone_needs_a_name_a_real_mobile_and_consent()
+        {
+            var body = Body(new DateTime(2026, 12, 2));
+            body.Mobile = "12345";
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Error, Does.Contain("10-digit"));
+            body.Mobile = null;
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Ok, Is.False);
+            body.Mobile = Patient;
+            body.PatientName = " ";
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Error, Does.Contain("name"));
+            body.PatientName = "Rukhsana Kumari";
+            body.Consent = false;
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Ok, Is.False);
+            Assert.That(_db.AppointmentRequests.Count(), Is.EqualTo(0));
+
+            // A number nobody has proved can have only a few open requests at a time.
+            foreach (var d in new[] { 2, 7, 9 })
+            {
+                var each = Body(new DateTime(2026, 12, d));
+                each.Mobile = Patient;
+                Assert.That((await _pub.CreateUnverifiedRequestAsync(each, None)).Ok, Is.True);
+            }
+            var fourth = Body(new DateTime(2026, 12, 14));
+            fourth.Mobile = Patient;
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(fourth, None)).Code, Is.EqualTo(429));
+        }
+
+        [Test]
+        public async Task A_signed_in_request_is_still_verified_and_goes_by_link()
+        {
+            var r = await NewRequestAsync();
+            Assert.That(r.MobileVerified, Is.True);
+            Assert.That(r.Status, Is.EqualTo(UnclaimedRules.Sent));
+        }
+
         // ---- The job ----------------------------------------------------------------------------------------------------------
 
         [Test]

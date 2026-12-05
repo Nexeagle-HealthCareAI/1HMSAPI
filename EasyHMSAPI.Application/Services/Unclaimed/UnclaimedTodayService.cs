@@ -145,19 +145,22 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                                : $"promised to the patient {TodayRules.Minutes((r.DueAt - now).TotalMinutes)}";
                 if (visitToday) why += ", and they want to go today";
                 if (r.Status == UnclaimedRules.Sent) why += "; the clinic didn't answer the WhatsApp link";
+                if (!r.MobileVerified) why += "; number not verified, so call the patient first";
                 items.Add(new TodayItem
                 {
                     Key = $"request:{r.Id}", Type = "request", RefId = r.Id, Title = $"{r.Patient} → {r.DoctorName}",
                     Subtitle = $"{r.ClinicName} · wants {r.PreferredDate:ddd d MMM}, {r.PreferredSlot} · {r.Reference}",
                     DueAt = r.DueAt, Late = late, Score = TodayRules.Promised(r.DueAt, now, visitToday), Why = why,
-                    CallWho = "the clinic", CallNumber = r.ClinicPhone, Language = r.Language, AssignedTo = r.AssignedTo, Status = r.Status,
+                    CallWho = r.MobileVerified ? "the clinic" : "the patient", CallNumber = r.MobileVerified ? r.ClinicPhone : r.Mobile,
+                    Language = r.Language, AssignedTo = r.AssignedTo, Status = r.Status,
                     PreferredDate = r.PreferredDate.ToString("yyyy-MM-dd"), PreferredSlot = r.PreferredSlot,
                     Facts = new()
                     {
                         new("Patient", $"{r.Patient} · {r.Reference}"),
                         new("Wants", $"{r.PreferredDate:ddd d MMM}, {r.PreferredSlot}"),
                         new("Doctor sits", r.Days.Count == 0 ? "No OPD days on the profile" : string.Join(" · ", r.Days.GroupBy(d => $"{d.From}–{d.To}").Select(g => $"{string.Join(", ", g.Select(d => d.Day))} {g.Key}"))),
-                        new("Mobile", r.Mobile),
+                        new("Mobile", r.MobileVerified ? r.Mobile : $"{r.Mobile} (not verified)"),
+                        new("Clinic phone", r.ClinicPhone ?? "—"),
                     },
                 });
             }
