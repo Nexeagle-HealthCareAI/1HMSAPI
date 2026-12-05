@@ -39,8 +39,8 @@ namespace EasyHMSAPI.Domain.Entities
         [MaxLength(20)]
         public string Gender { get; set; } = null!;
 
-        [Required]
-        public DateOnly DateOfBirth { get; set; }
+        /// <summary>Optional: many support staff do not give it at joining.</summary>
+        public DateOnly? DateOfBirth { get; set; }
 
         [MaxLength(10)]
         public string? BloodGroup { get; set; }

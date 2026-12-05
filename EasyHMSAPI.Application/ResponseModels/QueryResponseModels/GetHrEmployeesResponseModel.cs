@@ -17,6 +17,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
     public class HrEmployeeDto
     {
         public Guid HrEmployeeId { get; set; }
+        /// <summary>Signed link to the staff photo, fresh on every read; null when none is set.</summary>
+        public string? PhotoUrl { get; set; }
         public string EmployeeCode { get; set; } = null!;
         public string FirstName { get; set; } = null!;
         public string LastName { get; set; } = null!;
@@ -29,7 +31,7 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public DateOnly DateOfJoining { get; set; }
         public string Status { get; set; } = null!;
         public Guid HospitalId { get; set; }
-        public DateOnly DateOfBirth { get; set; }
+        public DateOnly? DateOfBirth { get; set; }
         public string? BloodGroup { get; set; }
         public Guid DepartmentId { get; set; }
         public Guid? ReportingManagerId { get; set; }

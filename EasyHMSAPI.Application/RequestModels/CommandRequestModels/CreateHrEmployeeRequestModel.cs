@@ -25,8 +25,8 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         [MaxLength(20)]
         public string Gender { get; set; } = null!;
 
-        [Required]
-        public DateOnly DateOfBirth { get; set; }
+        /// <summary>Optional.</summary>
+        public DateOnly? DateOfBirth { get; set; }
 
         [Required]
         [MaxLength(20)]
@@ -48,9 +48,9 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         [Required]
         public DateOnly DateOfJoining { get; set; }
 
-        [Required]
+        /// <summary>Optional: staff without a PAN can be added; it can be filled in later.</summary>
         [MaxLength(20)]
-        public string PanNumber { get; set; } = null!;
+        public string? PanNumber { get; set; }
 
         [Required]
         [MaxLength(30)]
