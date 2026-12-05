@@ -21,6 +21,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public bool SensitiveShown { get; set; }
         public string? ReportingManagerName { get; set; }
         public HrSalaryStructureDto? SalaryStructure { get; set; }
+        /// <summary>A revision dated after today, shown beside the current salary.</summary>
+        public HrSalaryStructureDto? UpcomingSalaryStructure { get; set; }
         public List<HrCredentialDto> Credentials { get; set; } = new();
         public List<HrVaccinationDto> VaccinationRecords { get; set; } = new();
         public List<HrNeedleStickDto> NeedleStickLogs { get; set; } = new();
