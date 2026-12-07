@@ -141,6 +141,17 @@ builder.Services
             // this only forgives a few seconds/minutes of clock disagreement at the edges.
             ClockSkew = TimeSpan.FromMinutes(2)
         };
+        // Team chat's live connection cannot send headers from a browser: it passes the token in the query.
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var token = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(token) && context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat"))
+                    context.Token = token;
+                return Task.CompletedTask;
+            }
+        };
     });
 
 // ------------------------------------------------------------
@@ -181,6 +192,11 @@ builder.Services.AddScoped<IMagicLinkService, MagicLinkService>();
 builder.Services.AddScoped<IMaskingService, MaskingService>();
 // Object storage: S3-compatible (MinIO) bucket.
 builder.Services.AddScoped<IBlobStorageService, S3StorageService>();
+
+// Team chat: the service, and live updates over SignalR.
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<EasyHMSAPI.Application.Services.Implementations.IChatRealtime, EasyHMSAPI.Api.Hubs.SignalRChatRealtime>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Implementations.ChatService>();
 builder.Services.AddScoped<ISmsService, SmsService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IWhatsAppMessagingService, WhatsAppMessagingService>();
@@ -487,6 +503,7 @@ app.UseWhen(
     context => context.Request.Path.StartsWithSegments("/mcp"),
     branch => branch.UseMiddleware<EasyHMSAPI.Api.Mcp.McpServiceKeyMiddleware>());
 app.MapControllers();
+app.MapHub<EasyHMSAPI.Api.Hubs.ChatHub>("/hubs/chat");
 app.MapMcp("/mcp")
     .RequireRateLimiting("McpPolicy")
     .ExcludeFromDescription();
