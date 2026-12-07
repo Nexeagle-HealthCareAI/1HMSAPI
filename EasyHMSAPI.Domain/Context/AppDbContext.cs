@@ -285,6 +285,8 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<ChatMember> ChatMembers { get; set; }
         public DbSet<ChatMessage> ChatMessages { get; set; }
         public DbSet<ChatMention> ChatMentions { get; set; }
+        public DbSet<ChatPushSubscription> ChatPushSubscriptions { get; set; }
+        public DbSet<ChatAlert> ChatAlerts { get; set; }
         public DbSet<HrHospitalShift> HrHospitalShift { get; set; }
         public DbSet<HrDutyRoster> HrDutyRoster { get; set; }
         public DbSet<HrAttendanceLog> HrAttendanceLog { get; set; }

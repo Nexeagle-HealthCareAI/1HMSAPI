@@ -236,6 +236,9 @@ jobs:
           OPENAI_KEY:      ${{ secrets.OPENAI_API_KEY }}
           DEEPGRAM_KEY:    ${{ secrets.DEEPGRAM_API_KEY }}
           GROQ_KEY:        ${{ secrets.GROQ_API_KEY }}
+          # Team chat notifications (web push). Make the pair once with: npx web-push generate-vapid-keys
+          VAPID_PUBLIC:    ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE:   ${{ secrets.VAPID_PRIVATE_KEY }}
           ABDM_CLIENT_ID:     ${{ secrets.ABDM_CLIENTID_DEV }}
           ABDM_CLIENT_SECRET: ${{ secrets.ABDM_CLIENTSECRET_DEV }}
           ABDM_PUBLIC_BASE_URL: ${{ vars.DEV_ABDM_PUBLIC_BASE_URL || 'https://1hms-dev-api.nexeagle.com' }}
@@ -263,7 +266,7 @@ jobs:
           password: ${{ secrets.DEV_SSH_PASSWORD }}
           port: 22
           command_timeout: 10m
-          envs: IMAGE,GHCR_TOKEN,ACTOR,DB_CONN,JWT_SECRET,JWT_ISSUER,JWT_AUDIENCE,OTP_PEPPER,SMTP_PW,TWILIO_SID,TWILIO_TOKEN,TWILIO_PHONE,WHATSAPP_TOKEN,WHATSAPP_ENABLED,WHATSAPP_API_URL,OPENAI_KEY,DEEPGRAM_KEY,GROQ_KEY,ABDM_CLIENT_ID,ABDM_CLIENT_SECRET,ABDM_PUBLIC_BASE_URL,ABDM_CALLBACK_SECRET,INVITATION_URL,STORAGE_PROVIDER,S3_SERVICE_URL,S3_ACCESS_KEY,S3_SECRET_KEY,S3_BUCKET,S3_PREFIX,CMS_SERVICE_KEY,CMS_BASE_URL,PROXY_SECRET,HEALTH_ARTICLES_KEY,HEALTHWIKI_BASE_URL,HEALTHWIKI_IMAGE_BUCKET,HEALTHWIKI_S3_ACCESS_KEY,HEALTHWIKI_S3_SECRET_KEY,WHATSAPP_BOT_BASE_URL,MCP_SERVICE_KEYS
+          envs: IMAGE,GHCR_TOKEN,ACTOR,DB_CONN,JWT_SECRET,JWT_ISSUER,JWT_AUDIENCE,OTP_PEPPER,SMTP_PW,TWILIO_SID,TWILIO_TOKEN,TWILIO_PHONE,WHATSAPP_TOKEN,WHATSAPP_ENABLED,WHATSAPP_API_URL,OPENAI_KEY,DEEPGRAM_KEY,GROQ_KEY,VAPID_PUBLIC,VAPID_PRIVATE,ABDM_CLIENT_ID,ABDM_CLIENT_SECRET,ABDM_PUBLIC_BASE_URL,ABDM_CALLBACK_SECRET,INVITATION_URL,STORAGE_PROVIDER,S3_SERVICE_URL,S3_ACCESS_KEY,S3_SECRET_KEY,S3_BUCKET,S3_PREFIX,CMS_SERVICE_KEY,CMS_BASE_URL,PROXY_SECRET,HEALTH_ARTICLES_KEY,HEALTHWIKI_BASE_URL,HEALTHWIKI_IMAGE_BUCKET,HEALTHWIKI_S3_ACCESS_KEY,HEALTHWIKI_S3_SECRET_KEY,WHATSAPP_BOT_BASE_URL,MCP_SERVICE_KEYS
           script: |
             set -e
             : "${DB_CONN:?DEV_DB_CONNECTION is empty}"
@@ -291,6 +294,8 @@ jobs:
             add 'OpenAI__ApiKey'                        "$OPENAI_KEY"
             add 'Deepgram__ApiKey'                      "$DEEPGRAM_KEY"
             add 'Groq__ApiKey'                           "$GROQ_KEY"
+            add 'Push__VapidPublicKey'                   "$VAPID_PUBLIC"
+            add 'Push__VapidPrivateKey'                  "$VAPID_PRIVATE"
             add 'Abdm__ABDM_ClientId_Dev'                "$ABDM_CLIENT_ID"
             add 'Abdm__ABDM_ClientSecret_Dev'            "$ABDM_CLIENT_SECRET"
             add 'Abdm__PublicBaseUrl'                    "$ABDM_PUBLIC_BASE_URL"
@@ -406,6 +411,9 @@ jobs:
           OPENAI_KEY:      ${{ secrets.OPENAI_API_KEY }}
           DEEPGRAM_KEY:    ${{ secrets.DEEPGRAM_API_KEY }}
           GROQ_KEY:        ${{ secrets.GROQ_API_KEY }}
+          # Team chat notifications (web push). Make the pair once with: npx web-push generate-vapid-keys
+          VAPID_PUBLIC:    ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE:   ${{ secrets.VAPID_PRIVATE_KEY }}
           ABDM_CLIENT_ID:     ${{ secrets.ABDM_CLIENTID_PROD }}
           ABDM_CLIENT_SECRET: ${{ secrets.ABDM_CLIENTSECRET_PROD }}
           ABDM_GATEWAY_URL:   ${{ vars.ABDM_GATEWAY_BASE_URL_PROD }}
@@ -456,6 +464,8 @@ jobs:
           add 'OpenAI__ApiKey'                        "$OPENAI_KEY"
           add 'Deepgram__ApiKey'                      "$DEEPGRAM_KEY"
           add 'Groq__ApiKey'                           "$GROQ_KEY"
+          add 'Push__VapidPublicKey'                   "$VAPID_PUBLIC"
+          add 'Push__VapidPrivateKey'                  "$VAPID_PRIVATE"
           add 'Abdm__ABDM_ClientId_Prod'                "$ABDM_CLIENT_ID"
           add 'Abdm__ABDM_ClientSecret_Prod'            "$ABDM_CLIENT_SECRET"
           add 'Abdm__GatewayBaseUrlProd'                "$ABDM_GATEWAY_URL"

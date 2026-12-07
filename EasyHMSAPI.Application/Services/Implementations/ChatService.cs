@@ -42,10 +42,12 @@ namespace EasyHMSAPI.Application.Services.Implementations
         private readonly IChatRealtime? _realtime;
         private readonly IBlobStorageService? _storage;
         private readonly string _container;
+        private readonly IChatAlertQueue? _alerts;
 
-        public ChatService(AppDbContext context, IChatRealtime? realtime = null, IBlobStorageService? storage = null, IConfiguration? configuration = null)
+        public ChatService(AppDbContext context, IChatRealtime? realtime = null, IBlobStorageService? storage = null, IConfiguration? configuration = null, IChatAlertQueue? alerts = null)
         {
             _context = context;
+            _alerts = alerts;
             _realtime = realtime;
             _storage = storage;
             _container = configuration?["BlobStorage:ChatFilesContainer"] ?? "chatfiles";
@@ -381,6 +383,7 @@ namespace EasyHMSAPI.Application.Services.Implementations
             await _context.SaveChangesAsync(ct);
 
             await Notify(audience, conversationId, "message", ct);
+            _alerts?.Enqueue(msg.ChatMessageId); // phone and desktop notifications go out in the background
             var page = await MessagesAsync(me, hospitalId, conversationId, null, 1, ct);
             var sent = page.Data?.Messages.LastOrDefault(m => m.Id == msg.ChatMessageId);
             return sent != null ? ChatResult<ChatMessageDto>.Ok(sent) : ChatResult<ChatMessageDto>.Ok(new ChatMessageDto { Id = msg.ChatMessageId, ConversationId = conversationId, Body = text, IsMine = true, CreatedAt = msg.CreatedAt });
