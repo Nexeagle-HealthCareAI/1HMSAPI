@@ -327,6 +327,13 @@ namespace EasyHMSAPI.Domain.Context
             modelBuilder.Entity<HrSalaryStructure>().HasOne(s => s.HrEmployee).WithMany().HasForeignKey(s => s.HrEmployeeId);
             modelBuilder.Entity<HrConsultantFeeConfig>().HasOne(c => c.HrEmployee).WithMany().HasForeignKey(c => c.HrEmployeeId);
 
+            // Team chat: tell EF the foreign keys the SQL tables have, so it inserts a chat before its members and
+            // messages, and a message before its tags. Without these it could save a tag first and SQL Server
+            // refused it (any message with a tag failed). No navigations; nothing cascades.
+            modelBuilder.Entity<ChatMember>().HasOne<ChatConversation>().WithMany().HasForeignKey(m => m.ChatConversationId).OnDelete(DeleteBehavior.NoAction);
+            modelBuilder.Entity<ChatMessage>().HasOne<ChatConversation>().WithMany().HasForeignKey(m => m.ChatConversationId).OnDelete(DeleteBehavior.NoAction);
+            modelBuilder.Entity<ChatMention>().HasOne<ChatMessage>().WithMany().HasForeignKey(m => m.ChatMessageId).OnDelete(DeleteBehavior.NoAction);
+
             modelBuilder.Entity<User>().ToTable("Users");
             modelBuilder.Entity<UserAuth>().ToTable("UserAuth");
             modelBuilder.Entity<UserProfile>().ToTable("UserProfiles");
