@@ -61,6 +61,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public bool CanDecide { get; set; }
         // Views for each of the last 14 days, oldest first. Empty while the article is in review.
         public List<int> DailyViews { get; set; } = new();
+        // The signed-in doctor wrote it (and published it themselves); they are not its reviewer.
+        public bool WrittenByMe { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

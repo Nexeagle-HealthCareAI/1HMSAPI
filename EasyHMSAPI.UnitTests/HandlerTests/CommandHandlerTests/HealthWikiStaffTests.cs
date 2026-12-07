@@ -101,6 +101,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
 
             Assert.That(inbox.Published.Select(a => a.Slug), Is.EqualTo(new[] { "my-own-article" }));
             Assert.That(inbox.Pending, Is.Empty);
+
+            // ...and it opens, for its readership, with nothing to decide
+            var detail = await Detail.Handle(new GetHealthWikiStaffArticleRequestModel { UserId = d.UserID, Slug = "my-own-article" }, Ct);
+            Assert.That(detail.Success, Is.True, detail.Message);
+            Assert.That(detail.Article!.Status, Is.EqualTo("PUBLISHED"));
+            Assert.That(detail.Article.WrittenByMe, Is.True);
+            Assert.That(detail.Article.CanDecide, Is.False);
         }
 
         // ------------------------------------------------------------------------------------------ hospital doctor as contributor
