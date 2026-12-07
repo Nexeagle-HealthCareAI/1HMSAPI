@@ -49,6 +49,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     .FirstOrDefaultAsync(e => e.HrEmployeeId == request.HrEmployeeId && e.HospitalId == request.HospitalId, cancellationToken);
                 if (employee == null)
                     return new ApplyHrLeaveResponseModel { NotFound = true, Message = "Staff member not found at this hospital." };
+                // So an HR manager's leave entered by HR still goes to the Admin doctor.
+                await MyHrLink.LinkByMobileAsync(_context, employee, cancellationToken);
             }
             if (!employee.IsActive || employee.Status == "EXITED")
                 return Fail("This staff member has exited; leave cannot be entered for them.");

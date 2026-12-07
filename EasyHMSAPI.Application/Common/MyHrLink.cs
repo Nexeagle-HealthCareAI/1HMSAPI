@@ -39,6 +39,31 @@ namespace EasyHMSAPI.Application.Common
             return candidates[0];
         }
 
+        /// <summary>
+        /// Links a staff record with no login to the hospital member whose login has the same mobile
+        /// number, when exactly one does and no other record at the hospital already has that login.
+        /// HR adds staff by mobile number, so this needs no extra step. Saves nothing; the caller saves.
+        /// </summary>
+        public static async Task<bool> LinkByMobileAsync(AppDbContext context, HrEmployee employee, CancellationToken ct)
+        {
+            if (employee.UserId != null) return false;
+            var mobile = Last10(employee.ContactNumber);
+            if (mobile == null) return false;
+
+            var members = await context.HospitalUsers
+                .Where(h => h.HospitalID == employee.HospitalId)
+                .Select(h => new { h.UserID, h.User.MobileNumber })
+                .ToListAsync(ct);
+            var matches = members.Where(m => Last10(m.MobileNumber) == mobile).Select(m => m.UserID).Distinct().ToList();
+            if (matches.Count != 1) return false;
+
+            var taken = await context.HrEmployee.AnyAsync(e => e.HospitalId == employee.HospitalId && e.UserId == matches[0] && e.HrEmployeeId != employee.HrEmployeeId, ct);
+            if (taken) return false;
+
+            employee.UserId = matches[0];
+            return true;
+        }
+
         public static string? Last10(string? phone)
         {
             if (string.IsNullOrWhiteSpace(phone)) return null;

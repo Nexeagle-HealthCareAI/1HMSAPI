@@ -124,6 +124,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 };
 
                 _context.HrEmployee.Add(newEmployee);
+                // The new person's own login, found by the mobile number they sign in with.
+                await EasyHMSAPI.Application.Common.MyHrLink.LinkByMobileAsync(_context, newEmployee, cancellationToken);
 
                 if (request.Salary != null)
                 {

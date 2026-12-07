@@ -228,5 +228,24 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(await HrSalaryVisibility.CanSeeAsync(_context, _sunita, _hospital, CancellationToken.None), Is.True);
             Assert.That(await HrSalaryVisibility.CanSeeAsync(_context, _head, _hospital, CancellationToken.None), Is.True);
         }
+
+        [Test]
+        public async Task AnHrManagersLeave_EnteredByHr_StillGoesToTheAdminDoctor()
+        {
+            // Sunita's record has no login yet; HR enters her leave. Her login is found by her mobile.
+            await SetAccess(_head, _sunita, HrAccess.ApproveLeave);
+            _sunitaRecord.UserId = null;
+            _context.SaveChanges();
+
+            var entered = await new ApplyHrLeaveHandler(_context).Handle(new ApplyHrLeaveRequestModel
+            {
+                HospitalId = _hospital, HrEmployeeId = _sunitaRecord.HrEmployeeId, LeaveType = "CASUAL",
+                StartDate = new DateOnly(2026, 12, 21), EndDate = new DateOnly(2026, 12, 21), Reason = "Family", CallerUserId = _head,
+            }, CancellationToken.None);
+
+            Assert.That(entered.Success, Is.True, entered.Message);
+            Assert.That(entered.ApproverText, Does.Contain("Admin doctor"));
+            Assert.That(_context.HrEmployee.Find(_sunitaRecord.HrEmployeeId)!.UserId, Is.EqualTo(_sunita));
+        }
     }
 }
