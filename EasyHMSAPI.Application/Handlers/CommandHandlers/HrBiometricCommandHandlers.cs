@@ -78,7 +78,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
     public class RegisterHrBiometricDeviceHandler : IRequestHandler<RegisterHrBiometricDeviceRequestModel, RegisterHrBiometricDeviceResponseModel>
     {
-        private const string ManagePermission = "hr.manage_employees";
+        private const string ManagePermission = HrAccess.Attendance;
 
         // ZKTeco serials are letters and digits; allow the separators other vendors use too.
         private static readonly Regex SerialShape = new("^[A-Z0-9][A-Z0-9._-]{2,63}$", RegexOptions.Compiled);
@@ -149,7 +149,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
             // Looked up by ID alone, so authorize against the device's own hospital; another hospital's
             // device answers "not found" exactly like a missing one.
-            if (device == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, device.HospitalId, "hr.manage_employees", cancellationToken))
+            if (device == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, device.HospitalId, HrAccess.Attendance, cancellationToken))
                 return new HrBiometricActionResponseModel { Success = false, Message = "Device not found." };
 
             device.IsActive = request.IsActive;
@@ -172,7 +172,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         {
             var device = await _context.HrBiometricDevice.FirstOrDefaultAsync(d => d.HrBiometricDeviceId == request.HrBiometricDeviceId, cancellationToken);
 
-            if (device == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, device.HospitalId, "hr.manage_employees", cancellationToken))
+            if (device == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, device.HospitalId, HrAccess.Attendance, cancellationToken))
                 return new RotateHrBiometricDeviceTokenResponseModel { Success = false, Message = "Device not found." };
 
             var (token, hash) = BiometricDeviceCredentials.Generate();
@@ -206,7 +206,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 return Fail("Enter the employee's ID exactly as registered on the device (up to 50 characters).");
 
             var employee = await _context.HrEmployee.FirstOrDefaultAsync(e => e.HrEmployeeId == request.HrEmployeeId, cancellationToken);
-            if (employee == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, employee.HospitalId, "hr.manage_employees", cancellationToken))
+            if (employee == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, employee.HospitalId, HrAccess.Attendance, cancellationToken))
                 return Fail("Employee not found.");
 
             // One PIN, one person, per hospital.
@@ -273,7 +273,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         public async Task<HrBiometricActionResponseModel> Handle(UnmapEmployeeDeviceUserRequestModel request, CancellationToken cancellationToken)
         {
             var employee = await _context.HrEmployee.FirstOrDefaultAsync(e => e.HrEmployeeId == request.HrEmployeeId, cancellationToken);
-            if (employee == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, employee.HospitalId, "hr.manage_employees", cancellationToken))
+            if (employee == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, employee.HospitalId, HrAccess.Attendance, cancellationToken))
                 return new HrBiometricActionResponseModel { Success = false, Message = "Employee not found." };
 
             var link = await _context.HrEmployeeDeviceUser.FirstOrDefaultAsync(m => m.HrEmployeeId == employee.HrEmployeeId, cancellationToken);

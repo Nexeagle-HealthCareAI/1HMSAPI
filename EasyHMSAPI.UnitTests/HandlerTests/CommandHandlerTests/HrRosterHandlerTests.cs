@@ -26,7 +26,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         {
             _context = InMemoryDbContextFactory.CreateContext();
             _hospital = Guid.NewGuid();
-            _hr = HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_employees");
+            _hr = HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_roster");
             _nurse = new HrEmployee
             {
                 HrEmployeeId = Guid.NewGuid(), HospitalId = _hospital, EmployeeCode = "EMP-1", FirstName = "Rekha", LastName = "Kumari",

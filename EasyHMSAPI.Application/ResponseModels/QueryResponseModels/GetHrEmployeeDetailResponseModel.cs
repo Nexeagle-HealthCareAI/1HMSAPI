@@ -19,6 +19,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
     {
         /// <summary>False when PAN and bank details are masked (caller lacks hr.manage_payroll here).</summary>
         public bool SensitiveShown { get; set; }
+        /// <summary>False when the caller may not see salaries: SalaryStructure and MonthlyGross are then left out.</summary>
+        public bool SalaryShown { get; set; }
         public string? ReportingManagerName { get; set; }
         public HrSalaryStructureDto? SalaryStructure { get; set; }
         /// <summary>A revision dated after today, shown beside the current salary.</summary>

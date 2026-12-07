@@ -29,7 +29,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             // The whole hospital's roster is for whoever runs HR there; anyone else sees their own duties.
             // (This checked "hr.manage_roster", a key no role has, on any hospital, so admins saw nothing.)
             var hasManageRoster =
-                await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId, "hr.manage_employees", cancellationToken)
+                await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId, HrAccess.Roster, cancellationToken)
                 || await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId, "hr.view_dashboard", cancellationToken);
 
             var query = _context.HrDutyRoster

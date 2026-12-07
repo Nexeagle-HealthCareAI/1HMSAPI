@@ -29,14 +29,14 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpGet("devices")]
-        [RequiresPermission("hr.manage_employees", "hr.view_dashboard")]
+        [RequiresPermission("hr.manage_attendance", "hr.view_dashboard")]
         public async Task<ActionResult<GetHrBiometricDevicesResponseModel>> GetDevices([FromQuery] Guid hospitalId)
         {
             return Ok(await _mediator.Send(new GetHrBiometricDevicesRequestModel { HospitalId = hospitalId }));
         }
 
         [HttpPost("devices")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_attendance")]
         public async Task<ActionResult<RegisterHrBiometricDeviceResponseModel>> RegisterDevice([FromBody] RegisterHrBiometricDeviceRequestModel request)
         {
             request.LoggedInUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
@@ -46,7 +46,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpPut("devices/{deviceId}/active")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_attendance")]
         public async Task<ActionResult<HrBiometricActionResponseModel>> SetDeviceActive(Guid deviceId, [FromBody] SetHrBiometricDeviceActiveRequestModel request)
         {
             request.HrBiometricDeviceId = deviceId;
@@ -56,7 +56,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpPost("devices/{deviceId}/rotate-token")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_attendance")]
         public async Task<ActionResult<RotateHrBiometricDeviceTokenResponseModel>> RotateDeviceToken(Guid deviceId)
         {
             var result = await _mediator.Send(new RotateHrBiometricDeviceTokenRequestModel
@@ -68,21 +68,21 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpGet("unmapped")]
-        [RequiresPermission("hr.manage_employees", "hr.view_dashboard")]
+        [RequiresPermission("hr.manage_attendance", "hr.view_dashboard")]
         public async Task<ActionResult<GetUnmappedDeviceUsersResponseModel>> GetUnmappedDeviceUsers([FromQuery] Guid hospitalId)
         {
             return Ok(await _mediator.Send(new GetUnmappedDeviceUsersRequestModel { HospitalId = hospitalId }));
         }
 
         [HttpGet("device-users")]
-        [RequiresPermission("hr.manage_employees", "hr.view_dashboard")]
+        [RequiresPermission("hr.manage_attendance", "hr.view_dashboard")]
         public async Task<ActionResult<GetEmployeeDeviceUsersResponseModel>> GetEmployeeDeviceUsers([FromQuery] Guid hospitalId)
         {
             return Ok(await _mediator.Send(new GetEmployeeDeviceUsersRequestModel { HospitalId = hospitalId }));
         }
 
         [HttpPut("employees/{employeeId}/device-user")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_attendance")]
         public async Task<ActionResult<MapEmployeeDeviceUserResponseModel>> MapEmployeeDeviceUser(Guid employeeId, [FromBody] MapEmployeeDeviceUserRequestModel request)
         {
             request.HrEmployeeId = employeeId;
@@ -93,7 +93,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpDelete("employees/{employeeId}/device-user")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_attendance")]
         public async Task<ActionResult<HrBiometricActionResponseModel>> UnmapEmployeeDeviceUser(Guid employeeId)
         {
             var result = await _mediator.Send(new UnmapEmployeeDeviceUserRequestModel

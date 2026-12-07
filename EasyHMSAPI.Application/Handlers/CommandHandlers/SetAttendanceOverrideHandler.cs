@@ -45,7 +45,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             var employee = await _context.HrEmployee.FirstOrDefaultAsync(e => e.HrEmployeeId == request.HrEmployeeId, cancellationToken);
             // Looked up by ID alone, so authorize against the employee's own hospital: another
             // hospital's employee gets the same "not found" as one that doesn't exist.
-            if (employee == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, employee.HospitalId, "hr.manage_employees", cancellationToken))
+            if (employee == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, employee.HospitalId, HrAccess.Attendance, cancellationToken))
                 return Fail("Employee not found.");
 
             // A correction records what happened, so it cannot be for a day that has not come yet

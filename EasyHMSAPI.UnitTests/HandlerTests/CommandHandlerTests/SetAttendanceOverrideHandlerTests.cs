@@ -38,7 +38,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             };
             _context.HrEmployee.Add(_employee);
             _context.SaveChanges();
-            _manager = HrAuthSeed.SeedMember(_context, _hospitalId, "hr.manage_employees");
+            _manager = HrAuthSeed.SeedMember(_context, _hospitalId, "hr.manage_attendance");
         }
 
         [TearDown]
@@ -176,7 +176,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         [Test]
         public async Task ManagerOfAnotherHospital_IsDenied_AndNothingIsWritten()
         {
-            var otherManager = HrAuthSeed.SeedMember(_context, Guid.NewGuid(), "hr.manage_employees");
+            var otherManager = HrAuthSeed.SeedMember(_context, Guid.NewGuid(), "hr.manage_attendance");
 
             var result = await _handler.Handle(Request(caller: otherManager), CancellationToken.None);
 

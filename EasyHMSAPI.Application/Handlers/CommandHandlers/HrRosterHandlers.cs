@@ -41,7 +41,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
         public async Task<HrRosterResponseModel> Handle(SaveHrShiftRequestModel request, CancellationToken cancellationToken)
         {
-            if (!await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_employees", cancellationToken))
+            if (!await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, HrAccess.Roster, cancellationToken))
                 return HrRosterRules.Forbidden();
 
             var code = request.ShiftCode?.Trim().ToUpperInvariant() ?? string.Empty;
@@ -102,7 +102,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
         public async Task<HrRosterResponseModel> Handle(AssignHrRosterRequestModel request, CancellationToken cancellationToken)
         {
-            if (!await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_employees", cancellationToken))
+            if (!await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, HrAccess.Roster, cancellationToken))
                 return HrRosterRules.Forbidden();
 
             var dates = (request.Dates ?? new List<DateOnly>()).Distinct().OrderBy(d => d).ToList();
@@ -192,7 +192,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
         public async Task<HrRosterResponseModel> Handle(RemoveHrRosterRequestModel request, CancellationToken cancellationToken)
         {
-            if (!await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_employees", cancellationToken))
+            if (!await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, HrAccess.Roster, cancellationToken))
                 return HrRosterRules.Forbidden();
 
             var duty = await _context.HrDutyRoster.FirstOrDefaultAsync(r => r.HrDutyRosterId == request.HrDutyRosterId && r.HospitalId == request.HospitalId, cancellationToken);

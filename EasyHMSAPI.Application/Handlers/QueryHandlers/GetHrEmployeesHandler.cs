@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Common;
 using Microsoft.Extensions.Configuration;
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.Services.Interfaces;
@@ -88,8 +89,11 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 })
                 .ToListAsync(cancellationToken);
 
+            // Pay is shown only to those allowed to see salaries (and the Admin doctor).
+            var showSalary = await HrSalaryVisibility.CanSeeAsync(_context, request.LoggedInUserId, request.HospitalId, cancellationToken);
             foreach (var row in employees)
             {
+                if (!showSalary) row.MonthlyGross = null;
                 row.PanNumber = HrMasking.Mask(row.PanNumber);
                 row.BankAccountNumber = HrMasking.Mask(row.BankAccountNumber);
                 if (row.PhotoUrl != null)

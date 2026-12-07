@@ -13,5 +13,9 @@ namespace EasyHMSAPI.Application.ResponseModels.CommandResponseModels
         public decimal? BalanceAfter { get; set; }
         public bool Forbidden { get; set; }
         public bool NotFound { get; set; }
+        /// <summary>PENDING, or APPROVED when the Admin doctor records their own leave.</summary>
+        public string? Status { get; set; }
+        /// <summary>Who will decide the request, in words.</summary>
+        public string? ApproverText { get; set; }
     }
 }
