@@ -76,6 +76,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 : log.TotalHoursWorked;
             if (request.Notes != null)
                 log.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+            else if (log.Notes is "UNSCHEDULED" or "MISSING_IN_PUNCH")
+                log.Notes = null; // the reader's problem flag; HR has now dealt with the day
 
             log.OverriddenByUserId = request.LoggedInUserId;
             log.OverriddenAt = DateTime.UtcNow;
