@@ -406,6 +406,38 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task Confirm_SavesTheAbhaOnAPatientWhoHadNone_SoStaffCanLinkLaterVisits()
+        {
+            var patient = _db.PatientRegistrations.Single();
+            patient.AbhaId = null;
+            _db.SaveChanges();
+            var linkReference = await DiscoverAndInitAsync();
+
+            await Service().OnConfirmAsync(Inbound("req-confirm", ConfirmBody(linkReference, _otp!)), CancellationToken.None);
+
+            Assert.That(_db.PatientRegistrations.Single().AbhaId, Is.EqualTo("91-1234-5678-9012"));
+            var account = _db.AbhaAccount.Single();
+            Assert.That(account.AbhaAddress, Is.EqualTo(AbhaAddress));
+            Assert.That(account.LinkedPatientId, Is.EqualTo(PatientId));
+            Assert.That(account.Source, Is.EqualTo("PhrAppLink"));
+        }
+
+        [Test]
+        public async Task Confirm_KeepsTheAbhaThePatientAlreadyHolds()
+        {
+            var patient = _db.PatientRegistrations.Single();
+            patient.AbhaId = "91-9999-8888-7777";
+            _db.SaveChanges();
+            var linkReference = await DiscoverAndInitAsync();
+
+            await Service().OnConfirmAsync(Inbound("req-confirm", ConfirmBody(linkReference, _otp!)), CancellationToken.None);
+
+            Assert.That(_db.AbdmCareContexts.Single().LinkStatus, Is.EqualTo(AbdmLinkStatus.Linked));
+            Assert.That(_db.PatientRegistrations.Single().AbhaId, Is.EqualTo("91-9999-8888-7777"));
+            Assert.That(_db.AbhaAccount.Any(), Is.False);
+        }
+
+        [Test]
         public async Task Confirm_WithAWrongOtp_LinksNothing_AndThreeWrongOnesCloseTheAttempt()
         {
             var linkReference = await DiscoverAndInitAsync();

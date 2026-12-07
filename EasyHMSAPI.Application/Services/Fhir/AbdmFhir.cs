@@ -4,9 +4,12 @@ using System.Text.Json.Nodes;
 
 namespace EasyHMSAPI.Application.Services.Fhir
 {
-    public sealed record FhirPatient(string PatientId, string? Name, string? Gender, DateTime? BirthDate, string? AbhaNumber, string? AbhaAddress);
+    /// <summary>BirthYear is used only when BirthDate is unknown: a patient registered with an age alone
+    /// still shows a year of birth in the PHR app, and discovery matches on that year.</summary>
+    public sealed record FhirPatient(string PatientId, string? Name, string? Gender, DateTime? BirthDate, string? AbhaNumber, string? AbhaAddress, int? BirthYear = null);
     public sealed record FhirAuthor(string Id, string? Name, string? RegistrationNumber);
-    public sealed record FhirFacility(string Id, string Name, string? HipId);
+    /// <summary>The address and phone are what the PHR app prints under the facility name.</summary>
+    public sealed record FhirFacility(string Id, string Name, string? HipId, string? Line = null, string? City = null, string? State = null, string? Pincode = null, string? Phone = null);
     public sealed record FhirMedicine(string? Name, string? Dosage, string? Frequency, string? Duration, string? Route, string? Instructions);
 
     /// <summary>What the printed (PDF) copy adds to a record's identity block. NHA's M2 workbook asks each
@@ -729,6 +732,8 @@ namespace EasyHMSAPI.Application.Services.Fhir
                 _patient["gender"] = FhirGender(context.Patient.Gender);
                 if (context.Patient.BirthDate != null)
                     _patient["birthDate"] = context.Patient.BirthDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                else if (context.Patient.BirthYear is > 1900 and < 3000)
+                    _patient["birthDate"] = context.Patient.BirthYear.Value.ToString(CultureInfo.InvariantCulture);
 
                 _author = Resource("Practitioner", "Practitioner");
                 if (!string.IsNullOrWhiteSpace(context.Author.RegistrationNumber))
@@ -749,6 +754,22 @@ namespace EasyHMSAPI.Application.Services.Fhir
                         ["value"] = context.Facility.HipId!.Trim()
                     });
                 _facility["name"] = context.Facility.Name;
+                var place = new JsonObject();
+                if (!string.IsNullOrWhiteSpace(context.Facility.Line))
+                    place["line"] = new JsonArray(context.Facility.Line!.Trim());
+                if (!string.IsNullOrWhiteSpace(context.Facility.City))
+                    place["city"] = context.Facility.City!.Trim();
+                if (!string.IsNullOrWhiteSpace(context.Facility.State))
+                    place["state"] = context.Facility.State!.Trim();
+                if (!string.IsNullOrWhiteSpace(context.Facility.Pincode))
+                    place["postalCode"] = context.Facility.Pincode!.Trim();
+                if (place.Count > 0)
+                {
+                    place["country"] = "IN";
+                    _facility["address"] = new JsonArray(place);
+                }
+                if (!string.IsNullOrWhiteSpace(context.Facility.Phone))
+                    _facility["telecom"] = new JsonArray(new JsonObject { ["system"] = "phone", ["value"] = context.Facility.Phone!.Trim(), ["use"] = "work" });
 
                 _composition = Resource("Composition", compositionProfile);
                 _composition["language"] = "en-IN";

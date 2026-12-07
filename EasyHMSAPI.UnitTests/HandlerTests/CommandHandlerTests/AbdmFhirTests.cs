@@ -81,6 +81,44 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(unknown["name"]![0]!["text"]!.GetValue<string>(), Is.EqualTo("P-2"));
         }
 
+        [Test]
+        public void APatientRecordedWithAnAgeOnly_ShowsTheYearOfBirth()
+        {
+            var ageOnly = Context with { Patient = new FhirPatient("P-3", "Ravi", "Male", null, null, null, 1995) };
+            var patient = Resources(AbdmFhir.Prescription(ageOnly, new[] { Paracetamol }, null), "Patient").Single();
+            Assert.That(patient["birthDate"]!.GetValue<string>(), Is.EqualTo("1995"));
+
+            var both = Context with { Patient = Context.Patient with { BirthYear = 1970 } };
+            Assert.That(Resources(AbdmFhir.Prescription(both, new[] { Paracetamol }, null), "Patient").Single()["birthDate"]!.GetValue<string>(),
+                Is.EqualTo("1990-03-05"), "a full date of birth wins over a year from age");
+        }
+
+        [Test]
+        public void TheYearOfBirth_IsCountedFromTheDayTheAgeWasRecorded()
+        {
+            var recorded = new DateTime(2026, 12, 2);
+            Assert.That(AbdmRecordSource.BirthYear(31, "Y", recorded), Is.EqualTo(1995));
+            Assert.That(AbdmRecordSource.BirthYear(31, null, recorded), Is.EqualTo(1995));
+            Assert.That(AbdmRecordSource.BirthYear(14, "M", recorded), Is.EqualTo(2025));
+            Assert.That(AbdmRecordSource.BirthYear(0, "Y", recorded), Is.Null);
+            Assert.That(AbdmRecordSource.BirthYear(null, "Y", recorded), Is.Null);
+        }
+
+        [Test]
+        public void TheFacility_CarriesItsAddressAndPhone_ForThePhrApp()
+        {
+            var placed = Context with { Facility = new FhirFacility("hosp-1", "City Hospital", "IN2810014366", "Main Road", "Kishanganj", "Bihar", "855107", "9876500000") };
+            var organization = Resources(AbdmFhir.Prescription(placed, new[] { Paracetamol }, null), "Organization").Single();
+            var address = organization["address"]![0]!;
+            Assert.That(address["city"]!.GetValue<string>(), Is.EqualTo("Kishanganj"));
+            Assert.That(address["state"]!.GetValue<string>(), Is.EqualTo("Bihar"));
+            Assert.That(address["postalCode"]!.GetValue<string>(), Is.EqualTo("855107"));
+            Assert.That(organization["telecom"]![0]!["value"]!.GetValue<string>(), Is.EqualTo("9876500000"));
+
+            var bare = Resources(AbdmFhir.Prescription(Context, new[] { Paracetamol }, null), "Organization").Single();
+            Assert.That(bare.ContainsKey("address"), Is.False);
+        }
+
         // What the HL7 validator with ndhm.in#6.5.0 required (2026-11-17); each line was an error before.
         [Test]
         public void TheNrcesProfilesRules_FoundByTheHl7Validator_AreKept()

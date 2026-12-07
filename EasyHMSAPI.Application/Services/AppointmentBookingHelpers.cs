@@ -47,7 +47,7 @@ namespace EasyHMSAPI.Application.Services
             if (!string.IsNullOrEmpty(existingPatientId))
             {
                 patient = await context.PatientRegistrations
-                    .Where(x => x.PatientId == existingPatientId)
+                    .Where(x => x.HospitalId == hospitalId && x.PatientId == existingPatientId)
                     .FirstOrDefaultAsync(cancellationToken);
             }
 
@@ -58,7 +58,7 @@ namespace EasyHMSAPI.Application.Services
 
             // Find patient by both mobile and name
             patient ??= await context.PatientRegistrations
-                .Where(x => x.Mobile == patientInfo.Mobile && x.FullName == patientInfo.FullName)
+                .Where(x => x.HospitalId == hospitalId && x.Mobile == patientInfo.Mobile && x.FullName == patientInfo.FullName)
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (patient != null)

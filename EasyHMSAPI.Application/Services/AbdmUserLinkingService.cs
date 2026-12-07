@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.Services.Interfaces;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
@@ -90,6 +91,7 @@ namespace EasyHMSAPI.Application.Services
                 TransactionId = request.TransactionId ?? string.Empty,
                 PatientId = match.Patient.PatientId,
                 AbhaAddress = request.AbhaAddress,
+                AbhaNumber = AbdmCareContextRules.Digits(request.VerifiedValue("ABHA_NUMBER")) is { Length: 14 } abhaDigits ? abhaDigits : null,
                 OfferedReferences = string.Join(',', offered.Select(c => c.ReferenceNumber)),
                 Status = AbdmLinkRequestStatus.Discovered,
                 CreatedAt = now,
@@ -301,6 +303,7 @@ namespace EasyHMSAPI.Application.Services
             linkRequest.OtpHash = null;
             linkRequest.UpdatedAt = now;
             await _db.SaveChangesAsync(cancellationToken);
+            await SaveAbhaOnPatientAsync(hospitalId, linkRequest, now, cancellationToken);
 
             var patientName = await _db.PatientRegistrations.AsNoTracking()
                 .Where(p => p.HospitalId == hospitalId && p.PatientId == linkRequest.PatientId)
@@ -320,6 +323,60 @@ namespace EasyHMSAPI.Application.Services
                     response = new { requestId = inbound.HeaderRequestId }
                 }
             }, cancellationToken);
+        }
+
+        /// <summary>The patient proved by OTP that this ABHA is theirs, so the patient record keeps it, as if
+        /// staff had linked it: later visits can then be linked from 1HMS. Nothing changes when the patient
+        /// already holds a different ABHA, or another patient here holds this one (one ABHA per patient).</summary>
+        private async Task SaveAbhaOnPatientAsync(Guid hospitalId, AbdmLinkRequest linkRequest, DateTime now, CancellationToken cancellationToken)
+        {
+            var digits = AbdmCareContextRules.Digits(linkRequest.AbhaNumber);
+            if (digits.Length != 14)
+                return;
+            var patient = await _db.PatientRegistrations.FirstOrDefaultAsync(
+                p => p.HospitalId == hospitalId && p.PatientId == linkRequest.PatientId && p.MergedIntoPatientId == null, cancellationToken);
+            if (patient == null)
+                return;
+            if (!string.IsNullOrWhiteSpace(patient.AbhaId) && !AbhaPatientRules.SameAbha(patient.AbhaId, digits, linkRequest.AbhaAddress))
+            {
+                _logger.LogInformation("ABDM user link: patient {PatientId} holds another ABHA; left unchanged.", patient.PatientId);
+                return;
+            }
+            var holder = await AbhaPatientLookup.HolderAsync(_db, hospitalId, digits, cancellationToken);
+            if (holder != null && holder.RegistrationId != patient.RegistrationId)
+            {
+                _logger.LogInformation("ABDM user link: ABHA already on patient {Holder}; not saved on {PatientId}.", holder.PatientId, patient.PatientId);
+                return;
+            }
+
+            patient.AbhaId = AbhaPatientRules.FormatAbhaNumber(digits);
+            var accounts = await _db.AbhaAccount.Where(a => a.HospitalId == hospitalId).ToListAsync(cancellationToken);
+            var account = accounts.FirstOrDefault(a => AbhaPatientRules.Digits(a.AbhaNumber) == digits);
+            if (account == null)
+            {
+                _db.AbhaAccount.Add(new AbhaAccount
+                {
+                    AbhaAccountId = Guid.NewGuid(),
+                    HospitalId = hospitalId,
+                    AbhaNumber = AbhaPatientRules.FormatAbhaNumber(digits),
+                    AbhaAddress = linkRequest.AbhaAddress,
+                    FullName = patient.FullName,
+                    Gender = patient.Sex,
+                    Mobile = patient.Mobile,
+                    Source = "PhrAppLink",
+                    LinkedPatientId = patient.PatientId,
+                    CreatedAt = now,
+                    CreatedBy = "patient (ABHA app)"
+                });
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(account.AbhaAddress))
+                    account.AbhaAddress = linkRequest.AbhaAddress;
+                if (string.IsNullOrWhiteSpace(account.LinkedPatientId))
+                    account.LinkedPatientId = patient.PatientId;
+            }
+            await _db.SaveChangesAsync(cancellationToken);
         }
 
         /// <summary>LinkStatus is a concurrency token: if the hospital's own link moved the row on

@@ -49,15 +49,19 @@ namespace EasyHMSAPI.Application.Services.Fhir
 
             var registration = await _db.PatientRegistrations.AsNoTracking()
                 .Where(p => p.HospitalId == hospitalId && p.PatientId == careContext.PatientId)
-                .Select(p => new { p.FullName, p.Sex, p.DateOfBirth, p.Age, p.AgeUnit, p.Mobile })
+                .Select(p => new { p.FullName, p.Sex, p.DateOfBirth, p.Age, p.AgeUnit, p.Mobile, p.RegisteredAt })
                 .FirstOrDefaultAsync(cancellationToken);
             var age = AgeText(registration?.DateOfBirth, registration?.Age, registration?.AgeUnit);
             var mobile = AbdmCareContextRules.Mobile10(registration?.Mobile);
-            var patient = new FhirPatient(careContext.PatientId, registration?.FullName, registration?.Sex, registration?.DateOfBirth, careContext.AbhaNumber, careContext.AbhaAddress);
+            var patient = new FhirPatient(careContext.PatientId, registration?.FullName, registration?.Sex, registration?.DateOfBirth, careContext.AbhaNumber, careContext.AbhaAddress,
+                BirthYear(registration?.Age, registration?.AgeUnit, registration?.RegisteredAt));
 
-            var hospitalName = await _db.Hospitals.AsNoTracking().Where(h => h.HospitalID == hospitalId).Select(h => h.Name).FirstOrDefaultAsync(cancellationToken);
+            var hospital = await _db.Hospitals.AsNoTracking().Where(h => h.HospitalID == hospitalId)
+                .Select(h => new { h.Name, h.Location, h.City, h.State, h.Pincode, h.Contact })
+                .FirstOrDefaultAsync(cancellationToken);
             var hipId = await _db.AbdmFacilities.AsNoTracking().Where(f => f.HospitalId == hospitalId).Select(f => f.HipId).FirstOrDefaultAsync(cancellationToken);
-            var facility = new FhirFacility(hospitalId.ToString(), string.IsNullOrWhiteSpace(hospitalName) ? "Hospital" : hospitalName!, hipId);
+            var facility = new FhirFacility(hospitalId.ToString(), string.IsNullOrWhiteSpace(hospital?.Name) ? "Hospital" : hospital!.Name, hipId,
+                hospital?.Location, hospital?.City, hospital?.State, hospital?.Pincode, hospital?.Contact);
 
             var records = new List<AbdmBuiltRecord>();
             void Add(string hiType, System.Text.Json.Nodes.JsonObject bundle)
@@ -297,6 +301,20 @@ namespace EasyHMSAPI.Application.Services.Fhir
         };
 
         /// <summary>"36 years" from the date of birth, else the age typed at registration.</summary>
+        /// <summary>The year of birth an age implies, counted from the day it was recorded. Null when no age is known.</summary>
+        public static int? BirthYear(short? age, string? ageUnit, DateTime? recordedAt)
+        {
+            if (age is not > 0)
+                return null;
+            var on = (recordedAt ?? DateTime.UtcNow).Date;
+            var unit = (ageUnit ?? "years").Trim().ToLowerInvariant();
+            if (unit == "d" || unit.StartsWith("day"))
+                return on.AddDays(-age.Value).Year;
+            if (unit == "m" || unit.StartsWith("mo"))
+                return on.AddMonths(-age.Value).Year;
+            return age.Value < 130 ? on.Year - age.Value : null;
+        }
+
         public static string? AgeText(DateTime? dateOfBirth, short? age, string? ageUnit)
         {
             if (dateOfBirth != null)
