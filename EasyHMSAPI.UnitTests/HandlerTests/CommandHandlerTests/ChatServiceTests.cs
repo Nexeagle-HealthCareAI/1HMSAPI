@@ -226,5 +226,17 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That((await _chat.SendAsync(_neha, _hospital, g.Data!.Id, "Can I post?", false, null, _ct)).Forbidden, Is.True);
             Assert.That((await _chat.SendAsync(_mary, _hospital, g.Data!.Id, "Linen change at 6", false, null, _ct)).Success, Is.True);
         }
+
+        [Test]
+        public void TheModel_KnowsTheChatForeignKeys_SoTagsAreSavedAfterTheirMessage()
+        {
+            // The in-memory database does not enforce foreign keys; SQL Server does. Without these EF could
+            // insert a tag before its message and every tagged message failed on the real database.
+            bool Has<TDependent, TPrincipal>() => _context.Model.FindEntityType(typeof(TDependent))!
+                .GetForeignKeys().Any(fk => fk.PrincipalEntityType.ClrType == typeof(TPrincipal));
+            Assert.That(Has<ChatMention, ChatMessage>(), Is.True);
+            Assert.That(Has<ChatMessage, ChatConversation>(), Is.True);
+            Assert.That(Has<ChatMember, ChatConversation>(), Is.True);
+        }
     }
 }
