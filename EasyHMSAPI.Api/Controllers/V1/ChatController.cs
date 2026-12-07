@@ -97,5 +97,33 @@ namespace EasyHMSAPI.Api.Controllers.V1
         [HttpGet("notifications")]
         public async Task<ActionResult> Notifications([FromQuery] Guid hospitalId, CancellationToken ct) =>
             Reply(await _chat.NotificationsAsync(Me, hospitalId, ct));
+
+        // ─── Phone and desktop notifications (per person, not per hospital) ──────────
+
+        public class PushBody
+        {
+            public string? Endpoint { get; set; }
+            public string? P256dh { get; set; }
+            public string? Auth { get; set; }
+            public string? DeviceLabel { get; set; }
+        }
+
+        /// <summary>Whether the server can send notifications, its public key, and whether this device is on.</summary>
+        [HttpGet("push")]
+        public async Task<ActionResult> PushStatus([FromQuery] string? endpoint, [FromServices] ChatAlertService alerts, CancellationToken ct) =>
+            Ok(ChatResult<ChatPushStatusDto>.Ok(await alerts.StatusAsync(Me, endpoint, ct)));
+
+        [HttpPost("push")]
+        public async Task<ActionResult> PushOn([FromBody] PushBody body, [FromServices] ChatAlertService alerts, CancellationToken ct) =>
+            Reply(await alerts.SubscribeAsync(Me, body.Endpoint, body.P256dh, body.Auth, body.DeviceLabel, ct));
+
+        /// <summary>Turns this device off; the web app calls it on sign-out.</summary>
+        [HttpPost("push/off")]
+        public async Task<ActionResult> PushOff([FromBody] PushBody body, [FromServices] ChatAlertService alerts, CancellationToken ct) =>
+            Ok(ChatResult<bool>.Ok(await alerts.UnsubscribeAsync(Me, body.Endpoint, ct)));
+
+        [HttpPost("push/test")]
+        public async Task<ActionResult> PushTest([FromServices] ChatAlertService alerts, CancellationToken ct) =>
+            Reply(await alerts.TestAsync(Me, ct));
     }
 }

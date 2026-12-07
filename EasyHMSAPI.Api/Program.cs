@@ -197,6 +197,12 @@ builder.Services.AddScoped<IBlobStorageService, S3StorageService>();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<EasyHMSAPI.Application.Services.Implementations.IChatRealtime, EasyHMSAPI.Api.Hubs.SignalRChatRealtime>();
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.Implementations.ChatService>();
+// Team chat notifications: web push to phones and desktops, then WhatsApp and SMS for unread urgent messages and tags.
+builder.Services.AddSingleton<EasyHMSAPI.Application.Services.Implementations.IChatAlertQueue, EasyHMSAPI.Application.Services.Implementations.ChatAlertQueue>();
+builder.Services.AddSingleton<EasyHMSAPI.Application.Services.Implementations.IWebPushSender, EasyHMSAPI.Application.Services.Implementations.WebPushSender>();
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Implementations.ChatAlertService>();
+builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.ChatAlertBackgroundService>();
+builder.Services.AddHttpClient("webpush", c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<ISmsService, SmsService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IWhatsAppMessagingService, WhatsAppMessagingService>();
