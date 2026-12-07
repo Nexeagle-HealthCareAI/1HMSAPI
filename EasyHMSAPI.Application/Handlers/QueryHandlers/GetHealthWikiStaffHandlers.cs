@@ -71,11 +71,16 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             if (me.Status == HealthWikiContributor.StatusRejected) return GetHealthWikiStaffArticleResponseModel.Fail(403, "Your Health Wiki access has been removed.");
 
             var slug = request.Slug?.Trim().ToLowerInvariant();
-            var a = (await ContributorArticleLoader.Load(_context, me.ContributorId, slug, ct)).FirstOrDefault(x => x.MyRole == ContributorPortalMapper.RoleReviewer);
+            var loaded = await ContributorArticleLoader.Load(_context, me.ContributorId, slug, ct);
+            // The reviewer's copy first. A doctor's own published article is in their Published list too, so it opens here
+            // for its readership; there is nothing to decide on it.
+            var a = loaded.FirstOrDefault(x => x.MyRole == ContributorPortalMapper.RoleReviewer)
+                    ?? loaded.FirstOrDefault(x => x.MyRole == ContributorPortalMapper.RoleAuthor && x.Status == HealthArticle.StatusPublished);
             if (a == null) return GetHealthWikiStaffArticleResponseModel.Fail(404, "Article not found.");
+            var mine = a.MyRole == ContributorPortalMapper.RoleAuthor;
 
             var editInReview = a.Status == HealthArticle.StatusPublished && a.RevisionStatus == HealthArticleRevision.StatusInReview;
-            var withDoctor = !a.AwaitingVerification && (a.Status == HealthArticle.StatusInReview || editInReview);
+            var withDoctor = !mine && !a.AwaitingVerification && (a.Status == HealthArticle.StatusInReview || editInReview);
             // Approving an edit to a live article needs a verified registration (the review service enforces it; this hides the buttons).
             var canDecide = withDoctor && (!editInReview || me.Status == HealthWikiContributor.StatusVerified);
             var status = withDoctor ? HealthArticle.StatusInReview : HealthArticle.StatusPublished;
@@ -100,7 +105,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Name = me.FullName, Qualification = me.Qualification, Speciality = me.Speciality,
                     RegistrationNumber = me.RegistrationNumber, RegistrationCouncil = me.RegistrationCouncil,
                 },
-                Status = status, CanDecide = canDecide, DailyViews = daily,
+                Status = status, CanDecide = canDecide, DailyViews = daily, WrittenByMe = mine,
             };
             return new GetHealthWikiStaffArticleResponseModel { Success = true, Article = info };
         }
