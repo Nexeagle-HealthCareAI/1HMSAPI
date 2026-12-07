@@ -14,5 +14,9 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         // Who approved/rejected this -- always the caller's own identity, never client-supplied.
         [JsonIgnore]
         public Guid ApprovedByUserId { get; set; }
+
+        /// <summary>Set by the server only: the Admin doctor's own leave, recorded without approval.</summary>
+        [JsonIgnore]
+        public bool RecordedByHead { get; set; }
     }
 }

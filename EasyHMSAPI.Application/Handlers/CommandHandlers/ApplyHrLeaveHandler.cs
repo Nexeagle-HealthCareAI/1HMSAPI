@@ -30,15 +30,26 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
         public async Task<ApplyHrLeaveResponseModel> Handle(ApplyHrLeaveRequestModel request, CancellationToken cancellationToken)
         {
-            var allowed = await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_leaves", cancellationToken)
-                       || await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_employees", cancellationToken);
-            if (!allowed)
-                return new ApplyHrLeaveResponseModel { Forbidden = true, Message = "You do not have permission to enter leave at this hospital." };
+            HrEmployee? employee;
+            if (request.SelfService)
+            {
+                // Anyone applies for their own leave; the staff record is found from their login.
+                employee = await MyHrLink.FindOrLinkAsync(_context, request.CallerUserId, request.HospitalId, cancellationToken);
+                if (employee == null)
+                    return new ApplyHrLeaveResponseModel { NotFound = true, Message = MyHrLink.NotLinkedMessage };
+            }
+            else
+            {
+                var allowed = await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_leaves", cancellationToken)
+                           || await CallerGuards.HasPermissionAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, "hr.manage_employees", cancellationToken);
+                if (!allowed)
+                    return new ApplyHrLeaveResponseModel { Forbidden = true, Message = "You do not have permission to enter leave at this hospital." };
 
-            var employee = await _context.HrEmployee
-                .FirstOrDefaultAsync(e => e.HrEmployeeId == request.HrEmployeeId && e.HospitalId == request.HospitalId, cancellationToken);
-            if (employee == null)
-                return new ApplyHrLeaveResponseModel { NotFound = true, Message = "Staff member not found at this hospital." };
+                employee = await _context.HrEmployee
+                    .FirstOrDefaultAsync(e => e.HrEmployeeId == request.HrEmployeeId && e.HospitalId == request.HospitalId, cancellationToken);
+                if (employee == null)
+                    return new ApplyHrLeaveResponseModel { NotFound = true, Message = "Staff member not found at this hospital." };
+            }
             if (!employee.IsActive || employee.Status == "EXITED")
                 return Fail("This staff member has exited; leave cannot be entered for them.");
 
@@ -105,6 +116,34 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             _context.HrLeaveRequest.Add(leave);
             await _context.SaveChangesAsync(cancellationToken);
 
+            var applicantIds = employee.UserId.HasValue ? new[] { employee.UserId.Value } : Array.Empty<Guid>();
+            var applicantIsHead = (await HrAccess.HeadsAsync(_context, employee.HospitalId, applicantIds, cancellationToken)).Count > 0;
+            var applicantIsManager = !applicantIsHead && (await HrAccess.ManagersAsync(_context, employee.HospitalId, applicantIds, cancellationToken)).Count > 0;
+
+            if (applicantIsHead && request.SelfService)
+            {
+                // The Admin doctor is head of HR: their own leave is recorded, not sent for approval.
+                var recorded = await new DecideHrLeaveHandler(_context).Handle(new DecideHrLeaveRequestModel
+                {
+                    LeaveId = leave.HrLeaveRequestId,
+                    Status = "APPROVED",
+                    ApprovedByUserId = request.CallerUserId,
+                    RecordedByHead = true,
+                }, cancellationToken);
+                if (recorded.Success)
+                    return new ApplyHrLeaveResponseModel
+                    {
+                        Success = true,
+                        Message = $"Leave recorded for {days:0.#} day(s).",
+                        LeaveId = leave.HrLeaveRequestId,
+                        TotalDays = days,
+                        BalanceAfter = type == "MATERNITY" ? null : after,
+                        Status = "APPROVED",
+                        ApproverText = "Recorded straight away.",
+                    };
+            }
+
+            var approverText = await HrLeaveRouting.ApproverTextAsync(_context, employee.HospitalId, applicantIsHead, applicantIsManager, cancellationToken);
             return new ApplyHrLeaveResponseModel
             {
                 Success = true,
@@ -112,6 +151,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 LeaveId = leave.HrLeaveRequestId,
                 TotalDays = days,
                 BalanceAfter = type == "MATERNITY" ? null : after,
+                Status = "PENDING",
+                ApproverText = approverText,
             };
         }
 

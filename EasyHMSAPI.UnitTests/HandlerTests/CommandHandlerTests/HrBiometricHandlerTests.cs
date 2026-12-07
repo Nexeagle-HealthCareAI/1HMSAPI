@@ -25,7 +25,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
     [TestFixture]
     public class HrBiometricHandlerTests
     {
-        private const string ManageEmployees = "hr.manage_employees";
+        private const string ManageEmployees = "hr.manage_attendance";
 
         private AppDbContext _context = null!;
         private BiometricPunchIngestionService _ingestion = null!;

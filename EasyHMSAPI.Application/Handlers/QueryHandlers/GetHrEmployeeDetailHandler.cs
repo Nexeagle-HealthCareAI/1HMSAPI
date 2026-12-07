@@ -106,6 +106,13 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             dto.UpcomingSalaryStructure = current != null ? ToDto(upcoming) : null;
             dto.HasSalaryStructure = dto.SalaryStructure != null;
             dto.MonthlyGross = dto.SalaryStructure?.MonthlyGrossCtc;
+            dto.SalaryShown = await HrSalaryVisibility.CanSeeAsync(_context, request.CallerUserId, request.HospitalId, cancellationToken);
+            if (!dto.SalaryShown)
+            {
+                dto.SalaryStructure = null;
+                dto.UpcomingSalaryStructure = null;
+                dto.MonthlyGross = null;
+            }
 
             dto.Credentials = await _context.HrEmployeeCredential.AsNoTracking()
                 .Where(c => c.HrEmployeeId == e.HrEmployeeId)

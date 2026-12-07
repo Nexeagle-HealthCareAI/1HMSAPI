@@ -29,7 +29,46 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             // Looked up by ID alone, so authorize against the employee's own hospital: HospitalAccessFilter
             // never sees a hospitalId on this request, and [RequiresPermission] is not hospital-scoped.
             // A leave at someone else's hospital gets the same "not found" as a missing one.
-            if (leave == null || !await CallerGuards.HasPermissionAtHospitalAsync(_context, request.ApprovedByUserId, leave.HrEmployee.HospitalId, "hr.manage_leaves", cancellationToken))
+            var allowed = false;
+            string? routeMessage = null;
+            if (leave != null)
+            {
+                var hospitalId = leave.HrEmployee.HospitalId;
+                var applicant = leave.HrEmployee.UserId;
+                var callerIsHead = await CallerGuards.IsAdminAtHospitalAsync(_context, request.ApprovedByUserId, hospitalId, cancellationToken);
+                var callerApproves = callerIsHead || await CallerGuards.HasPermissionAtHospitalAsync(_context, request.ApprovedByUserId, hospitalId, HrAccess.ApproveLeave, cancellationToken);
+                if (callerApproves || (applicant.HasValue && applicant.Value == request.ApprovedByUserId))
+                {
+                    var ids = applicant.HasValue ? new[] { applicant.Value } : Array.Empty<Guid>();
+                    var applicantIsHead = (await HrAccess.HeadsAsync(_context, hospitalId, ids, cancellationToken)).Count > 0;
+                    var applicantIsManager = (await HrAccess.ManagersAsync(_context, hospitalId, ids, cancellationToken)).Count > 0;
+
+                    if (request.RecordedByHead)
+                        // The Admin doctor's own leave is recorded straight away; nobody else approves it.
+                        allowed = applicantIsHead && applicant == request.ApprovedByUserId && request.Status == "APPROVED";
+                    else if (HrLeaveRouting.CanDecide(request.ApprovedByUserId, applicant, applicantIsHead, applicantIsManager, callerIsHead, callerApproves))
+                        allowed = true;
+                    else if (applicant == request.ApprovedByUserId)
+                        routeMessage = "You cannot decide your own leave.";
+                    else if (applicantIsManager)
+                        routeMessage = "An HR manager's leave is decided by the Admin doctor.";
+                    else if (applicantIsHead)
+                        routeMessage = "The Admin doctor's leave is recorded without approval.";
+                }
+            }
+
+            if (leave != null && !allowed && routeMessage != null)
+            {
+                return new DecideHrLeaveResponseModel
+                {
+                    Success = false,
+                    Message = routeMessage,
+                    LeaveId = request.LeaveId,
+                    Status = leave.Status
+                };
+            }
+
+            if (leave == null || !allowed)
             {
                 return new DecideHrLeaveResponseModel
                 {

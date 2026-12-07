@@ -25,7 +25,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             // check accepted hr.manage_leaves on any role anywhere and, with hospitalId omitted (it is optional),
             // returned every hospital's leave requests. No hospitalId now means "just my own leaves".
             var hasManageLeaves = request.HospitalId.HasValue
-                && await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId.Value, "hr.manage_leaves", cancellationToken);
+                && (await CallerGuards.HasPermissionAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId.Value, "hr.manage_leaves", cancellationToken)
+                    || await CallerGuards.IsAdminAtHospitalAsync(_context, request.LoggedInUserId, request.HospitalId.Value, cancellationToken));
 
             var query = _context.HrLeaveRequest
                 .Include(l => l.HrEmployee)
@@ -70,9 +71,13 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     ApprovedAt = l.ApprovedAt,
                     MedicalCertificateUrl = l.MedicalCertificateUrl,
                     RejectionReason = l.RejectionReason,
-                    CreatedAt = l.CreatedAt
+                    CreatedAt = l.CreatedAt,
+                    ApplicantUserId = l.HrEmployee.UserId,
                 })
                 .ToListAsync(cancellationToken);
+
+            if (request.HospitalId.HasValue)
+                await HrLeaveRouting.AnnotateAsync(_context, request.HospitalId.Value, request.LoggedInUserId, results, cancellationToken);
 
             return new GetHrLeaveRequestsResponseModel
             {

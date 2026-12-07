@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using EasyHMSAPI.Api.Common;
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
+using EasyHMSAPI.Application.Handlers.QueryHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
@@ -44,6 +45,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpGet("employees")]
+        [RequiresPermission("hr.view_dashboard", "hr.manage_employees")]
         public async Task<ActionResult<GetHrEmployeesResponseModel>> GetEmployees(
             [FromQuery] Guid hospitalId,
             [FromQuery] string? dept = null,
@@ -289,6 +291,71 @@ namespace EasyHMSAPI.Api.Controllers.V1
             return result.IsSuccess ? Ok(result) : BadRequest(result);
         }
 
+        // ─── My HR (everyone) ─────────────────────────────────────────────────
+
+        /// <summary>The caller's own HR page: leave left, their requests, the month's attendance and the coming week's duties.</summary>
+        [HttpGet("me")]
+        public async Task<ActionResult<GetMyHrResponseModel>> GetMyHr([FromQuery] Guid hospitalId, [FromQuery] int? year = null, [FromQuery] int? month = null)
+        {
+            var result = await _mediator.Send(new GetMyHrRequestModel
+            {
+                HospitalId = hospitalId,
+                Year = year,
+                Month = month,
+                CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty,
+            });
+            return Ok(result);
+        }
+
+        /// <summary>Apply for one's own leave. It goes to an HR manager, an HR manager's goes to the Admin doctor, and the Admin doctor's is recorded.</summary>
+        [HttpPost("me/leave-requests")]
+        public async Task<ActionResult<ApplyHrLeaveResponseModel>> ApplyMyLeave([FromBody] ApplyHrLeaveRequestModel request)
+        {
+            request.CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
+            request.SelfService = true;
+            request.HrEmployeeId = Guid.Empty;
+            var result = await _mediator.Send(request);
+            if (result.NotFound) return NotFound(result);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>Withdraw one's own leave request while it is still waiting.</summary>
+        [HttpPost("me/leave-requests/{leaveId:guid}/cancel")]
+        public async Task<ActionResult<SimpleHrResponseModel>> CancelMyLeave(Guid leaveId)
+        {
+            var result = await _mediator.Send(new CancelMyHrLeaveRequestModel
+            {
+                LeaveId = leaveId,
+                CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty,
+            });
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        // ─── Who can do what (Admin doctor) ───────────────────────────────────
+
+        [HttpGet("access")]
+        public async Task<ActionResult<GetHrAccessResponseModel>> GetAccess([FromQuery] Guid hospitalId)
+        {
+            var result = await _mediator.Send(new GetHrAccessRequestModel
+            {
+                HospitalId = hospitalId,
+                CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty,
+            });
+            return result.Forbidden ? StatusCode(403, result) : Ok(result);
+        }
+
+        /// <summary>The Admin doctor sets which HR switches one person holds; an empty list takes them off HR management.</summary>
+        [HttpPut("access/{userId:guid}")]
+        public async Task<ActionResult<GetHrAccessResponseModel>> SetAccess(Guid userId, [FromQuery] Guid hospitalId, [FromBody] SetHrAccessRequestModel request)
+        {
+            request.HospitalId = hospitalId;
+            request.TargetUserId = userId;
+            request.CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
+            var result = await _mediator.Send(request);
+            if (result.Forbidden) return StatusCode(403, result);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         // ─── Leaves & Roster ──────────────────────────────────────────────────
 
         [HttpGet("leave-requests")]
@@ -363,7 +430,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpPost("shifts")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_roster")]
         public Task<ActionResult<HrRosterResponseModel>> CreateShift([FromBody] SaveHrShiftRequestModel request)
         {
             request.HrHospitalShiftId = null;
@@ -371,7 +438,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpPut("shifts/{shiftId:guid}")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_roster")]
         public Task<ActionResult<HrRosterResponseModel>> UpdateShift(Guid shiftId, [FromBody] SaveHrShiftRequestModel request)
         {
             request.HrHospitalShiftId = shiftId;
@@ -380,7 +447,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
 
         /// <summary>Puts a staff member on a shift for the given dates (replacing a scheduled duty on any of them).</summary>
         [HttpPost("rosters")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_roster")]
         public async Task<ActionResult<HrRosterResponseModel>> AssignRoster([FromBody] AssignHrRosterRequestModel request)
         {
             request.CallerName = await UserContextHelper.GetCurrentUserFullNameAsync(HttpContext);
@@ -388,7 +455,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpDelete("rosters/{rosterId:guid}")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_roster")]
         public Task<ActionResult<HrRosterResponseModel>> RemoveRoster(Guid rosterId, [FromQuery] Guid hospitalId)
             => SendRoster(new RemoveHrRosterRequestModel { HospitalId = hospitalId, HrDutyRosterId = rosterId });
 
@@ -461,7 +528,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         }
 
         [HttpPut("attendance/{employeeId}/override")]
-        [RequiresPermission("hr.manage_employees")]
+        [RequiresPermission("hr.manage_attendance")]
         public async Task<ActionResult<SetAttendanceOverrideResponseModel>> SetAttendanceOverride(
             Guid employeeId, [FromBody] SetAttendanceOverrideRequestModel request)
         {

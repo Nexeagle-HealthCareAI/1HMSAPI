@@ -33,5 +33,9 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
 
         [JsonIgnore]
         public Guid CallerUserId { get; set; }
+
+        /// <summary>Set by the server for "apply for my own leave": the staff record comes from the caller's login.</summary>
+        [JsonIgnore]
+        public bool SelfService { get; set; }
     }
 }

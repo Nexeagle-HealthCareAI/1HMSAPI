@@ -28,5 +28,13 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? MedicalCertificateUrl { get; set; }
         public string? RejectionReason { get; set; }
         public DateTime CreatedAt { get; set; }
+
+        /// <summary>The login linked to the staff record, used to route the request.</summary>
+        public Guid? ApplicantUserId { get; set; }
+        /// <summary>HR (an HR manager or the Admin doctor), ADMIN_DOCTOR (an HR manager's own leave), or RECORDED (the Admin doctor's own).</summary>
+        public string DecidedBy { get; set; } = "HR";
+        /// <summary>True when the caller may approve or reject this pending request.</summary>
+        public bool CanDecide { get; set; }
+        public string? ApprovedByName { get; set; }
     }
 }
