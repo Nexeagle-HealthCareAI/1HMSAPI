@@ -31,6 +31,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 .Where(a => a.HrEmployee.HospitalId == request.HospitalId 
                          && a.AttendanceDate >= start 
                          && a.AttendanceDate <= end
+                         // A day HR has corrected by hand is settled; it no longer needs fixing.
+                         && a.PunchSource != "MANUAL_OVERRIDE"
                          // ON_LEAVE is deliberately excluded: approved leave is expected, not an
                          // operational anomaly HR needs to chase.
                          && (a.Status == "LATE" || a.Status == "ABSENT" || a.Notes == "MISSING_IN_PUNCH" || a.Notes == "UNSCHEDULED" || (!a.PunchOut.HasValue && a.PunchIn.HasValue && a.AttendanceDate < DateOnly.FromDateTime(DateTime.UtcNow))))

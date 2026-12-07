@@ -212,5 +212,23 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(e.Message, Does.Contain("joining date"));
             Assert.That(_context.HrAttendanceLog.Count(), Is.EqualTo(0));
         }
+
+        [Test]
+        public async Task CorrectingADay_ClearsTheReadersProblemFlag_ButKeepsATypedNote()
+        {
+            _context.HrAttendanceLog.Add(new HrAttendanceLog { HrEmployeeId = _employee.HrEmployeeId, AttendanceDate = Day, Status = "PRESENT", Notes = "UNSCHEDULED", PunchSource = "BIOMETRIC" });
+            await _context.SaveChangesAsync();
+
+            var result = await _handler.Handle(Request(), CancellationToken.None);
+
+            Assert.That(result.Success, Is.True);
+            Assert.That(_context.HrAttendanceLog.Single().Notes, Is.Null);
+
+            var typed = Request();
+            typed.Notes = "Covered the ward";
+            await _handler.Handle(typed, CancellationToken.None);
+            await _handler.Handle(Request(), CancellationToken.None);
+            Assert.That(_context.HrAttendanceLog.Single().Notes, Is.EqualTo("Covered the ward"));
+        }
     }
 }

@@ -133,5 +133,23 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.QueryHandlerTests
 
             Assert.That(result.Exceptions, Is.Empty, "the other hospital's ABSENT employee proves the row would have surfaced if hospital scoping didn't work");
         }
+
+        [Test]
+        public async Task ADayHrCorrected_IsNoLongerAnException()
+        {
+            _context.HrAttendanceLog.Add(new HrAttendanceLog
+            {
+                HrEmployeeId = _employee.HrEmployeeId, AttendanceDate = Day, Status = "PRESENT", Notes = "UNSCHEDULED",
+                PunchIn = new DateTime(2026, 8, 10, 8, 55, 0), PunchOut = new DateTime(2026, 8, 10, 17, 35, 0), PunchSource = "MANUAL_OVERRIDE",
+            });
+            await _context.SaveChangesAsync();
+
+            var result = await _handler.Handle(new GetAttendanceExceptionsRequestModel
+            {
+                HospitalId = _hospitalId, StartDate = new DateTime(2026, 8, 1), EndDate = new DateTime(2026, 8, 31),
+            }, CancellationToken.None);
+
+            Assert.That(result.Exceptions, Is.Empty);
+        }
     }
 }
