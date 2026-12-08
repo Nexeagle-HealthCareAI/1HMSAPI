@@ -8,10 +8,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   unit-tests:
     name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -21,13 +26,18 @@ jobs:
 
       # Code-style analyzers are off here: NUnit1032 stops several older test files from compiling, which would hide every result.
       - name: Run unit tests
-        run: dotnet test EasyHMSAPI.UnitTests/EasyHMSAPI.UnitTests.csproj --configuration Release -p:RunAnalyzers=false --logger "trx;LogFileName=results.trx" --results-directory test-results
+        run: dotnet test EasyHMSAPI.UnitTests/EasyHMSAPI.UnitTests.csproj --configuration Release -p:RunAnalyzers=false --blame-hang-timeout 3m --blame-hang-dump-type none --logger "trx;LogFileName=results.trx" --results-directory test-results
 
       - name: Summarise results
         if: always()
         shell: python
         run: |
           import glob, os, xml.etree.ElementTree as ET
+          # A stopped (hung) test is the one marked not completed in the blame sequence file.
+          for seq in glob.glob('test-results/**/Sequence_*.xml', recursive=True):
+              stuck = [t.get('Name') for t in ET.parse(seq).getroot().iter('Test') if t.get('Completed') == 'False']
+              if stuck:
+                  print('::notice title=Stuck tests::' + ' | '.join(stuck[:40]))
           ns = {'t': 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010'}
           files = glob.glob('test-results/*.trx')
           if not files:
