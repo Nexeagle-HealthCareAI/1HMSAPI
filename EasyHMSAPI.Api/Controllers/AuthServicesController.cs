@@ -1,4 +1,6 @@
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
+using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
+using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
 using EasyHMSAPI.Application.Services.Interfaces;
 using MediatR;
@@ -127,6 +129,23 @@ namespace EasyHMSAPI.Api.Controllers
 
         // ---- Sign-up option A (decision B26): prove the number first, create the account only at the end. Anonymous by design;
         // the per-IP limit applies on top of the per-number limits inside the handlers. Nothing above is changed.
+
+        // The department and speciality names for sign-up Step 1, before any account or code exists.
+        [HttpGet("signup/practice-options")]
+        [AllowAnonymous]
+        [EnableRateLimiting("PerIpPolicy")]
+        public async Task<ActionResult<GetSignupPracticeOptionsResponseModel>> SignupPracticeOptions()
+        {
+            try
+            {
+                return Ok(await _mediator.Send(new GetSignupPracticeOptionsRequestModel()));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in SignupPracticeOptions");
+                return StatusCode(500, new { Message = "An error occurred while loading departments" });
+            }
+        }
 
         [HttpPost("signup/otp/send")]
         [AllowAnonymous]

@@ -68,6 +68,16 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (invalid != null)
                 return new SignupCompleteResponseModel { Success = false, Message = invalid };
 
+            // Practice details belong to a doctor; an Admin sign-up saves none of them.
+            var treatsPatients = string.Equals(request.Role!.Trim(), "AdminDoctor", StringComparison.OrdinalIgnoreCase);
+            if (treatsPatients)
+            {
+                var badPractice = await ValidatePracticeAsync(request, cancellationToken);
+                if (badPractice != null)
+                    return new SignupCompleteResponseModel { Success = false, Message = badPractice };
+            }
+            var degree = treatsPatients ? CleanDegree(request.Degree) : null;
+
             var email = request.Email!.Trim().ToLowerInvariant();
             if (await _context.Users.AsNoTracking().AnyAsync(u => u.Email == email, cancellationToken))
                 return new SignupCompleteResponseModel { Success = false, Message = "Email is already in use by another user." };
@@ -125,6 +135,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                             GstIn = request.GstIn,
                             ReferralCode = request.ReferralCode,
                             LoggedInUserName = fullName,
+                            DepartmentId = treatsPatients ? request.DepartmentId : null,
+                            SpecializationId = treatsPatients ? request.SpecializationId : null,
+                            Degree = degree,
+                            ConsultationFee = treatsPatients ? request.ConsultationFee : null,
                         }, cancellationToken);
                         if (!hospital.Success || hospital.HospitalId == null)
                         {
@@ -171,6 +185,43 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 _logger.LogWarning(ex, "Sign-up complete failed on save; rolled back");
                 return new SignupCompleteResponseModel { Success = false, Message = "Could not finish sign-up. Please try again." };
             }
+        }
+
+        private const int MaxDegreeLength = 150;      // Doctors.Qualification
+        private const decimal MaxConsultationFee = 99999m;
+
+        /// <summary>"MBBS ,MD" becomes "MBBS, MD", the shape the doctor profile saves. Null when empty.</summary>
+        private static string? CleanDegree(string? degree)
+        {
+            var parts = (degree ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return parts.Length == 0 ? null : string.Join(", ", parts);
+        }
+
+        /// <summary>
+        /// The first thing wrong with the practice details that were sent, or null. Only the shared (not hospital-owned,
+        /// not user-typed) departments and specialities offered by auth/signup/practice-options are accepted.
+        /// </summary>
+        private async Task<string?> ValidatePracticeAsync(SignupCompleteRequestModel r, CancellationToken cancellationToken)
+        {
+            if (CleanDegree(r.Degree)?.Length > MaxDegreeLength) return "Degree is too long (150 characters at most).";
+            if (r.ConsultationFee is { } fee && (fee <= 0 || fee > MaxConsultationFee || fee != decimal.Truncate(fee)))
+                return "Enter the consultation fee in whole rupees, from 1 to 99999.";
+
+            if (r.DepartmentId == null)
+                return r.SpecializationId == null ? null : "Choose a department for this speciality.";
+
+            var departmentOk = await _context.Departments.AsNoTracking().AnyAsync(
+                d => d.DepartmentID == r.DepartmentId && d.HospitalID == null && d.CreatedByUserID == null && d.IsActive, cancellationToken);
+            if (!departmentOk) return "Choose a department from the list.";
+
+            if (r.SpecializationId != null)
+            {
+                var specialityOk = await _context.Specializations.AsNoTracking().AnyAsync(
+                    s => s.SpecializationID == r.SpecializationId && s.DepartmentID == r.DepartmentId
+                         && s.HospitalID == null && s.CreatedByUserID == null && s.IsActive, cancellationToken);
+                if (!specialityOk) return "Choose a speciality from the list.";
+            }
+            return null;
         }
 
         /// <summary>The first thing wrong with the request, or null.</summary>

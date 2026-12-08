@@ -51,5 +51,13 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public decimal? Longitude { get; set; }
         public string? GstIn { get; set; }
         public string? ReferralCode { get; set; }
+
+        // The doctor's practice details from Step 1. Used for AdminDoctor only, ignored for Admin.
+        // Optional here so that an older web build still completes; the sign-up screen requires them.
+        public Guid? DepartmentId { get; set; }
+        public Guid? SpecializationId { get; set; }
+        public string? Degree { get; set; }
+        /// <summary>OPD consultation fee in whole rupees.</summary>
+        public decimal? ConsultationFee { get; set; }
     }
 }

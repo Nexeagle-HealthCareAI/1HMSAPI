@@ -38,5 +38,16 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModel
         public string? ReferralCode { get; set; }
         [JsonIgnore]
         public string? LoggedInUserName { get; set; }
+
+        // The doctor's practice details, already checked by auth/signup/complete. Not bindable from
+        // POST hospitals/register, which behaves exactly as before.
+        [JsonIgnore]
+        public Guid? DepartmentId { get; set; }
+        [JsonIgnore]
+        public Guid? SpecializationId { get; set; }
+        [JsonIgnore]
+        public string? Degree { get; set; }
+        [JsonIgnore]
+        public decimal? ConsultationFee { get; set; }
     }
 } 

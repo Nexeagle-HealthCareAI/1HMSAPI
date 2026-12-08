@@ -1,6 +1,8 @@
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
+using EasyHMSAPI.Application.Handlers.QueryHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModel;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
+using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Application.Services.Implementations;
 using EasyHMSAPI.Application.Services.Interfaces;
@@ -441,6 +443,116 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(_tokens.Lifetime, Is.EqualTo(TimeSpan.FromMinutes(60)));
             _settings["Signup:TokenMinutes"] = "15";
             Assert.That(new SignupTokenService(BuildConfig()).Lifetime, Is.EqualTo(TimeSpan.FromMinutes(15)));
+        }
+
+        // ---------- complete: the doctor's practice details ----------
+
+        private async Task<(Guid Department, Guid Speciality, Guid OtherSpeciality)> SeedPractice()
+        {
+            var department = new Department { DepartmentID = Guid.NewGuid(), Name = "Dermatology", IsActive = true };
+            var other = new Department { DepartmentID = Guid.NewGuid(), Name = "Cardiology", IsActive = true };
+            var speciality = new Specialization { SpecializationID = Guid.NewGuid(), DepartmentID = department.DepartmentID, Name = "Dermatologist", IsActive = true };
+            var otherSpeciality = new Specialization { SpecializationID = Guid.NewGuid(), DepartmentID = other.DepartmentID, Name = "Cardiologist", IsActive = true };
+            _context.Departments.AddRange(department, other);
+            _context.Specializations.AddRange(speciality, otherSpeciality);
+            await _context.SaveChangesAsync();
+            return (department.DepartmentID, speciality.SpecializationID, otherSpeciality.SpecializationID);
+        }
+
+        [Test]
+        public async Task Complete_AdminDoctor_SavesDepartmentSpecialityDegreeAndFee()
+        {
+            await SeedRoles();
+            var (department, speciality, _) = await SeedPractice();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.DepartmentId = department;
+                x.SpecializationId = speciality;
+                x.Degree = " MBBS ,MD ";
+                x.ConsultationFee = 500m;
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.True, r.Message);
+            var doctor = await _context.Doctors.AsNoTracking().SingleAsync();
+            Assert.That(doctor.PrimaryDepartmentID, Is.EqualTo(department));
+            Assert.That(doctor.Qualification, Is.EqualTo("MBBS, MD"));
+            Assert.That((await _context.DoctorDepartments.AsNoTracking().SingleAsync()).DepartmentID, Is.EqualTo(department));
+            Assert.That((await _context.DoctorSpecializations.AsNoTracking().SingleAsync()).SpecializationID, Is.EqualTo(speciality));
+            Assert.That((await _context.HospitalDepartmentMappings.AsNoTracking().SingleAsync()).DepartmentID, Is.EqualTo(department));
+            var fee = await _context.DoctorFees.AsNoTracking().SingleAsync();
+            Assert.That(fee.FeeType, Is.EqualTo("OPD_CONSULT"));
+            Assert.That(fee.Amount, Is.EqualTo(500m));
+            Assert.That(await _context.Departments.CountAsync(d => d.HospitalID != null), Is.EqualTo(0), "no extra General Medicine");
+        }
+
+        [Test]
+        public async Task Complete_Admin_SavesNoPracticeDetails()
+        {
+            await SeedRoles();
+            var (department, speciality, _) = await SeedPractice();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.Role = "Admin";
+                x.DepartmentId = department;
+                x.SpecializationId = speciality;
+                x.Degree = "MBBS";
+                x.ConsultationFee = 500m;
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.True, r.Message);
+            Assert.That(await _context.Doctors.CountAsync(), Is.EqualTo(0));
+            Assert.That(await _context.DoctorFees.CountAsync(), Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task Complete_SpecialityFromAnotherDepartment_IsRefused_AndSavesNothing()
+        {
+            await SeedRoles();
+            var (department, _, otherSpeciality) = await SeedPractice();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.DepartmentId = department;
+                x.SpecializationId = otherSpeciality;
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.False);
+            Assert.That(await _context.Users.CountAsync(), Is.EqualTo(0));
+        }
+
+        [TestCase(0)]
+        [TestCase(-5)]
+        [TestCase(100000)]
+        [TestCase(10.5)]
+        public async Task Complete_FeeMustBeWholeRupeesWithinRange(double fee)
+        {
+            await SeedRoles();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x => x.ConsultationFee = (decimal)fee), CancellationToken.None);
+
+            Assert.That(r.Success, Is.False);
+            Assert.That(await _context.Users.CountAsync(), Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task PracticeOptions_ReturnStandardRowsOnly()
+        {
+            var (department, speciality, _) = await SeedPractice();
+            var typedBy = Guid.NewGuid();
+            _context.Departments.Add(new Department { DepartmentID = Guid.NewGuid(), Name = "Hospital's own", HospitalID = Guid.NewGuid(), IsActive = true });
+            _context.Specializations.Add(new Specialization { SpecializationID = Guid.NewGuid(), DepartmentID = department, Name = "Typed by a user", CreatedByUserID = typedBy, IsActive = true });
+            await _context.SaveChangesAsync();
+
+            var r = await new GetSignupPracticeOptionsHandler(_context).Handle(new GetSignupPracticeOptionsRequestModel(), CancellationToken.None);
+
+            Assert.That(r.Departments.Select(d => d.Name), Is.EqualTo(new[] { "Cardiology", "Dermatology" }));
+            Assert.That(r.Departments.Single(d => d.Id == department).Specialities.Select(x => x.Id), Is.EqualTo(new[] { speciality }));
         }
 
         // ---------- complete ----------
