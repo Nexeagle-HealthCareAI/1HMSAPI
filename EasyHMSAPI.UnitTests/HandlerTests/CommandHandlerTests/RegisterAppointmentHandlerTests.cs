@@ -280,5 +280,119 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(ex.Message, Does.Contain("limit"));
             Assert.That(_context.Appointments.Any(a => a.HospitalId == hospitalId), Is.False, "A blocked booking must never be committed.");
         }
+
+        private async Task<(User user, Doctor doctor, Guid hospitalId, Guid apptId, string patientId)> BookVisitAsync()
+        {
+            var user = TestDataFactory.SeedUser(_context);
+            var doctor = TestDataFactory.SeedDoctor(_context, user);
+            var hospitalId = Guid.NewGuid();
+            _context.Hospitals.Add(new Hospital { HospitalID = hospitalId, Name = "Hosp", Email = "e@m.com", Type = "General", RegistrationNumber = "REG100", Contact = "1234567890", Location = "Test Location", City = "Test City", State = "Test State", Country = "Test Country", Pincode = "123456", CreatedByUserID = Guid.NewGuid() });
+            await _context.SaveChangesAsync();
+
+            var response = await _handler.Handle(new RegisterAppointmentRequestModel
+            {
+                UserId = user.UserID,
+                DoctorId = doctor.DoctorID,
+                HospitalId = hospitalId,
+                ApptDate = DateTime.Today.AddDays(1),
+                StartAt = DateTime.Today.AddDays(1).AddHours(10),
+                Patient = new Patient { FullName = "Aarav Sharma", Mobile = "9000000001", Age = 5, Sex = "Male" },
+                AllocateToken = true
+            }, CancellationToken.None);
+
+            return (user, doctor, hospitalId, response.AppointmentId!.Value, response.PatientId!);
+        }
+
+        [Test]
+        public async Task Handle_MoveToAnotherDay_KeepsOneTokenRow_MatchingTheReply_WithQueueStateReset()
+        {
+            var visit = await BookVisitAsync();
+            var token = await _context.AppointmentTokens.SingleAsync(t => t.ApptId == visit.apptId);
+            token.ArrivedAt = DateTime.UtcNow;
+            token.QueueSequence = 4;
+            token.SkipCount = 1;
+            await _context.SaveChangesAsync();
+            var newDate = DateTime.Today.AddDays(3);
+
+            var response = await _handler.Handle(new RegisterAppointmentRequestModel
+            {
+                AppointmentId = visit.apptId, UserId = visit.user.UserID, DoctorId = visit.doctor.DoctorID,
+                HospitalId = visit.hospitalId, ApptDate = newDate
+            }, CancellationToken.None);
+
+            var after = await _context.AppointmentTokens.AsNoTracking().SingleAsync(t => t.ApptId == visit.apptId);
+            Assert.That(after.TokenDate, Is.EqualTo(newDate));
+            Assert.That(after.TokenNo, Is.EqualTo(response.TokenNumber));
+            Assert.That(after.ArrivedAt, Is.Null);
+            Assert.That(after.QueueSequence, Is.Null);
+            Assert.That(after.SkipCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task Handle_UpdateWithoutStartAt_SameDoctorAndDay_KeepsTheTime()
+        {
+            var visit = await BookVisitAsync();
+
+            await _handler.Handle(new RegisterAppointmentRequestModel
+            {
+                AppointmentId = visit.apptId, UserId = visit.user.UserID, DoctorId = visit.doctor.DoctorID,
+                HospitalId = visit.hospitalId, ApptDate = DateTime.Today.AddDays(1)
+            }, CancellationToken.None);
+
+            var appointment = await _context.Appointments.AsNoTracking().SingleAsync(a => a.ApptId == visit.apptId);
+            Assert.That(appointment.StartAt, Is.EqualTo(DateTime.Today.AddDays(1).AddHours(10)));
+        }
+
+        [Test]
+        public async Task Handle_Edit_WithAnotherExistingPatientsId_IsRefused_AndNothingChanges()
+        {
+            var visit = await BookVisitAsync();
+            _context.PatientRegistrations.Add(new PatientRegistration { RegistrationId = Guid.NewGuid(), HospitalId = visit.hospitalId, PatientId = "PTID99999999", FullName = "Riya Verma", Mobile = "9000000002", Country = "India", RegisteredAt = DateTime.UtcNow });
+            await _context.SaveChangesAsync();
+
+            Assert.ThrowsAsync<EasyHMSAPI.Application.Exceptions.PatientMismatchException>(() => _handler.Handle(new RegisterAppointmentRequestModel
+            {
+                AppointmentId = visit.apptId, UserId = visit.user.UserID, DoctorId = visit.doctor.DoctorID,
+                HospitalId = visit.hospitalId, ApptDate = DateTime.Today.AddDays(1), StartAt = DateTime.Today.AddDays(1).AddHours(10),
+                Patient = new Patient { PatientId = "PTID99999999", FullName = "Riya Verma", Mobile = "9000000002" }
+            }, CancellationToken.None));
+
+            var original = await _context.PatientRegistrations.AsNoTracking().SingleAsync(p => p.PatientId == visit.patientId);
+            Assert.That(original.FullName, Is.EqualTo("Aarav Sharma"));
+        }
+
+        [Test]
+        public async Task Handle_Update_FromAnotherHospital_IsRefused_AndNothingChanges()
+        {
+            var visit = await BookVisitAsync();
+
+            var ex = Assert.ThrowsAsync<Exception>(() => _handler.Handle(new RegisterAppointmentRequestModel
+            {
+                AppointmentId = visit.apptId, UserId = visit.user.UserID, DoctorId = visit.doctor.DoctorID,
+                HospitalId = Guid.NewGuid(), ApptDate = DateTime.Today.AddDays(5), VoidExistingChargesAndRefund = true,
+                Patient = new Patient { FullName = "Someone Else", Mobile = "9000000009" }
+            }, CancellationToken.None));
+
+            Assert.That(ex!.Message, Does.Contain("Appointment not found"));
+            var appointment = await _context.Appointments.AsNoTracking().SingleAsync(a => a.ApptId == visit.apptId);
+            Assert.That(appointment.ApptDate, Is.EqualTo(DateTime.Today.AddDays(1)));
+            Assert.That(await _context.PatientRegistrations.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Handle_Edit_WithAMadeUpPatientId_StillCorrectsTheVisitsOwnPatient()
+        {
+            var visit = await BookVisitAsync();
+
+            var response = await _handler.Handle(new RegisterAppointmentRequestModel
+            {
+                AppointmentId = visit.apptId, UserId = visit.user.UserID, DoctorId = visit.doctor.DoctorID,
+                HospitalId = visit.hospitalId, ApptDate = DateTime.Today.AddDays(1), StartAt = DateTime.Today.AddDays(1).AddHours(10),
+                Patient = new Patient { PatientId = "PTID00000000", FullName = "Arav Sharma", Mobile = "9000000001" }
+            }, CancellationToken.None);
+
+            Assert.That(response.PatientId, Is.EqualTo(visit.patientId));
+            Assert.That(await _context.PatientRegistrations.CountAsync(), Is.EqualTo(1));
+        }
     }
 }

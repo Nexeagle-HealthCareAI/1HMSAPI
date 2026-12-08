@@ -54,6 +54,14 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     throw new Exception("Doctor is not active or has been revoked.");
                 }
 
+                // An update may only touch this hospital's own appointment. The API checks that the
+                // caller belongs to the hospital in the address, not who owns the appointment id.
+                if (request.AppointmentId is not null
+                    && !await _context.Appointments.AnyAsync(x => x.ApptId == request.AppointmentId && x.HospitalId == request.HospitalId, cancellationToken))
+                {
+                    throw new ArgumentException("Appointment not found for the given AppointmentId");
+                }
+
                 var patient = new PatientRegistration();
                 if (request.Patient is not null)
                 {
@@ -163,10 +171,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
                     if (needsReallocation)
                     {
-                        if (existingToken is not null)
-                        {
-                            _context.Remove(existingToken);
-                        }
+                        // The allocator rewrites this visit's token row in place. Removing the row
+                        // first left it marked for deletion, so the new number was lost on save.
                         tokenNumber = await AllocateAppointmentTokenWithLocking(request, appointment, cancellationToken);
                     }
                     else
@@ -244,6 +250,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     RefundReceiptNo = refundResult.refundReceiptNo
                 };
             }
+            catch (EasyHMSAPI.Application.Exceptions.PatientMismatchException)
+            {
+                throw;
+            }
             catch (EasyHMSAPI.Application.Exceptions.UsageLimitExceededException)
             {
                 // Pass through unchanged -- a clean, user-facing message, not the diagnostic dump
@@ -275,6 +285,20 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     .Select(x => x.PatientId)
                     .FirstOrDefaultAsync(cancellationToken);
             }
+
+            // An edit corrects this visit's patient; it never swaps in another one. Only an id that
+            // belongs to a real patient is refused: older screens send a made-up id after the name
+            // is retyped, and that is simply ignored.
+            var sentPatientId = request.Patient?.PatientId;
+            if (existingPatientId is not null
+                && !string.IsNullOrWhiteSpace(sentPatientId)
+                && !string.Equals(sentPatientId, existingPatientId, StringComparison.OrdinalIgnoreCase)
+                && await _context.PatientRegistrations.AnyAsync(p => p.HospitalId == request.HospitalId && p.PatientId == sentPatientId, cancellationToken))
+            {
+                throw new EasyHMSAPI.Application.Exceptions.PatientMismatchException(
+                    "This appointment belongs to another patient. To book for a different patient, cancel this appointment and book a new one.");
+            }
+
             return await AppointmentBookingHelpers.FindOrCreatePatientAsync(_context, request.Patient, request.HospitalId, request.UserId, existingPatientId, cancellationToken);
         }
 
@@ -291,6 +315,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     .FirstOrDefaultAsync(cancellationToken);
                 if(existingAppointment is not null)
                 {
+                    var moved = existingAppointment.DoctorId != request.DoctorId
+                        || existingAppointment.ApptDate.Date != request.ApptDate.Date;
+
                     if(existingAppointment.DoctorId != request.DoctorId)
                     {
                         existingAppointment.DoctorId = request.DoctorId;
@@ -327,14 +354,15 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
                     // A caller that explicitly picks a slot (the full edit form) is honored directly,
                     // no auto-search. A caller that doesn't (RescheduleDialog's date-only reschedule)
-                    // keeps the original auto-pick-first-available behavior below, unchanged.
+                    // gets the first available slot when the doctor or day changes, and otherwise
+                    // keeps the visit's own time.
                     if (request.StartAt.HasValue)
                     {
                         var explicitDuration = request.SlotTimeInMinutes.HasValue && request.SlotTimeInMinutes.Value > 0 ? request.SlotTimeInMinutes.Value : 15;
                         existingAppointment.StartAt = request.StartAt.Value;
                         existingAppointment.EndAt = request.StartAt.Value.AddMinutes(explicitDuration);
                     }
-                    else
+                    else if (moved)
                     {
                         var bookedSlots = await (from a in _context.Appointments
                                                  join d in _context.Doctors on a.DoctorId equals d.DoctorID
@@ -446,12 +474,14 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         {
             // Delegated to the shared resolver so the booking decision and the consult-timeline
             // preview always agree. Inputs mirror the previous inline logic exactly.
+            // On an update the visit's own patient decides the type. The id and name sent by the
+            // screen are only used for a new booking.
             var result = await AppointmentTypeResolver.ResolveAsync(
                 _context,
                 request.HospitalId,
-                request.Patient?.PatientId,
+                isNewAppointment ? request.Patient?.PatientId : null,
                 patient.PatientId,
-                request.Patient?.FullName,
+                isNewAppointment ? request.Patient?.FullName : null,
                 request.DoctorId,
                 appointment.ApptDate,
                 request.AppointmentId,
