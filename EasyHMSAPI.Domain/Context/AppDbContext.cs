@@ -1245,6 +1245,7 @@ namespace EasyHMSAPI.Domain.Context
                 entity.HasKey(s => s.ProfileShareId);
                 entity.Property(s => s.ReceivedAt).HasColumnType("datetime2(3)");
                 entity.Property(s => s.HandledAt).HasColumnType("datetime2(3)");
+                entity.Property(s => s.TokenExpiresAt).HasColumnType("datetime2(3)");
             });
 
             modelBuilder.Entity<MagicLoginToken>(entity =>

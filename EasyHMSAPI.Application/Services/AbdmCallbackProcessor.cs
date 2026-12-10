@@ -100,8 +100,7 @@ namespace EasyHMSAPI.Application.Services
 
             // ABDM waits for on-share to show the patient their token; without it the app reports
             // that the hospital is taking longer than expected.
-            if (!string.IsNullOrWhiteSpace(result.CallbackRequestId))
-                await _profileShare.AcknowledgeAsync(result.CallbackRequestId!, result.AbhaAddress, result.Accepted, result.Message, cancellationToken);
+            await _profileShare.AcknowledgeAsync(result, cancellationToken);
         }
     }
 }

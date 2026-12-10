@@ -57,12 +57,12 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 return new RecordAbdmProfileShareResponseModel { Accepted = false, CallbackRequestId = callbackRequestId, Message = "Unknown HIP id." };
             }
 
-            var already = await _context.AbdmProfileShares.AnyAsync(
+            var already = await _context.AbdmProfileShares.AsNoTracking().FirstOrDefaultAsync(
                 s => s.HospitalId == facility.HospitalId && s.RequestId == storedRequestId, cancellationToken);
-            if (already)
-                return new RecordAbdmProfileShareResponseModel { Accepted = true, Duplicate = true, CallbackRequestId = callbackRequestId, AbhaAddress = parsed.AbhaAddress };
+            if (already != null)
+                return Answer(already, callbackRequestId, duplicate: true);
 
-            _context.AbdmProfileShares.Add(new AbdmProfileShare
+            var share = new AbdmProfileShare
             {
                 ProfileShareId = Guid.NewGuid(),
                 HospitalId = facility.HospitalId,
@@ -80,20 +80,60 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 StatusCode = "NEW",
                 RawPayload = Truncate(request.RawBody),
                 ReceivedAt = DateTime.UtcNow
-            });
+            };
+
+            // Register or match the patient and issue the counter token now, with nothing typed at
+            // the counter (SHARE_PATIENT_PROFILE_701). A registration that fails still keeps the
+            // share and its token, so the counter can finish it by hand.
+            try
+            {
+                share.PatientId = await AbdmCounterRegistration.RegisterAsync(_context, share, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "ABDM profile share {RequestId}: the patient could not be registered automatically.", storedRequestId);
+            }
+            var (token, expiresAt) = await AbdmCounterRegistration.IssueTokenAsync(_context, share, share.ReceivedAt, cancellationToken);
+            share.TokenNumber = token;
+            share.TokenExpiresAt = expiresAt;
+            // The share stays NEW so the counter still sees the patient, with their token, to book
+            // the doctor.
+            _context.AbdmProfileShares.Add(share);
 
             try
             {
                 await _context.SaveChangesAsync(cancellationToken);
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException ex)
             {
-                // A concurrent retry of the same callback won the unique (HospitalId, RequestId) race.
-                return new RecordAbdmProfileShareResponseModel { Accepted = true, Duplicate = true, CallbackRequestId = callbackRequestId, AbhaAddress = parsed.AbhaAddress };
+                // A concurrent retry of the same callback may have won the unique (HospitalId,
+                // RequestId) race; answer with what that one stored.
+                _context.ChangeTracker.Clear();
+                var winner = await _context.AbdmProfileShares.AsNoTracking().FirstOrDefaultAsync(
+                    s => s.HospitalId == facility.HospitalId && s.RequestId == storedRequestId, cancellationToken);
+                if (winner != null)
+                    return Answer(winner, callbackRequestId, duplicate: true);
+                _logger.LogError(ex, "ABDM profile share {RequestId} could not be saved.", storedRequestId);
+                return new RecordAbdmProfileShareResponseModel { Accepted = false, CallbackRequestId = callbackRequestId, AbhaAddress = parsed.AbhaAddress, CounterId = parsed.CounterId, Message = "The profile could not be saved." };
             }
 
-            return new RecordAbdmProfileShareResponseModel { Accepted = true, CallbackRequestId = callbackRequestId, AbhaAddress = parsed.AbhaAddress };
+            return Answer(share, callbackRequestId, duplicate: false);
         }
+
+        private static RecordAbdmProfileShareResponseModel Answer(AbdmProfileShare share, string? callbackRequestId, bool duplicate) => new()
+        {
+            Accepted = true,
+            Duplicate = duplicate,
+            CallbackRequestId = callbackRequestId,
+            AbhaAddress = share.AbhaAddress,
+            HipId = share.HipId,
+            CounterId = share.CounterId,
+            TokenNumber = share.TokenNumber,
+            TokenValidSeconds = share.TokenExpiresAt is { } until
+                ? Math.Max((int)(until - DateTime.UtcNow).TotalSeconds, 0)
+                : AbdmCounterRegistration.TokenValidSeconds,
+            PatientId = share.PatientId
+        };
 
         private static string Truncate(string s) => s.Length <= MaxRawPayloadChars ? s : s[..MaxRawPayloadChars];
     }

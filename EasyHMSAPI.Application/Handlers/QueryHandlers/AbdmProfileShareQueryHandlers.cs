@@ -56,10 +56,24 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     byDigits.TryAdd(Digits(p.AbhaId!), (p.PatientId!, p.FullName));
             }
 
+            // Patients a scan registered itself: their record dates from that scan.
+            var scanPatientIds = shares.Where(s => s.PatientId != null).Select(s => s.PatientId!).Distinct().ToList();
+            var registeredAt = scanPatientIds.Count == 0
+                ? new Dictionary<string, DateTime?>()
+                : await _context.PatientRegistrations.AsNoTracking()
+                    .Where(p => p.HospitalId == request.HospitalId && p.PatientId != null && scanPatientIds.Contains(p.PatientId))
+                    .GroupBy(p => p.PatientId!)
+                    .Select(g => new { PatientId = g.Key, At = g.Min(p => p.RegisteredAt) })
+                    .ToDictionaryAsync(x => x.PatientId, x => x.At, cancellationToken);
+
             var items = shares.Select(s =>
             {
                 (string PatientId, string? Name) match = default;
                 var found = !string.IsNullOrWhiteSpace(s.AbhaNumber) && byDigits.TryGetValue(Digits(s.AbhaNumber!), out match);
+                var registeredByScan = s.PatientId != null
+                    && registeredAt.TryGetValue(s.PatientId, out var at)
+                    && at is { } regAt
+                    && regAt >= s.ReceivedAt.AddMinutes(-1);
                 return new AbdmProfileShareItem
                 {
                     ProfileShareId = s.ProfileShareId,
@@ -73,8 +87,11 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Address = s.Address,
                     StatusCode = s.StatusCode,
                     ReceivedAt = s.ReceivedAt,
-                    ExistingPatientId = found ? match.PatientId : null,
-                    ExistingPatientName = found ? match.Name : null
+                    ExistingPatientId = s.PatientId ?? (found ? match.PatientId : null),
+                    ExistingPatientName = found ? match.Name : s.FullName,
+                    RegisteredByScan = registeredByScan,
+                    TokenNumber = s.TokenNumber,
+                    TokenExpiresAt = s.TokenExpiresAt
                 };
             }).ToList();
 
