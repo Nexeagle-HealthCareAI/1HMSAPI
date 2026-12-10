@@ -191,7 +191,8 @@ namespace EasyHMSAPI.Application.Services.Fhir
                 Add("DischargeSummary", AbdmFhir.DischargeSummary(ipdContext, new FhirDischarge(
                     discharge.ChiefComplaint, discharge.HistoryOfPresentIllness, discharge.CourseInHospital, discharge.ProceduresPerformed,
                     discharge.FinalDiagnosis ?? discharge.AdmittingDiagnosis, discharge.FinalDiagnosisIcd10Code, discharge.FinalDiagnosisIcd10Name,
-                    discharge.ConditionAtDischarge, discharge.FollowUpInstructions, discharge.DietInstructions, discharge.ActivityRestrictions, medicines)));
+                    discharge.ConditionAtDischarge, discharge.FollowUpInstructions, discharge.DietInstructions, discharge.ActivityRestrictions, medicines,
+                    admission.AdmittedAt)));
             }
 
             if (Allowed("DiagnosticReport"))
