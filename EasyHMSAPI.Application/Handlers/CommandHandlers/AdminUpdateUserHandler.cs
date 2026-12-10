@@ -44,6 +44,24 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (!await Common.CallerGuards.IsAdminAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, cancellationToken))
                 return Fail("Only an administrator can edit team members.");
 
+            // The person being edited must be a member of this same hospital; otherwise an admin of one
+            // hospital could rewrite the mobile, e-mail and roles of a user of another (account takeover).
+            var targetMembership = await _context.HospitalUsers
+                .Where(hu => hu.UserID == request.UserId && hu.HospitalID == request.HospitalId)
+                .Select(hu => new { hu.IsPrimary })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (targetMembership == null)
+                return Fail("This member is not part of your hospital.");
+
+            // The owner and other administrators change their own details themselves.
+            if (request.UserId != request.CallerUserId)
+            {
+                if (targetMembership.IsPrimary)
+                    return Fail("The hospital owner's details can't be edited here.");
+                if (await Common.CallerGuards.IsAdminAtHospitalAsync(_context, request.UserId, request.HospitalId, cancellationToken))
+                    return Fail("An administrator's details can't be edited here.");
+            }
+
             var mobile = request.MobileNumber.Trim();
             var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
 
@@ -102,8 +120,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         }
                     }
 
-                    // Replace Roles
-                    var existingRoles = await _context.UserRoles.Where(ur => ur.UserID == request.UserId).ToListAsync(cancellationToken);
+                    // Replace roles of this hospital (and shared ones) only; another hospital's own roles stay.
+                    var existingRoles = await _context.UserRoles
+                        .Where(ur => ur.UserID == request.UserId && (ur.Role.HospitalID == null || ur.Role.HospitalID == request.HospitalId))
+                        .ToListAsync(cancellationToken);
                     _context.UserRoles.RemoveRange(existingRoles);
                     foreach (var rid in finalRoleIds)
                     {
