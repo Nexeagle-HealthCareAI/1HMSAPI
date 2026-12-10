@@ -57,10 +57,14 @@ namespace EasyHMSAPI.Application.Services
         /// <summary>Whether this user works at this hospital. Records from elsewhere are shown to nobody else.</summary>
         Task<bool> CanAccessAsync(Guid callerUserId, Guid hospitalId, CancellationToken cancellationToken);
         Task<IReadOnlyList<AbdmConsent>> ListConsentsAsync(Guid hospitalId, string? patientId, CancellationToken cancellationToken);
+        /// <summary>The patient the requests are for, as the request list names them: name and ABHA number. Null when not found here.</summary>
+        Task<AbdmHiuPatient?> GetPatientAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken);
         /// <summary>What we hold for a patient, newest first, without the record bodies. Expired records are removed first.</summary>
         Task<IReadOnlyList<AbdmReceivedRecordSummary>> ListRecordsAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken);
         Task<AbdmReceivedRecord?> GetRecordAsync(Guid hospitalId, Guid receivedRecordId, CancellationToken cancellationToken);
     }
+
+    public sealed record AbdmHiuPatient(string PatientId, string? Name, string? AbhaNumber, string? AbhaAddress);
 
     public sealed record AbdmHiuSweep(int RecordsErased, int TransfersClosed, int RequestsChecked = 0);
 
@@ -881,6 +885,42 @@ namespace EasyHMSAPI.Application.Services
             if (!string.IsNullOrWhiteSpace(patientId))
                 query = query.Where(c => c.PatientId == patientId);
             return await query.OrderByDescending(c => c.CreatedAt).Take(200).ToListAsync(cancellationToken);
+        }
+
+        public async Task<AbdmHiuPatient?> GetPatientAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken)
+        {
+            var patient = await _db.PatientRegistrations.AsNoTracking()
+                .Where(p => p.HospitalId == hospitalId && p.PatientId == patientId)
+                .Select(p => new { p.PatientId, p.FullName, p.AbhaId })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (patient == null)
+                return null;
+
+            // The patient record holds the ABHA number, or an ABHA address when only that is known;
+            // the ABHA account recorded here gives the other half.
+            var abha = patient.AbhaId?.Trim();
+            string? number = null, address = null;
+            if (!string.IsNullOrEmpty(abha))
+            {
+                var accounts = await _db.AbhaAccount.AsNoTracking()
+                    .Where(a => a.HospitalId == hospitalId)
+                    .Select(a => new { a.AbhaNumber, a.AbhaAddress, a.CreatedAt })
+                    .ToListAsync(cancellationToken);
+                if (abha.Contains('@'))
+                {
+                    address = abha;
+                    number = accounts.Where(a => string.Equals(a.AbhaAddress, abha, StringComparison.OrdinalIgnoreCase))
+                        .OrderByDescending(a => a.CreatedAt).Select(a => a.AbhaNumber).FirstOrDefault();
+                }
+                else
+                {
+                    number = abha;
+                    var digits = AbdmCareContextRules.Digits(abha);
+                    address = accounts.Where(a => AbdmCareContextRules.Digits(a.AbhaNumber) == digits && a.AbhaAddress != null)
+                        .OrderByDescending(a => a.CreatedAt).Select(a => a.AbhaAddress).FirstOrDefault();
+                }
+            }
+            return new AbdmHiuPatient(patient.PatientId, patient.FullName, string.IsNullOrWhiteSpace(number) ? null : number, address);
         }
 
         public async Task<IReadOnlyList<AbdmReceivedRecordSummary>> ListRecordsAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken)

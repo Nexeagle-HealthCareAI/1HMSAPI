@@ -636,5 +636,22 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(sweep.RequestsChecked, Is.EqualTo(0));
             Assert.That(_calls.Any(c => c.Kind == "consent-status"), Is.False);
         }
+    
+        // ---------------------------------------------------------------- the patient the list is for
+
+        [Test]
+        public async Task ThePatient_IsNamedWithTheirAbhaNumberAndAddress()
+        {
+            _db.AbhaAccount.Add(new AbhaAccount { AbhaAccountId = Guid.NewGuid(), HospitalId = _hospitalId, AbhaNumber = "91-1111-2222-3333", AbhaAddress = AbhaAddress, CreatedAt = DateTime.UtcNow });
+            _db.SaveChanges();
+
+            var patient = await Service().GetPatientAsync(_hospitalId, PatientId, CancellationToken.None);
+
+            Assert.That(patient, Is.Not.Null);
+            Assert.That(patient!.Name, Is.EqualTo("Asha Rao"));
+            Assert.That(patient.AbhaAddress, Is.EqualTo(AbhaAddress));
+            Assert.That(patient.AbhaNumber, Is.EqualTo("91-1111-2222-3333"));
+            Assert.That(await Service().GetPatientAsync(Guid.NewGuid(), PatientId, CancellationToken.None), Is.Null, "another hospital's patient is not named");
+        }
     }
 }
