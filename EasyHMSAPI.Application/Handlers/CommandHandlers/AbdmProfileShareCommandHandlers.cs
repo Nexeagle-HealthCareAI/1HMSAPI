@@ -154,11 +154,21 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (share == null)
                 return new HandleAbdmProfileShareResponseModel { Success = false, Message = "Scanned profile not found." };
 
-            if (share.StatusCode != "HANDLED")
+            // The same queue entry may hold repeat scans (same counter, person and token): handle them together.
+            var entry = share.TokenNumber == null
+                ? new List<AbdmProfileShare> { share }
+                : await _context.AbdmProfileShares
+                    .Where(s => s.HospitalId == share.HospitalId
+                                && s.CounterId == share.CounterId
+                                && s.AbhaAddress == share.AbhaAddress
+                                && s.TokenNumber == share.TokenNumber
+                                && s.TokenExpiresAt == share.TokenExpiresAt)
+                    .ToListAsync(cancellationToken);
+            foreach (var scan in entry.Where(s => s.StatusCode != "HANDLED"))
             {
-                share.StatusCode = "HANDLED";
-                share.HandledAt = DateTime.UtcNow;
-                share.HandledBy = request.LoggedInUserName;
+                scan.StatusCode = "HANDLED";
+                scan.HandledAt = DateTime.UtcNow;
+                scan.HandledBy = request.LoggedInUserName;
             }
 
             // Keep the ABHA on record, same upsert-by-(hospital, ABHA number) as the OTP link flow.

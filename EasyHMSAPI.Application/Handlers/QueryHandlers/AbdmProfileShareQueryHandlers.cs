@@ -95,6 +95,15 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 };
             }).ToList();
 
+            // A repeat scan by the same person at the same counter while their token is valid is not a
+            // new queue entry (SHARE_PATIENT_PROFILE_702): show it once, at its latest scan.
+            items = items
+                .GroupBy(i => i.TokenNumber == null
+                    ? i.ProfileShareId.ToString()
+                    : $"{i.CounterId}|{i.AbhaAddress}|{i.TokenNumber}|{i.TokenExpiresAt:O}")
+                .Select(g => g.First())
+                .ToList();
+
             return new GetAbdmProfileSharesResponseModel { Success = true, Items = items };
         }
 
