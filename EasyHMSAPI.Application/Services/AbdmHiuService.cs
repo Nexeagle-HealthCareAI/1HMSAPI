@@ -50,8 +50,9 @@ namespace EasyHMSAPI.Application.Services
         Task<bool> ReceiveDataAsync(string pushToken, string body, CancellationToken cancellationToken);
         /// <summary>Deletes records the consent no longer lets us keep. Returns how many went.</summary>
         Task<int> PurgeExpiredAsync(Guid hospitalId, CancellationToken cancellationToken);
-        /// <summary>For every hospital: deletes received records past their erase date, and closes transfers that
-        /// received nothing in time, throwing their key and push address away. Run regularly (AbdmHiuSweepBackgroundService).</summary>
+        /// <summary>For every hospital: deletes received records past their erase date, closes transfers that
+        /// received nothing in time, throwing their key and push address away, and asks ABDM where requests
+        /// still waiting for the patient stand. Run regularly (AbdmHiuSweepBackgroundService).</summary>
         Task<AbdmHiuSweep> SweepAsync(DateTime nowUtc, CancellationToken cancellationToken);
         /// <summary>Whether this user works at this hospital. Records from elsewhere are shown to nobody else.</summary>
         Task<bool> CanAccessAsync(Guid callerUserId, Guid hospitalId, CancellationToken cancellationToken);
@@ -61,7 +62,7 @@ namespace EasyHMSAPI.Application.Services
         Task<AbdmReceivedRecord?> GetRecordAsync(Guid hospitalId, Guid receivedRecordId, CancellationToken cancellationToken);
     }
 
-    public sealed record AbdmHiuSweep(int RecordsErased, int TransfersClosed);
+    public sealed record AbdmHiuSweep(int RecordsErased, int TransfersClosed, int RequestsChecked = 0);
 
     /// <summary>What a status check did: whether ABDM was asked about the consent, and what it says
     /// about the latest transfer of records (its own word, e.g. "TRANSFERRED"), when there is one.</summary>
@@ -794,7 +795,68 @@ namespace EasyHMSAPI.Application.Services
 
             if (expired.Count > 0 || stale.Count > 0)
                 await _db.SaveChangesAsync(cancellationToken);
-            return new AbdmHiuSweep(expired.Count, stale.Count);
+            var checkedCount = await CheckWaitingRequestsAsync(nowUtc, cancellationToken);
+            return new AbdmHiuSweep(expired.Count, stale.Count, checkedCount);
+        }
+
+        /// <summary>A request is first asked about once it has waited this long for the patient.</summary>
+        public static readonly TimeSpan WaitingCheckAfter = TimeSpan.FromHours(1);
+        /// <summary>A request already asked about within this time is not asked about again.</summary>
+        public static readonly TimeSpan WaitingRecheckAfter = TimeSpan.FromMinutes(50);
+        /// <summary>The most requests asked about in one sweep, oldest first.</summary>
+        public const int WaitingCheckLimit = 50;
+
+        /// <summary>
+        /// ABDM expires a request the patient never answered, but on the sandbox no notification of
+        /// that reaches the HIU: the request stayed "waiting" in 1HMS for a day and a half after the
+        /// patient's app showed it expired (M3 run, 8 to 10 Dec 2026). So every sweep asks ABDM about
+        /// requests still waiting; the answer comes on the status callback and is written by
+        /// OnConsentStatusAnsweredAsync, as for the "Check with ABDM" button. The time shown for the
+        /// expiry is then within about an hour of ABDM's.
+        /// </summary>
+        private async Task<int> CheckWaitingRequestsAsync(DateTime nowUtc, CancellationToken cancellationToken)
+        {
+            var askedBefore = nowUtc - WaitingCheckAfter;
+            var waiting = await _db.AbdmConsents.AsNoTracking()
+                .Where(c => c.Role == AbdmConsentRole.Hiu && c.Status == AbdmConsentStatus.Requested
+                    && c.ConsentRequestId != null && c.ConsentRequestId != "" && c.CreatedAt < askedBefore)
+                .OrderBy(c => c.CreatedAt)
+                .Select(c => new { c.HospitalId, c.ConsentRequestId })
+                .ToListAsync(cancellationToken);
+            if (waiting.Count == 0)
+                return 0;
+
+            var recentCutoff = nowUtc - WaitingRecheckAfter;
+            var requestIds = waiting.Select(w => w.ConsentRequestId!).Distinct().ToList();
+            var recentlyAsked = (await _db.AbdmExchanges.AsNoTracking()
+                .Where(e => e.Kind == "consent-status" && e.SentAt > recentCutoff && e.SubjectRef != null && requestIds.Contains(e.SubjectRef))
+                .Select(e => e.SubjectRef!)
+                .ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+
+            var count = 0;
+            foreach (var request in waiting.Where(w => !recentlyAsked.Contains(w.ConsentRequestId!))
+                         .GroupBy(w => w.ConsentRequestId).Select(g => g.First()).Take(WaitingCheckLimit))
+            {
+                try
+                {
+                    await _hie.SendAsync(new AbdmHieCall
+                    {
+                        Kind = "consent-status",
+                        Path = ConsentStatusPath,
+                        HospitalId = request.HospitalId,
+                        SubjectRef = request.ConsentRequestId,
+                        ExpectsCallback = true,
+                        FacilityHeader = AbdmFacilityHeader.Hiu,
+                        Body = new { consentRequestId = request.ConsentRequestId }
+                    }, cancellationToken);
+                    count++;
+                }
+                catch (AbdmException ex)
+                {
+                    _logger.LogWarning("ABDM status check for waiting request {RequestId} was refused: {Code}.", request.ConsentRequestId, ex.Code ?? "none");
+                }
+            }
+            return count;
         }
 
         public async Task<int> PurgeExpiredAsync(Guid hospitalId, CancellationToken cancellationToken)

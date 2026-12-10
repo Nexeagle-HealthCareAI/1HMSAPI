@@ -580,5 +580,61 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var told = Body(_calls.Single(c => c.Kind == "hiu-hi-notify")).GetProperty("notification").GetProperty("statusNotification");
             Assert.That(told.GetProperty("statusResponses")[0].GetProperty("hiStatus").GetString(), Is.EqualTo("ERRORED"));
         }
+    
+        // ---------------------------------------------------------------- the sweep asks about requests still waiting
+
+        [Test]
+        public async Task TheSweep_AsksAboutARequestStillWaitingAfterAnHour_AndAnExpiryIsWritten()
+        {
+            var consent = await AskedAsync();
+            _calls.Clear();
+
+            var sweep = await Service().SweepAsync(consent.CreatedAt.AddHours(2), CancellationToken.None);
+
+            Assert.That(sweep.RequestsChecked, Is.EqualTo(1));
+            var ask = _calls.Single();
+            Assert.That(ask.Kind, Is.EqualTo("consent-status"));
+            Assert.That(ask.HospitalId, Is.EqualTo(_hospitalId));
+            Assert.That(Body(ask).GetProperty("consentRequestId").GetString(), Is.EqualTo("creq-1"));
+
+            await Service().OnConsentStatusAnsweredAsync(Answer("consent-status", new { consentRequest = new { id = "creq-1", status = "EXPIRED" }, response = new { requestId = "x" } }), CancellationToken.None);
+
+            Assert.That(_db.AbdmConsents.Single().Status, Is.EqualTo(AbdmConsentStatus.Expired));
+        }
+
+        [Test]
+        public async Task TheSweep_LeavesAFreshRequest_AndOneJustAskedAbout()
+        {
+            var consent = await AskedAsync();
+            _calls.Clear();
+
+            var fresh = await Service().SweepAsync(consent.CreatedAt.AddMinutes(30), CancellationToken.None);
+            Assert.That(fresh.RequestsChecked, Is.EqualTo(0), "the patient may still be deciding");
+
+            // Waiting three hours, and asked about just now ("Check with ABDM"): the next sweep within the hour does not ask again.
+            consent.CreatedAt = DateTime.UtcNow.AddHours(-3);
+            await _db.SaveChangesAsync();
+            await Service().CheckAsync(_hospitalId, consent.ConsentRowId, CancellationToken.None);
+            _calls.Clear();
+            var soon = await Service().SweepAsync(DateTime.UtcNow.AddMinutes(10), CancellationToken.None);
+            Assert.That(soon.RequestsChecked, Is.EqualTo(0));
+            Assert.That(_calls, Is.Empty);
+
+            var later = await Service().SweepAsync(DateTime.UtcNow.AddHours(2), CancellationToken.None);
+            Assert.That(later.RequestsChecked, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task TheSweep_DoesNotAskAboutARequestThePatientHasAnswered()
+        {
+            await AskedAsync();
+            await Service().OnConsentNotifyAsync(Notice("req-deny", new { notification = new { consentRequestId = "creq-1", status = "DENIED" } }), CancellationToken.None);
+            _calls.Clear();
+
+            var sweep = await Service().SweepAsync(DateTime.UtcNow.AddHours(3), CancellationToken.None);
+
+            Assert.That(sweep.RequestsChecked, Is.EqualTo(0));
+            Assert.That(_calls.Any(c => c.Kind == "consent-status"), Is.False);
+        }
     }
 }
