@@ -44,7 +44,13 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModel
         [JsonIgnore]
         public Guid? DepartmentId { get; set; }
         [JsonIgnore]
+        public string? DepartmentName { get; set; }
+        [JsonIgnore]
         public Guid? SpecializationId { get; set; }
+        [JsonIgnore]
+        public List<Guid>? SpecializationIds { get; set; }
+        [JsonIgnore]
+        public List<string>? CustomSpecialities { get; set; }
         [JsonIgnore]
         public string? Degree { get; set; }
         [JsonIgnore]

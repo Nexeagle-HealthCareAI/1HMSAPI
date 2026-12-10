@@ -54,8 +54,16 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
 
         // The doctor's practice details from Step 1. Used for AdminDoctor only, ignored for Admin.
         // Optional here so that an older web build still completes; the sign-up screen requires them.
+        /// <summary>A standard department. Leave empty to add a department of the clinic's own with <see cref="DepartmentName"/>.</summary>
         public Guid? DepartmentId { get; set; }
+        /// <summary>A department of the clinic's own, typed by the person. A name that matches a standard department uses that one.</summary>
+        public string? DepartmentName { get; set; }
+        /// <summary>One standard speciality (older web builds). Same as a one-item <see cref="SpecializationIds"/>.</summary>
         public Guid? SpecializationId { get; set; }
+        /// <summary>The standard specialities chosen, up to 10 with the custom ones.</summary>
+        public List<Guid>? SpecializationIds { get; set; }
+        /// <summary>Specialities of the doctor's own, typed by the person. A name that matches a standard speciality uses that one.</summary>
+        public List<string>? CustomSpecialities { get; set; }
         public string? Degree { get; set; }
         /// <summary>OPD consultation fee in whole rupees.</summary>
         public decimal? ConsultationFee { get; set; }

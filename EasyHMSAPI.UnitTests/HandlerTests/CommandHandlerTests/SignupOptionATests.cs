@@ -555,6 +555,130 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(r.Departments.Single(d => d.Id == department).Specialities.Select(x => x.Id), Is.EqualTo(new[] { speciality }));
         }
 
+        // ---------- complete: several specialities, and a department or speciality the person types ----------
+
+        [Test]
+        public async Task Complete_SeveralStandardSpecialities_AreAllSaved()
+        {
+            await SeedRoles();
+            var (department, speciality, _) = await SeedPractice();
+            var second = new Specialization { SpecializationID = Guid.NewGuid(), DepartmentID = department, Name = "Cosmetic Dermatology", IsActive = true };
+            _context.Specializations.Add(second);
+            await _context.SaveChangesAsync();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.DepartmentId = department;
+                x.SpecializationIds = new List<Guid> { speciality, second.SpecializationID };
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.True, r.Message);
+            var saved = await _context.DoctorSpecializations.AsNoTracking().Select(d => d.SpecializationID).ToListAsync();
+            Assert.That(saved, Is.EquivalentTo(new[] { speciality, second.SpecializationID }));
+        }
+
+        [Test]
+        public async Task Complete_CustomDepartmentAndSpecialities_BelongToTheClinicOnly()
+        {
+            await SeedRoles();
+            await SeedPractice();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.DepartmentName = "  Ayurveda  ";
+                x.CustomSpecialities = new List<string> { "Panchakarma", "Kerala massage", "panchakarma" };
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.True, r.Message);
+            var own = await _context.Departments.AsNoTracking().SingleAsync(d => d.HospitalID == r.HospitalId);
+            Assert.That(own.Name, Is.EqualTo("Ayurveda"));
+            Assert.That(await _context.HospitalDepartmentMappings.AsNoTracking().SingleAsync(), Has.Property("DepartmentID").EqualTo(own.DepartmentID));
+            Assert.That((await _context.DoctorDepartments.AsNoTracking().SingleAsync()).DepartmentID, Is.EqualTo(own.DepartmentID));
+            Assert.That((await _context.Doctors.AsNoTracking().SingleAsync()).PrimaryDepartmentID, Is.EqualTo(own.DepartmentID));
+            var specialities = await _context.Specializations.AsNoTracking().Where(s => s.DepartmentID == own.DepartmentID).ToListAsync();
+            Assert.That(specialities.Select(s => s.Name), Is.EquivalentTo(new[] { "Panchakarma", "Kerala massage" }));
+            Assert.That(specialities.All(s => s.HospitalID == r.HospitalId), Is.True, "typed specialities are the clinic's own");
+            Assert.That(await _context.DoctorSpecializations.CountAsync(), Is.EqualTo(2));
+            // The shared lists are untouched.
+            Assert.That(await _context.Departments.CountAsync(d => d.HospitalID == null), Is.EqualTo(2));
+            Assert.That(await _context.Specializations.CountAsync(s => s.HospitalID == null), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task Complete_TypedNamesThatMatchStandardOnes_UseTheStandardOnes()
+        {
+            await SeedRoles();
+            var (department, speciality, _) = await SeedPractice();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.DepartmentName = " dermatology ";
+                x.CustomSpecialities = new List<string> { "DERMATOLOGIST", "Hair transplant" };
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.True, r.Message);
+            Assert.That(await _context.Departments.CountAsync(d => d.HospitalID != null), Is.EqualTo(0), "no copy of a standard department");
+            Assert.That((await _context.DoctorDepartments.AsNoTracking().SingleAsync()).DepartmentID, Is.EqualTo(department));
+            var own = await _context.Specializations.AsNoTracking().Where(s => s.HospitalID == r.HospitalId).ToListAsync();
+            Assert.That(own.Select(s => s.Name), Is.EqualTo(new[] { "Hair transplant" }));
+            Assert.That(own.Single().DepartmentID, Is.EqualTo(department));
+            var linked = await _context.DoctorSpecializations.AsNoTracking().Select(d => d.SpecializationID).ToListAsync();
+            Assert.That(linked, Does.Contain(speciality));
+            Assert.That(linked, Has.Count.EqualTo(2));
+        }
+
+        [Test]
+        public async Task Complete_CustomDepartmentWithAStandardSpeciality_IsRefused()
+        {
+            await SeedRoles();
+            var (_, speciality, _) = await SeedPractice();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.DepartmentName = "Ayurveda";
+                x.SpecializationIds = new List<Guid> { speciality };
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.False);
+            Assert.That(await _context.Users.CountAsync(), Is.EqualTo(0));
+        }
+
+        [TestCase("x")]
+        [TestCase("<script>alert(1)</script>")]
+        public async Task Complete_BadTypedNames_AreRefused(string name)
+        {
+            await SeedRoles();
+            await SeedPractice();
+            var token = await VerifiedToken();
+
+            var department = await BuildComplete().Handle(Complete(token, x => x.DepartmentName = name), CancellationToken.None);
+            var speciality = await BuildComplete().Handle(Complete(token, x => { x.DepartmentName = "Ayurveda"; x.CustomSpecialities = new List<string> { name }; }), CancellationToken.None);
+
+            Assert.That(department.Success, Is.False);
+            Assert.That(speciality.Success, Is.False);
+            Assert.That(await _context.Users.CountAsync(), Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task Complete_MoreThanTenSpecialities_IsRefused()
+        {
+            await SeedRoles();
+            await SeedPractice();
+            var token = await VerifiedToken();
+
+            var r = await BuildComplete().Handle(Complete(token, x =>
+            {
+                x.DepartmentName = "Ayurveda";
+                x.CustomSpecialities = Enumerable.Range(1, 11).Select(i => $"Speciality {i}").ToList();
+            }), CancellationToken.None);
+
+            Assert.That(r.Success, Is.False);
+        }
+
         // ---------- complete ----------
 
         private SignupCompleteHandler BuildComplete()
