@@ -26,6 +26,20 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public void Parse_V3Share_ReadsTheCounterFromMetaDataContext()
+        {
+            var p = Parse(@"{
+                ""intent"": ""PROFILE_SHARE"",
+                ""metaData"": { ""hipId"": ""IN1010001608"", ""context"": ""COUNTER-1"", ""hprId"": """" },
+                ""profile"": { ""patient"": { ""abhaNumber"": ""91-4437-8553-1643"", ""abhaAddress"": ""asha@sbx"", ""name"": ""Asha Verma"", ""gender"": ""F"", ""yearOfBirth"": ""1990"", ""phoneNumber"": ""9876543210"" } }
+            }");
+
+            Assert.That(p.HipId, Is.EqualTo("IN1010001608"));
+            Assert.That(p.CounterId, Is.EqualTo("COUNTER-1"));
+            Assert.That(p.AbhaAddress, Is.EqualTo("asha@sbx"));
+        }
+
+        [Test]
         public void Parse_NestedLegacyShape_ReadsPatientProfileAndFacility()
         {
             var p = Parse(@"{
