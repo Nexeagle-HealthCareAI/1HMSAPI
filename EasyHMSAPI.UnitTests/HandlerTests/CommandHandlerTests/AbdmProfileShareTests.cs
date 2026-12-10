@@ -214,6 +214,40 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task Get_OnlyTheScanThatCreatedThePatient_IsMarkedRegisteredByScan()
+        {
+            var at = DateTime.UtcNow;
+            _context.PatientRegistrations.Add(NewPatient("PTID00000005", "Asha Verma", "91-1234-5678-9012"));
+            _context.AbdmProfileShares.Add(Share("C1", at, "PTID00000005", "2"));
+            _context.AbdmProfileShares.Add(Share("C2", at.AddSeconds(55), "PTID00000005", "1"));
+            await _context.SaveChangesAsync();
+
+            var result = await new GetAbdmProfileSharesHandler(_context)
+                .Handle(new GetAbdmProfileSharesRequestModel { HospitalId = _hospitalId }, CancellationToken.None);
+
+            Assert.That(result.Items.Single(i => i.CounterId == "C1").RegisteredByScan, Is.True);
+            var second = result.Items.Single(i => i.CounterId == "C2");
+            Assert.That(second.RegisteredByScan, Is.False);
+            Assert.That(second.ExistingPatientId, Is.EqualTo("PTID00000005"));
+        }
+
+        private AbdmProfileShare Share(string counter, DateTime receivedAt, string patientId, string token) => new()
+        {
+            ProfileShareId = Guid.NewGuid(),
+            HospitalId = _hospitalId,
+            HipId = "IN3410000260",
+            CounterId = counter,
+            RequestId = Guid.NewGuid().ToString(),
+            AbhaNumber = "91-1234-5678-9012",
+            AbhaAddress = "asha@sbx",
+            FullName = "Asha Verma",
+            ReceivedAt = receivedAt,
+            PatientId = patientId,
+            TokenNumber = token,
+            TokenExpiresAt = receivedAt.AddHours(1)
+        };
+
+        [Test]
         public async Task Handle_MarksHandled_AndKeepsAbhaAccountOnRecord()
         {
             await RecordHandler().Handle(new RecordAbdmProfileShareRequestModel { RawBody = Body, HeaderRequestId = "REQ-1" }, CancellationToken.None);

@@ -66,6 +66,17 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     .Select(g => new { PatientId = g.Key, At = g.Min(p => p.RegisteredAt) })
                     .ToDictionaryAsync(x => x.PatientId, x => x.At, cancellationToken);
 
+            // Only the first scan for a patient can have registered them; a later scan (another counter,
+            // or the same counter after the token ran out) finds them already on record, so it is a
+            // returning patient even when it comes within a minute of the registration.
+            var firstScanAt = scanPatientIds.Count == 0
+                ? new Dictionary<string, DateTime>()
+                : await _context.AbdmProfileShares.AsNoTracking()
+                    .Where(x => x.HospitalId == request.HospitalId && x.PatientId != null && scanPatientIds.Contains(x.PatientId))
+                    .GroupBy(x => x.PatientId!)
+                    .Select(g => new { PatientId = g.Key, At = g.Min(x => x.ReceivedAt) })
+                    .ToDictionaryAsync(x => x.PatientId, x => x.At, cancellationToken);
+
             var items = shares.Select(s =>
             {
                 (string PatientId, string? Name) match = default;
@@ -73,7 +84,9 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 var registeredByScan = s.PatientId != null
                     && registeredAt.TryGetValue(s.PatientId, out var at)
                     && at is { } regAt
-                    && regAt >= s.ReceivedAt.AddMinutes(-1);
+                    && regAt >= s.ReceivedAt.AddMinutes(-1)
+                    && firstScanAt.TryGetValue(s.PatientId, out var first)
+                    && s.ReceivedAt <= first;
                 return new AbdmProfileShareItem
                 {
                     ProfileShareId = s.ProfileShareId,
