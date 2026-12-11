@@ -38,7 +38,7 @@ namespace EasyHMSAPI.Application.Services.Fhir
     public sealed record FhirDischarge(
         string? ChiefComplaint, string? History, string? CourseInHospital, string? Procedures, string? FinalDiagnosis,
         string? Icd10Code, string? Icd10Name, string? ConditionAtDischarge, string? FollowUp, string? Diet, string? Activity,
-        IReadOnlyList<FhirMedicine> Medicines);
+        IReadOnlyList<FhirMedicine> Medicines, DateTime? AdmittedUtc = null);
 
     public sealed record FhirVitals(decimal? Systolic, decimal? Diastolic, decimal? Pulse, decimal? TempC, decimal? Spo2,
         decimal? RespiratoryRate, decimal? HeightCm, decimal? WeightKg, decimal? Bmi)
@@ -146,7 +146,10 @@ namespace EasyHMSAPI.Application.Services.Fhir
             encounter["status"] = "finished";
             encounter["class"] = new JsonObject { ["system"] = "http://terminology.hl7.org/CodeSystem/v3-ActCode", ["code"] = "IMP", ["display"] = "inpatient encounter" };
             encounter["subject"] = bundle.PatientReference();
-            encounter["period"] = new JsonObject { ["end"] = Instant(context.WhenUtc) };
+            // The stay runs from admission to discharge. The PHR app shows the start as the visit date,
+            // and read 1 Jan 0001 when only the end was sent (M2 evidence, 10 Dec 2026).
+            var admitted = discharge.AdmittedUtc is { } a && a > DateTime.MinValue && a <= context.WhenUtc ? a : context.WhenUtc;
+            encounter["period"] = new JsonObject { ["start"] = Instant(admitted), ["end"] = Instant(context.WhenUtc) };
             bundle.SetEncounter(bundle.Add(encounter));
 
             if (!string.IsNullOrWhiteSpace(discharge.ChiefComplaint))
