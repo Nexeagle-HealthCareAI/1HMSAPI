@@ -1,0 +1,39 @@
+{
+  "side": "provider",
+  "target": {"repo": "1HMSAPI (with 1HMSDatabase, 1HMSWeb)", "branch": "feature/nhcx", "base": "develop 76f994a"},
+  "stack": {
+    "api": ".NET 8, ASP.NET Core controllers, MediatR handlers, EF Core 9 on SQL Server, no repository layer",
+    "schema": "owned by 1HMSDatabase (idempotent T-SQL migrations plus rollbacks); no EF migrations",
+    "jobs": "BackgroundService hosted services in EasyHMSAPI.Api/BackgroundServices",
+    "config": "appsettings.json, appsettings.{Env}.json, untracked .local.json, environment variables",
+    "tests": "NUnit 4 with EF InMemory (EasyHMSAPI.UnitTests); CI does not run them",
+    "web": "React 18 + Vite + TypeScript, shadcn/Radix/Tailwind, zustand, TanStack Query; nav in src/components/layout/MainLayout.tsx, route guards in src/config/boardAccess.ts"
+  },
+  "nhcx_scan": {"hits": "none: no x-hcx-, nhcx or JWE code before this branch", "result": "greenfield for A, C, F and G"},
+  "abdm": {
+    "present": true,
+    "m1": true,
+    "m1_files": ["EasyHMSAPI.Application/Services/Implementations/AbdmAbhaService.cs", "AbdmGatewayService.cs (session token cache Abdm:AccessToken)"],
+    "facility": "AbdmFacility (in Entities/AbdmProfileShare.cs) holds HipId per hospital: the HFR id",
+    "abha": "Patient ABHA number on AbhaAccount and the patient record; lookup by digits",
+    "m2_records": "AbdmCareContext, FHIR builders under Services/Fhir (AbdmFhir.cs, AbdmPdf.cs) for all 8 HI types",
+    "reused": "M1 and the ABDM session are reused; A19 and the S13 to S15 ABHA additions are not built"
+  },
+  "domain": {
+    "admission": "Admission with AdmissionCoverage (PayerType CASH/TPA/SCHEME, PayerName, PolicyOrBeneficiaryNo, PreAuthNo, PackageCode, SanctionedAmount, StatusCode PENDING/APPROVED/QUERIED/REJECTED/ENHANCED, claim and enhancement times)",
+    "billing": "Billing/Charge/Payment, ChargeMasterPayerRate, GetDischargeTpaSplit, IRDAI discharge clocks",
+    "practitioner": "Doctor (Qualification, MedicalCouncil, RegistrationYear, IsRegistrationVerified); no HPR id column yet (D2 gap)"
+  },
+  "components": {
+    "type-ahead": "shadcn Command/Popover (patient search)",
+    "select": "shadcn Select", "table": "shadcn Table", "chip": "shadcn Badge", "card": "shadcn Card",
+    "accordion": "shadcn Accordion", "dialog": "shadcn Dialog", "date picker": "shadcn Calendar in Popover",
+    "file input": "native input type=file (mediaUploadApi.ts)", "toast": "sonner/useToast", "tabs with a dot": "shadcn Tabs with a badge dot"
+  },
+  "items": [
+    {"spec": "G1-G10", "status": "built in phase 1 on this branch"},
+    {"spec": "G11", "status": "missing; phase 3"},
+    {"spec": "A*", "status": "missing"}, {"spec": "C1", "status": "stub door (answers unmatched)"}, {"spec": "C2-C10", "status": "missing"},
+    {"spec": "F*", "status": "missing"}, {"spec": "D9-D33", "status": "missing"}, {"spec": "S*", "status": "missing (designed on the canvas)"}
+  ]
+}

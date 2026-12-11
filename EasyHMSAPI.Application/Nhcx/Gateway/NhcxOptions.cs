@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+
+namespace EasyHMSAPI.Application.Nhcx.Gateway
+{
+    /// <summary>
+    /// The NHCX gateway configuration (spec G2), read from the "Nhcx" section of appsettings and
+    /// environment variables (Nhcx__Participant__ClientSecret and so on). Secrets never sit in the
+    /// repository: the client secret and the private key come from the environment or a key file.
+    /// </summary>
+    [ExcludeFromCodeCoverage]
+    public sealed class NhcxOptions
+    {
+        public const string Section = "Nhcx";
+
+        /// <summary>false leaves the gateway closed: sends are refused and the inbound routes answer 202 "unmatched".</summary>
+        public bool Enabled { get; set; }
+
+        /// <summary>sandbox or production; picks the default URL table.</summary>
+        public string Env { get; set; } = "sandbox";
+
+        /// <summary>How NHCX reaches this application, the value registered as the participant's endpoint_url.</summary>
+        public string? PublicUrl { get; set; }
+
+        public NhcxParticipantOptions Participant { get; set; } = new();
+
+        /// <summary>Extra hosted identities; blank credentials or key inherit the default participant's.</summary>
+        public List<NhcxParticipantOptions> Participants { get; set; } = new();
+
+        /// <summary>Take in messages for participant codes this gateway does not list, when a held key opens them.</summary>
+        public bool Guests { get; set; }
+
+        public NhcxLedgerOptions Ledger { get; set; } = new();
+        public NhcxCertOptions Certs { get; set; } = new();
+        public NhcxAuthOptions Auth { get; set; } = new();
+        public NhcxUrlOptions Urls { get; set; } = new();
+
+        /// <summary>X-CM-ID on the session call; sbx in the sandbox, abdm in production.</summary>
+        public string? CmId { get; set; }
+
+        public int OutboundTimeoutSeconds { get; set; } = 30;
+
+        /// <summary>Body cap on the NHCX-facing routes. A package master reply is about 45 MB.</summary>
+        public long MaxBodyBytes { get; set; } = 104_857_600;
+
+        public bool IsProduction => string.Equals(Env?.Trim(), "production", StringComparison.OrdinalIgnoreCase);
+
+        public string EffectiveCmId => !string.IsNullOrWhiteSpace(CmId) ? CmId!.Trim() : (IsProduction ? "abdm" : "sbx");
+
+        public bool RefusesSelfKey => Certs.RefuseSelfKey ?? IsProduction;
+
+        /// <summary>The URL table of CORE.md section 1. Production URLs are never made by swapping sandbox host names.</summary>
+        public string NhcxUrl => Pick(Urls.Nhcx, IsProduction ? null : "https://apisbx.abdm.gov.in/hcx/v1");
+        public string ParticipantUrl => Pick(Urls.Participant, IsProduction
+            ? "https://apisprod.nha.gov.in/pmjay/hcx/participanthcxservice"
+            : "https://apisbx.abdm.gov.in/pmjay/sbxhcx/participanthcxservice");
+        public string SessionsUrl => Pick(Urls.Sessions, IsProduction
+            ? "https://live.abdm.gov.in/api/hiecm/gateway/v3/sessions"
+            : "https://dev.abdm.gov.in/api/hiecm/gateway/v3/sessions");
+
+        private static string Pick(string? configured, string? fallback)
+            => !string.IsNullOrWhiteSpace(configured) ? configured!.Trim() : (fallback ?? string.Empty);
+    }
+
+    [ExcludeFromCodeCoverage]
+    public sealed class NhcxParticipantOptions
+    {
+        public string ParticipantId { get; set; } = string.Empty;
+        public string? Name { get; set; }
+        /// <summary>Blank on the default participant means the 1HMS ABDM client id (Abdm:ABDM_ClientId_Dev / _Prod) and its session.</summary>
+        public string? ClientId { get; set; }
+        public string? ClientSecret { get; set; }
+        /// <summary>The active RSA private key: PEM, base64 of PEM, or @/path/to/key.pem.</summary>
+        public string? PrivateKey { get; set; }
+        /// <summary>The key kept after a rotation, tried after the active key on inbound messages.</summary>
+        public string? PreviousPrivateKey { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    public sealed class NhcxLedgerOptions
+    {
+        public bool Enabled { get; set; } = true;
+        /// <summary>Days of ledger rows kept; 0 keeps everything.</summary>
+        public int RetentionDays { get; set; } = 90;
+        public bool StoreBodies { get; set; } = true;
+    }
+
+    [ExcludeFromCodeCoverage]
+    public sealed class NhcxCertOptions
+    {
+        public int CacheHours { get; set; } = 24;
+        /// <summary>Unset: true in production, false in the sandbox.</summary>
+        public bool? RefuseSelfKey { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    public sealed class NhcxAuthOptions
+    {
+        /// <summary>sessions (JSON to the HIECM sessions endpoint) or get-session (form post to the registry).</summary>
+        public string Mode { get; set; } = "sessions";
+        public int TokenTtlSeconds { get; set; } = 1200;
+    }
+
+    [ExcludeFromCodeCoverage]
+    public sealed class NhcxUrlOptions
+    {
+        public string? Nhcx { get; set; }
+        public string? Participant { get; set; }
+        public string? Sessions { get; set; }
+    }
+}

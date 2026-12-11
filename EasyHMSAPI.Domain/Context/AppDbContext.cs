@@ -175,6 +175,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<AbhaAccount> AbhaAccount { get; set; }
         public DbSet<AbhaConsent> AbhaConsent { get; set; }
         public DbSet<AbdmProfileShare> AbdmProfileShares { get; set; }
+        public DbSet<NhcxLedgerEntry> NhcxLedger { get; set; }
         public DbSet<MagicLoginToken> MagicLoginTokens { get; set; }
         public DbSet<AbdmFacility> AbdmFacilities { get; set; }
         public DbSet<AbdmExchange> AbdmExchanges { get; set; }
@@ -1249,6 +1250,18 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(s => s.ReceivedAt).HasColumnType("datetime2(3)");
                 entity.Property(s => s.HandledAt).HasColumnType("datetime2(3)");
                 entity.Property(s => s.TokenExpiresAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<NhcxLedgerEntry>(entity =>
+            {
+                entity.ToTable("NhcxLedger");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).HasColumnType("char(8)");
+                entity.Property(e => e.CreatedAt).HasColumnType("datetimeoffset(3)");
+                entity.Property(e => e.Day).HasColumnType("date");
+                entity.HasIndex(e => new { e.Direction, e.ApiCallId });
+                entity.HasIndex(e => e.CorrelationId);
+                entity.HasIndex(e => e.Day);
             });
 
             modelBuilder.Entity<MagicLoginToken>(entity =>

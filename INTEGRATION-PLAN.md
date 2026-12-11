@@ -1,0 +1,46 @@
+# NHCX integration plan (provider side)
+
+Cashless insurance claims from 1HMS through the National Health Claims Exchange: policy search, eligibility, the
+insurer's package master, pre-authorisation, queries, claim, reprocess and payment, for private insurers and PMJAY.
+Built with NHA's `nhcx-full` skill, version 1.17.2 (NHCX package commit 66fba99, checksums verified). Plan files
+are in `nhcx-plan/`; the screens are drawn on the "1HMS Claims (NHCX) screens" design canvas.
+
+**Where it stands (11 Dec 2026):** phase 1 done on `feature/nhcx`, 1 of 11 phases (9 %).
+
+## Decisions
+
+The 18 desk questions of the skill (L1.A) are still open, so `nhcx-plan/plan.json` records the skill's defaults,
+each flagged. Two of them were proposed differently in chat and drawn that way on the design: withdraw an approved
+pre-authorisation after 72 hours with no admission, and check for payer replies every 60 seconds. Both wait for
+confirmation. Settled by the integrator: the claims settings live under Claims, not the 1HMS Settings rail; every
+screen is plain and usable by anyone, with no AI logo or imagery.
+
+## Phases
+
+| # | Phase | Status | Exit condition | Evidence |
+|---|---|---|---|---|
+| 1 | Foundation: the in-process gateway (G1 to G10), settings, inbound door wired to a stub C1 that answers `unmatched` | done | gateway sends and receives in dry-run tests; inbound door answers 202 | 35 NHCX unit tests pass; `create_nhcx_ledger_2026_12.sql` |
+| 2 | Data: claim and leg tables (D9, D10, D13, D18 to D21, D23, D24, D29, D30), D1 to D3 field changes, the real C1 dispatch and the message archive | pending | C1 routes a delivered reply to its leg by correlation id | |
+| 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its nightly refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | pending | settings page shows the registry record and certificate verdicts | |
+| 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | pending | T3 policy search and eligibility passes against the sandbox | |
+| 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | pending | T4 plan and authorisation requirements pass | |
+| 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | pending | T5 to T9 pass | |
+| 7 | Payer communication: A7, C9, F11, F12, D23, S10 | pending | T7 query answered passes | |
+| 8 | Claim: A5, C6, D20, S11 | pending | T10 and T12 pass | |
+| 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | pending | T11 passes | |
+| 10 | Patient and practitioner field changes: HPR id and qualification on doctors (D2), ABHA lookups (S13 to S16) | pending | doctors carry an HPR id for the care team | |
+| 11 | Navigation: the Claims entry in the side rail, Claims settings inside it | pending | the desk reaches every claims screen from the rail | |
+
+Then the end-to-end tests (L8): T3 to T12 for private insurers, T13 to T19 for PMJAY, each through the screens and
+from the command line, against the NHCX sandbox.
+
+## Before the sandbox tests
+
+- NHCX participant for GLISAN Hospital in the sandbox: `participant/create` with the ABDM sandbox client id, giving
+  the participant code, the encryption certificate and the endpoint URL `https://1hms-dev-api.nexeagle.com/nhcx/in`.
+- The private key that matches that certificate, set on the Dev VM as `Nhcx__Participant__PrivateKey` (or a key file
+  outside the repository), never committed.
+- `Nhcx__Enabled=true` and `Nhcx__Participant__ParticipantId` on the Dev VM.
+- Caddy and nginx body limits on the API host raised to 100 MB for `/nhcx/in/*` (a PMJAY package master is about 45 MB).
+- Production: the callback must be HTTPS (TLS 1.2+) on a domain hosted in India, with NHCX's three addresses
+  (3.109.99.210, 13.126.152.0, 13.200.129.223) allowed in.

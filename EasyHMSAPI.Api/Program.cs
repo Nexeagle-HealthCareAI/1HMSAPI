@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Nhcx.Gateway;
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.Helpers.Implementations;
 using EasyHMSAPI.Application.Helpers.Interfaces;
@@ -277,6 +278,10 @@ builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.VisitMessage
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.UnclaimedDoctorsBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmHiuSweepBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmAutoLinkBackgroundService>();
+// NHCX (National Health Claims Exchange): the in-process gateway (send, receive, ledger) and its token and pruning loop.
+// Closed unless Nhcx:Enabled is true and the participant code, credentials and private key are set.
+builder.Services.AddNhcxGateway(builder.Configuration);
+builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.NhcxGatewayBackgroundService>();
 // ABDM M1: ABHA creation (Aadhaar-OTP) + existing-ABHA login (Mobile/Aadhaar-OTP).
 // Own client with a 30 s timeout: the default 100 s turned a dead ABDM endpoint into a 100 s hang
 // at the counter. 30 s still leaves room for Aadhaar OTP calls, which go through UIDAI.

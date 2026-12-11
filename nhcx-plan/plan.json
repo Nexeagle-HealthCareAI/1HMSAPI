@@ -1,0 +1,33 @@
+{
+  "decisions": {
+    "claim.registrationRequired": {"value": "required", "source": "default", "flag": "unanswered"},
+    "claim.captureMemberId": {"value": "yes", "source": "default", "flag": "unanswered"},
+    "plan.trigger": {"value": "automatic on case creation, reuse a ready plan of the same policy", "source": "default", "flag": "unanswered"},
+    "plan.refresh": {"value": "manual", "source": "default", "flag": "unanswered"},
+    "plan.scope": {"value": "once per payer and policy, reused", "source": "default", "flag": "unanswered"},
+    "plan.fields": {"value": "all of F5", "source": "default", "flag": "unanswered"},
+    "preauth.benefitsFirst": {"value": "offered", "source": "default", "flag": "unanswered"},
+    "preauth.authRequirementsFirst": {"value": "offered", "source": "default", "flag": "unanswered"},
+    "preauth.admission": {"value": "before admission allowed; admission linked on the Claim tab, found by ABHA", "source": "default", "flag": "unanswered"},
+    "preauth.autoCancelHours": {"value": 0, "source": "default", "flag": "unanswered; 72 was proposed in chat and drawn on the design, not yet confirmed"},
+    "preauth.queryMode": {"value": "from the payer adapter", "source": "skill"},
+    "documents.additional": {"value": "yes", "source": "default", "flag": "unanswered"},
+    "documents.aadhaar": {"value": "where the payer wants it", "source": "default", "flag": "unanswered"},
+    "verification.biometric": {"value": "where the payer requires it", "source": "default", "flag": "unanswered"},
+    "claim.admissionRequired": {"value": "yes", "source": "default", "flag": "unanswered"},
+    "claim.dischargeIntimation": {"value": "no", "source": "default", "flag": "unanswered"},
+    "claim.dischargeStep": {"value": "where-payer-requires", "source": "default", "flag": "unanswered"},
+    "responses.check": {"value": "manual (Refresh button)", "source": "default", "flag": "unanswered; polling every 60 s was proposed in chat and drawn on the design, not yet confirmed"},
+    "payer.letters": {"value": "all", "source": "default", "flag": "unanswered"},
+    "ui.settingsLocation": {"value": "Claims > Settings, not the 1HMS Settings rail item", "source": "integrator", "quote": "keep setting inside in claim only"},
+    "ui.plainLanguage": {"value": "screens usable by anyone, plain words, large targets, no AI logo or imagery", "source": "integrator", "quote": "screen should be easy to use by anyone and but no ai logo or anything"}
+  },
+  "corrections": [
+    {"spec": "G9", "choice": "ledger kept in the 1HMS SQL Server database (table NhcxLedger) instead of files", "marker": "REF", "why": "1HMS runs in Docker on two VMs; a database ledger is shared by every instance and survives container rebuilds (G9 database recipe, sp_getapplock as the per-day lock)"},
+    {"spec": "G2", "choice": "configuration from appsettings section Nhcx and environment variables (Nhcx__Participant__ClientSecret, Nhcx__Participant__PrivateKey) instead of a separate config file", "marker": "REF", "why": "1HMS convention: appsettings, then .{Env}.json, then env vars"},
+    {"spec": "G3", "choice": "a participant whose client id is the 1HMS ABDM client (or left blank) borrows the ABDM module's session token through IAbdmGatewayService", "why": "one client id holds one session across the application (SCAFFOLDING 4a)"},
+    {"spec": "G5", "choice": "normalize_code matches the @hcx suffix case-insensitively", "marker": "REF", "why": "so 123@HCX is not spelled 123@HCX@hcx"},
+    {"spec": "G1", "choice": "inbound routes /in/{path}, /v1/{path} and /nhcx/in/{path}; health /healthz, /in/healthz, /nhcx/in/healthz, /readyz", "marker": "REF", "why": "register endpoint_url as https://<api host>/nhcx/in so the door has its own prefix on the shared API host"},
+    {"spec": "G11", "choice": "startup checks (registry record, own certificate, endpoint probe) deferred to phase 3 with the settings page", "why": "they report into S19"}
+  ]
+}
