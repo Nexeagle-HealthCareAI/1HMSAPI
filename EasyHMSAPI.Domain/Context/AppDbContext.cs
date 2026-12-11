@@ -69,6 +69,9 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<PublicPatientAuth> PublicPatientAuths { get; set; }
         public DbSet<PendingSignup> PendingSignups { get; set; }
         public DbSet<PendingSignupSend> PendingSignupSends { get; set; }
+        public DbSet<PendingContactChange> PendingContactChanges { get; set; }
+        public DbSet<UserContactChangeLog> UserContactChangeLogs { get; set; }
+        public DbSet<UserTokenRevocation> UserTokenRevocations { get; set; }
         public DbSet<WebsiteVisit> WebsiteVisits { get; set; }
         public DbSet<AnalyticsEvent> AnalyticsEvents { get; set; }
         public DbSet<HospitalLead> HospitalLeads { get; set; }
@@ -1668,6 +1671,47 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(e => e.MobileNumber).HasMaxLength(20);
                 entity.Property(e => e.SentAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
                 entity.HasIndex(e => new { e.MobileNumber, e.SentAt });
+            });
+
+            // Own mobile/e-mail change with OTP (create_pending_contact_changes_2026_12.sql).
+            modelBuilder.Entity<PendingContactChange>(entity =>
+            {
+                entity.ToTable("PendingContactChanges");
+                entity.HasKey(e => new { e.UserId, e.Channel });
+                entity.Property(e => e.Channel).HasMaxLength(10);
+                entity.Property(e => e.NewValue).HasMaxLength(256);
+                entity.Property(e => e.NewOtpHash).HasMaxLength(100);
+                entity.Property(e => e.CurrentOtpHash).HasMaxLength(100);
+                entity.Property(e => e.NewOtpExpireAt).HasColumnType("datetime2(3)");
+                entity.Property(e => e.CurrentOtpExpireAt).HasColumnType("datetime2(3)");
+                entity.Property(e => e.LockedUntil).HasColumnType("datetime2(3)");
+                entity.Property(e => e.LastSentAt).HasColumnType("datetime2(3)");
+                entity.Property(e => e.SendWindowStart).HasColumnType("datetime2(3)");
+                entity.Property(e => e.CreatedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
+                // Concurrency token: of parallel confirm attempts only one saves, so the 5-guess lock holds.
+                entity.Property(e => e.UpdatedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()").IsConcurrencyToken();
+            });
+
+            modelBuilder.Entity<UserContactChangeLog>(entity =>
+            {
+                entity.ToTable("UserContactChangeLog");
+                entity.HasKey(e => e.LogId);
+                entity.Property(e => e.LogId).ValueGeneratedOnAdd();
+                entity.Property(e => e.Channel).HasMaxLength(10);
+                entity.Property(e => e.OldValue).HasMaxLength(256);
+                entity.Property(e => e.NewValue).HasMaxLength(256);
+                entity.Property(e => e.Method).HasMaxLength(30);
+                entity.Property(e => e.ChangedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
+                entity.HasIndex(e => new { e.UserId, e.ChangedAt });
+            });
+
+            modelBuilder.Entity<UserTokenRevocation>(entity =>
+            {
+                entity.ToTable("UserTokenRevocations");
+                entity.HasKey(e => e.UserId);
+                entity.Property(e => e.Reason).HasMaxLength(60);
+                entity.Property(e => e.ValidAfter).HasColumnType("datetime2(3)");
+                entity.Property(e => e.UpdatedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
             });
 
             modelBuilder.Entity<WebsiteVisit>(entity =>
