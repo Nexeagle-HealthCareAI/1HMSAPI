@@ -176,6 +176,18 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<AbhaConsent> AbhaConsent { get; set; }
         public DbSet<AbdmProfileShare> AbdmProfileShares { get; set; }
         public DbSet<NhcxLedgerEntry> NhcxLedger { get; set; }
+        public DbSet<NhcxFacility> NhcxFacilities { get; set; }
+        public DbSet<NhcxCounter> NhcxCounters { get; set; }
+        public DbSet<NhcxClaim> NhcxClaims { get; set; }
+        public DbSet<NhcxClaimPlan> NhcxClaimPlans { get; set; }
+        public DbSet<NhcxClaimAuth> NhcxClaimAuths { get; set; }
+        public DbSet<NhcxClaimPreauth> NhcxClaimPreauths { get; set; }
+        public DbSet<NhcxClaimPredetermination> NhcxClaimPredeterminations { get; set; }
+        public DbSet<NhcxClaimSubmission> NhcxClaimSubmissions { get; set; }
+        public DbSet<NhcxClaimPayment> NhcxClaimPayments { get; set; }
+        public DbSet<NhcxClaimQuery> NhcxClaimQueries { get; set; }
+        public DbSet<NhcxClaimAdjudication> NhcxClaimAdjudications { get; set; }
+        public DbSet<NhcxClaimEnquiry> NhcxClaimEnquiries { get; set; }
         public DbSet<MagicLoginToken> MagicLoginTokens { get; set; }
         public DbSet<AbdmFacility> AbdmFacilities { get; set; }
         public DbSet<AbdmExchange> AbdmExchanges { get; set; }
@@ -1262,6 +1274,98 @@ namespace EasyHMSAPI.Domain.Context
                 entity.HasIndex(e => new { e.Direction, e.ApiCallId });
                 entity.HasIndex(e => e.CorrelationId);
                 entity.HasIndex(e => e.Day);
+            });
+
+            modelBuilder.Entity<NhcxFacility>(entity =>
+            {
+                entity.ToTable("NhcxFacility");
+                entity.HasKey(e => e.HospitalId);
+                entity.Property(e => e.UpdatedAt).HasColumnType("datetime2(3)");
+            });
+            modelBuilder.Entity<NhcxCounter>(entity => { entity.ToTable("NhcxCounter"); entity.HasKey(e => e.Name); });
+            modelBuilder.Entity<NhcxClaim>(entity =>
+            {
+                entity.ToTable("NhcxClaim");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.ExternalId).IsUnique();
+                entity.HasIndex(e => e.ClaimNo).IsUnique();
+                entity.HasIndex(e => e.CorrelationId);
+                entity.HasIndex(e => new { e.HospitalId, e.Provisional, e.Id });
+                entity.Property(e => e.AllowedAmount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.UsedAmount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.PreauthTotal).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.PlanPeriodStart).HasColumnType("date");
+                entity.Property(e => e.PlanPeriodEnd).HasColumnType("date");
+                entity.Property(e => e.AdmissionDate).HasColumnType("date");
+                entity.Property(e => e.ExpectedDischargeDate).HasColumnType("date");
+            });
+            modelBuilder.Entity<NhcxClaimPlan>(entity =>
+            {
+                entity.ToTable("NhcxClaimPlan");
+                entity.HasIndex(e => e.ClaimId).IsUnique();
+                entity.HasIndex(e => e.CorrelationId);
+                entity.Property(e => e.SumInsured).HasColumnType("decimal(18,2)");
+            });
+            modelBuilder.Entity<NhcxClaimAuth>(entity =>
+            {
+                entity.ToTable("NhcxClaimAuth");
+                entity.HasIndex(e => e.ClaimId).IsUnique();
+                entity.HasIndex(e => e.CorrelationId);
+            });
+            modelBuilder.Entity<NhcxClaimPreauth>(entity =>
+            {
+                entity.ToTable("NhcxClaimPreauth");
+                entity.HasIndex(e => e.ClaimId).IsUnique();
+                entity.HasIndex(e => e.CorrelationId);
+                entity.HasIndex(e => e.CancelCorrelationId);
+                foreach (var p in new[] { nameof(NhcxClaimPreauth.ApprovedAmount), nameof(NhcxClaimPreauth.EligibleAmount), nameof(NhcxClaimPreauth.SubmittedAmount), nameof(NhcxClaimPreauth.RequestedAmount) })
+                    entity.Property(p).HasColumnType("decimal(18,2)");
+            });
+            modelBuilder.Entity<NhcxClaimPredetermination>(entity =>
+            {
+                entity.ToTable("NhcxClaimPredetermination");
+                entity.HasIndex(e => e.CorrelationId);
+                entity.Property(e => e.AllowedAmount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.RequestedAmount).HasColumnType("decimal(18,2)");
+            });
+            modelBuilder.Entity<NhcxClaimSubmission>(entity =>
+            {
+                entity.ToTable("NhcxClaimSubmission");
+                entity.HasIndex(e => e.ClaimId).IsUnique();
+                entity.HasIndex(e => e.CorrelationId);
+                entity.Property(e => e.DischargeDate).HasColumnType("datetime2(0)");
+                entity.Property(e => e.SurgeryDate).HasColumnType("datetime2(0)");
+                foreach (var p in new[] { nameof(NhcxClaimSubmission.ApprovedAmount), nameof(NhcxClaimSubmission.EligibleAmount), nameof(NhcxClaimSubmission.SubmittedAmount), nameof(NhcxClaimSubmission.RequestedAmount), nameof(NhcxClaimSubmission.DischargeApprovedAmount) })
+                    entity.Property(p).HasColumnType("decimal(18,2)");
+            });
+            modelBuilder.Entity<NhcxClaimPayment>(entity =>
+            {
+                entity.ToTable("NhcxClaimPayment");
+                entity.HasIndex(e => e.ClaimId);
+                entity.HasIndex(e => e.CorrelationId).IsUnique().HasFilter("[CorrelationId] IS NOT NULL");
+                entity.HasIndex(e => e.AckCorrelationId);
+                entity.Property(e => e.PaymentDate).HasColumnType("date");
+                entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            });
+            modelBuilder.Entity<NhcxClaimQuery>(entity =>
+            {
+                entity.ToTable("NhcxClaimQuery");
+                entity.HasIndex(e => e.ClaimId);
+                entity.HasIndex(e => e.CorrelationId).IsUnique().HasFilter("[CorrelationId] IS NOT NULL");
+                entity.HasIndex(e => e.ReplyCorrelationId);
+            });
+            modelBuilder.Entity<NhcxClaimAdjudication>(entity =>
+            {
+                entity.ToTable("NhcxClaimAdjudication");
+                entity.HasIndex(e => e.ClaimId);
+                entity.HasIndex(e => e.CorrelationId);
+            });
+            modelBuilder.Entity<NhcxClaimEnquiry>(entity =>
+            {
+                entity.ToTable("NhcxClaimEnquiry");
+                entity.HasIndex(e => e.ClaimId);
+                entity.HasIndex(e => e.CorrelationId);
+                entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
             });
 
             modelBuilder.Entity<MagicLoginToken>(entity =>

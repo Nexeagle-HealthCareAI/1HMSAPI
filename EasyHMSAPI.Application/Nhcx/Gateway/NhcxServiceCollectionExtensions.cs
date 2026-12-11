@@ -44,7 +44,11 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             configuration.GetSection(NhcxOptions.Section).Bind(options);
             services.AddSingleton(options);
             services.AddHttpClient(HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(Math.Max(5, options.OutboundTimeoutSeconds)));
-            services.TryAddScoped<INhcxCallbackDoor, NhcxPendingCallbackDoor>();
+            // C1: the callback door, and the message archive (off unless Nhcx:Archive:Dir is set).
+            services.AddSingleton(sp => new EasyHMSAPI.Application.Nhcx.Claims.NhcxArchive(
+                configuration["Nhcx:Archive:Dir"], sp.GetRequiredService<ILoggerFactory>().CreateLogger("Nhcx")));
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxCallbackDoor>();
+            services.AddScoped<INhcxCallbackDoor>(sp => sp.GetRequiredService<EasyHMSAPI.Application.Nhcx.Claims.NhcxCallbackDoor>());
             services.AddSingleton<INhcxSharedSession, AbdmModuleSharedSession>();
             services.AddSingleton(sp =>
             {

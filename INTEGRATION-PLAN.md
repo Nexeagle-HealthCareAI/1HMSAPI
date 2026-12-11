@@ -5,7 +5,7 @@ insurer's package master, pre-authorisation, queries, claim, reprocess and payme
 Built with NHA's `nhcx-full` skill, version 1.17.2 (NHCX package commit 66fba99, checksums verified). Plan files
 are in `nhcx-plan/`; the screens are drawn on the "1HMS Claims (NHCX) screens" design canvas.
 
-**Where it stands (11 Dec 2026):** phase 1 done on `feature/nhcx`, 1 of 11 phases (9 %).
+**Where it stands (11 Dec 2026):** phases 1 and 2 done on `feature/nhcx`, 2 of 11 phases (18 %).
 
 ## Decisions
 
@@ -20,7 +20,7 @@ screen is plain and usable by anyone, with no AI logo or imagery.
 | # | Phase | Status | Exit condition | Evidence |
 |---|---|---|---|---|
 | 1 | Foundation: the in-process gateway (G1 to G10), settings, inbound door wired to a stub C1 that answers `unmatched` | done | gateway sends and receives in dry-run tests; inbound door answers 202 | 35 NHCX unit tests pass; `create_nhcx_ledger_2026_12.sql` |
-| 2 | Data: claim and leg tables (D9, D10, D13, D18 to D21, D23, D24, D29, D30), D1 to D3 field changes, the real C1 dispatch and the message archive | pending | C1 routes a delivered reply to its leg by correlation id | |
+| 2 | Data: claim and leg tables (D9, D10, D13, D18 to D21, D23, D24, D29, D30), D1 to D3 field changes, the real C1 dispatch and the message archive | done | C1 routes a delivered reply to its leg by correlation id | 17 more NHCX unit tests (52 in all) pass; `create_nhcx_claims_2026_12.sql`; C2 to C10 answer `unmatched` until their phase builds them |
 | 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its nightly refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | pending | settings page shows the registry record and certificate verdicts | |
 | 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | pending | T3 policy search and eligibility passes against the sandbox | |
 | 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | pending | T4 plan and authorisation requirements pass | |
