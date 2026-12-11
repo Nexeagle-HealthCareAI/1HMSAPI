@@ -11,6 +11,17 @@ namespace EasyHMSAPI.Application.Common
     {
         private static readonly string[] AdminRoles = { "admin", "admindoctor" };
 
+        /// <summary>True if the user holds an admin or admindoctor role at ANY hospital they belong to (used to pick the stricter own-contact-change proof).</summary>
+        public static async Task<bool> IsAdminAnywhereAsync(AppDbContext context, Guid userId, CancellationToken cancellationToken)
+        {
+            if (userId == Guid.Empty) return false;
+            var roles = await context.UserRoles
+                .Where(ur => ur.UserID == userId)
+                .Select(ur => ur.Role.RoleName)
+                .ToListAsync(cancellationToken);
+            return roles.Any(r => !string.IsNullOrWhiteSpace(r) && AdminRoles.Contains(r.Trim().ToLowerInvariant()));
+        }
+
         /// <summary>True if the caller is a member of the hospital (HospitalUsers).</summary>
         public static Task<bool> IsHospitalMemberAsync(AppDbContext context, Guid callerUserId, Guid hospitalId, CancellationToken cancellationToken)
             => context.HospitalUsers.AnyAsync(hu => hu.UserID == callerUserId && hu.HospitalID == hospitalId, cancellationToken);

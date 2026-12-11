@@ -4,10 +4,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
+using EasyHMSAPI.Application.Services.Interfaces;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
 using EasyHMSAPI.UnitTests.TestUtils;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 using NUnit.Framework;
 
 namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
@@ -21,9 +23,16 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
     {
         private AppDbContext _context = null!;
         private Guid _roleReceptionist;
+        private Mock<ITokenRevocationService> _revocation = null!;
+
+        private AdminUpdateUserHandler Handler() => new(_context, null!, _revocation.Object);
 
         [SetUp]
-        public void SetUp() => _context = InMemoryDbContextFactory.CreateContext();
+        public void SetUp()
+        {
+            _context = InMemoryDbContextFactory.CreateContext();
+            _revocation = new Mock<ITokenRevocationService>();
+        }
 
         [TearDown]
         public void TearDown()
@@ -76,7 +85,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var adminA = SeedMember(hospitalA, adminRoleA, mobile: "9000000010");
             var victim = SeedMember(hospitalB, roleB, mobile: "9000000020");
 
-            var response = await new AdminUpdateUserHandler(_context, null!).Handle(Edit(adminA, hospitalA, victim), CancellationToken.None);
+            var response = await Handler().Handle(Edit(adminA, hospitalA, victim), CancellationToken.None);
 
             Assert.That(response.Success, Is.False);
             Assert.That(await MobileOf(victim), Is.EqualTo("9000000020"));
@@ -92,7 +101,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var admin = SeedMember(hospital, adminRole);
             var staff = SeedMember(hospital, _roleReceptionist, mobile: "9000000030");
 
-            var response = await new AdminUpdateUserHandler(_context, null!).Handle(Edit(admin, hospital, staff), CancellationToken.None);
+            var response = await Handler().Handle(Edit(admin, hospital, staff), CancellationToken.None);
 
             Assert.That(response.Success, Is.True, response.Message);
             Assert.That(await MobileOf(staff), Is.EqualTo("9111111111"));
@@ -107,7 +116,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var admin = SeedMember(hospital, adminRole);
             var owner = SeedMember(hospital, _roleReceptionist, isPrimary: true, mobile: "9000000040");
 
-            var response = await new AdminUpdateUserHandler(_context, null!).Handle(Edit(admin, hospital, owner), CancellationToken.None);
+            var response = await Handler().Handle(Edit(admin, hospital, owner), CancellationToken.None);
 
             Assert.That(response.Success, Is.False);
             Assert.That(await MobileOf(owner), Is.EqualTo("9000000040"));
@@ -122,7 +131,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var admin = SeedMember(hospital, adminRole);
             var otherAdmin = SeedMember(hospital, adminRole, mobile: "9000000050");
 
-            var response = await new AdminUpdateUserHandler(_context, null!).Handle(Edit(admin, hospital, otherAdmin), CancellationToken.None);
+            var response = await Handler().Handle(Edit(admin, hospital, otherAdmin), CancellationToken.None);
 
             Assert.That(response.Success, Is.False);
             Assert.That(await MobileOf(otherAdmin), Is.EqualTo("9000000050"));
@@ -142,11 +151,67 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             _context.UserRoles.Add(new UserRole { UserID = shared, RoleID = roleOfB });
             _context.SaveChanges();
 
-            var response = await new AdminUpdateUserHandler(_context, null!).Handle(Edit(admin, hospitalA, shared), CancellationToken.None);
+            var response = await Handler().Handle(Edit(admin, hospitalA, shared), CancellationToken.None);
 
             Assert.That(response.Success, Is.True, response.Message);
             Assert.That(await _context.UserRoles.AnyAsync(ur => ur.UserID == shared && ur.RoleID == roleOfB), Is.True,
                 "a role owned by another hospital must survive an edit made in this one");
+        }
+
+        [Test]
+        public async Task ChangingAMembersMobile_IsLogged_AndEndsTheirSessions()
+        {
+            var hospital = Guid.NewGuid();
+            var adminRole = SeedRole(hospital, "Admin", admin: true);
+            _roleReceptionist = SeedRole(null, "receptionist");
+            var admin = SeedMember(hospital, adminRole);
+            var staff = SeedMember(hospital, _roleReceptionist, mobile: "9000000070");
+
+            var response = await Handler().Handle(Edit(admin, hospital, staff, "9222222222"), CancellationToken.None);
+
+            Assert.That(response.Success, Is.True, response.Message);
+            var log = await _context.UserContactChangeLogs.SingleAsync(l => l.Channel == "mobile");
+            Assert.That(log.UserId, Is.EqualTo(staff));
+            Assert.That(log.OldValue, Is.EqualTo("9000000070"));
+            Assert.That(log.NewValue, Is.EqualTo("9222222222"));
+            Assert.That(log.ChangedBy, Is.EqualTo(admin));
+            Assert.That(log.Method, Is.EqualTo("admin"));
+            var revocation = await _context.UserTokenRevocations.SingleAsync(r => r.UserId == staff);
+            Assert.That(revocation.RevokedBy, Is.EqualTo(admin));
+            _revocation.Verify(r => r.Invalidate(staff), Times.Once);
+        }
+
+        [Test]
+        public async Task EditingOnlyTheName_LogsNothing_AndKeepsTheSessions()
+        {
+            var hospital = Guid.NewGuid();
+            var adminRole = SeedRole(hospital, "Admin", admin: true);
+            _roleReceptionist = SeedRole(null, "receptionist");
+            var admin = SeedMember(hospital, adminRole);
+            var staff = SeedMember(hospital, _roleReceptionist, mobile: "9000000080");
+
+            // Same mobile as the member already has.
+            var response = await Handler().Handle(Edit(admin, hospital, staff, "9000000080"), CancellationToken.None);
+
+            Assert.That(response.Success, Is.True, response.Message);
+            Assert.That(await _context.UserContactChangeLogs.AnyAsync(), Is.False);
+            Assert.That(await _context.UserTokenRevocations.AnyAsync(), Is.False);
+            _revocation.Verify(r => r.Invalidate(It.IsAny<Guid>()), Times.Never);
+        }
+
+        [Test]
+        public async Task AnAdminEditingTheirOwnMobile_IsLogged_ButKeepsTheirOwnSession()
+        {
+            var hospital = Guid.NewGuid();
+            var adminRole = SeedRole(hospital, "Admin", admin: true);
+            _roleReceptionist = SeedRole(null, "receptionist");
+            var admin = SeedMember(hospital, adminRole, mobile: "9000000090");
+
+            var response = await Handler().Handle(Edit(admin, hospital, admin, "9333333333"), CancellationToken.None);
+
+            Assert.That(response.Success, Is.True, response.Message);
+            Assert.That(await _context.UserContactChangeLogs.CountAsync(l => l.Channel == "mobile"), Is.EqualTo(1));
+            Assert.That(await _context.UserTokenRevocations.AnyAsync(), Is.False, "editing yourself must not sign you out");
         }
     }
 }
