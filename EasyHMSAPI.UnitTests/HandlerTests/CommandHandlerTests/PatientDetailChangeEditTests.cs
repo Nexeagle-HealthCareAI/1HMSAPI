@@ -177,6 +177,47 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(log.Severity, Is.EqualTo("minor"));
         }
 
+        private Task<EasyHMSAPI.Application.ResponseModels.CommandResponseModels.RegisterAppointmentResponseModel> BookAgainAsync((User user, Doctor doctor, Guid hospitalId, Guid apptId, string patientId) v, string? patientId, string name, string mobile, string? reason = null)
+            => _handler.Handle(new RegisterAppointmentRequestModel
+            {
+                UserId = v.user.UserID, DoctorId = v.doctor.DoctorID, HospitalId = v.hospitalId,
+                ApptDate = DateTime.Today.AddDays(2), StartAt = DateTime.Today.AddDays(2).AddHours(11),
+                Patient = new Patient { PatientId = patientId, FullName = name, Mobile = mobile, Age = 8, AgeUnit = "Y", Sex = "Male" },
+                AllocateToken = true, PatientChangeReason = reason,
+            }, CancellationToken.None);
+
+        [Test]
+        public async Task Booking_ForAPatientPickedFromTheList_UsesThatPatient_NotACopy()
+        {
+            var v = await BookAsync();
+            // The mobile differs from the saved one, so the old name-and-mobile match found nobody and made a second patient.
+            var second = await BookAgainAsync(v, v.patientId, "Aarav Sharma", "9000000077");
+
+            Assert.That(await _context.PatientRegistrations.CountAsync(), Is.EqualTo(1));
+            Assert.That(second.PatientId, Is.EqualTo(v.patientId));
+            var log = await _context.PatientDetailChangeLogs.SingleAsync();
+            Assert.That(log.Source, Is.EqualTo("appointment-booking"));
+            Assert.That(log.NewMobile, Is.EqualTo("9000000077"));
+        }
+
+        [Test]
+        public async Task Booking_ForAPatientPickedFromTheList_WithAnotherPersonsName_NeedsAReason()
+        {
+            var v = await BookAsync();
+            var ex = Assert.ThrowsAsync<PatientChangeException>(() => BookAgainAsync(v, v.patientId, "Someone Entirely Different", "9000000001"));
+            Assert.That(ex!.Code, Is.EqualTo("REASON_REQUIRED"));
+            Assert.That(await _context.PatientRegistrations.CountAsync(), Is.EqualTo(1));
+            Assert.That(await _context.Appointments.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Booking_WithAnIdThatIsNotAPatientHere_StillCreatesANewPatient()
+        {
+            var v = await BookAsync();
+            await BookAgainAsync(v, "PTID-GENERATED-BY-SCREEN", "Riya Verma", "9000000055");
+            Assert.That(await _context.PatientRegistrations.CountAsync(), Is.EqualTo(2));
+        }
+
         [Test]
         public async Task TheSecondCorrection_IsJudgedFromTheFirst_NotFromTheOriginal()
         {

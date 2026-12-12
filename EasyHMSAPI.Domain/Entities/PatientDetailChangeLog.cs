@@ -17,7 +17,7 @@ namespace EasyHMSAPI.Domain.Entities
         public string PatientId { get; set; } = string.Empty;
         public Guid? AppointmentId { get; set; }
 
-        /// <summary>"appointment-edit", "patient-profile" or "public-update".</summary>
+        /// <summary>"appointment-edit", "appointment-booking" (an existing patient picked in the booking pop-up), "patient-profile" or "public-update".</summary>
         [MaxLength(30)]
         public string Source { get; set; } = string.Empty;
 

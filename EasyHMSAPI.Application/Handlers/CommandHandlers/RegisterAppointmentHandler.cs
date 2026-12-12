@@ -290,6 +290,22 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     .FirstOrDefaultAsync(cancellationToken);
             }
 
+            // A new booking for a patient picked from the list: use that patient, never a look-alike. Matching by
+            // mobile and name alone made a second copy of the patient as soon as one detail differed. An id that is not
+            // a patient of this hospital (a new patient's generated id, or an old screen's) is ignored.
+            var chosenExistingPatient = false;
+            if (existingPatientId is null && request.AppointmentId is null && !string.IsNullOrWhiteSpace(request.Patient?.PatientId))
+            {
+                var chosenId = request.Patient!.PatientId!;
+                var chosen = await _context.PatientRegistrations
+                    .AnyAsync(p => p.HospitalId == request.HospitalId && p.PatientId == chosenId && p.MergedIntoPatientId == null, cancellationToken);
+                if (chosen)
+                {
+                    existingPatientId = chosenId;
+                    chosenExistingPatient = true;
+                }
+            }
+
             // An edit corrects this visit's patient; it never swaps in another one. Only an id that
             // belongs to a real patient is refused: older screens send a made-up id after the name
             // is retyped, and that is simply ignored.
@@ -316,7 +332,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         HospitalId = request.HospitalId,
                         CallerUserId = request.UserId,
                         AppointmentId = request.AppointmentId,
-                        Source = "appointment-edit",
+                        Source = chosenExistingPatient ? "appointment-booking" : "appointment-edit",
                         Reason = request.PatientChangeReason,
                         IdentityDocumentSeen = request.PatientChangeIdentityDocumentSeen,
                     }, DateTime.UtcNow, cancellationToken);
