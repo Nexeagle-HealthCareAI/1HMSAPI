@@ -36,6 +36,17 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         public NhcxAuthOptions Auth { get; set; } = new();
         public NhcxUrlOptions Urls { get; set; } = new();
 
+        /// <summary>Where the staged and previous keys and the certificates live (G2 key slots); blank uses the active key file's folder.</summary>
+        public NhcxKeyStoreOptions KeyStore { get; set; } = new();
+
+        /// <summary>The participant master's registration window in years (D32): blank gives 10 in the sandbox, 1 in production.</summary>
+        public int? ParticipantWindowYears { get; set; }
+
+        /// <summary>Per-environment workflow id overrides (D33), kind to id, applied over every payer's merged ids.</summary>
+        public Dictionary<string, string> WorkflowOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public int WindowYears => ParticipantWindowYears is > 0 ? ParticipantWindowYears.Value : (IsProduction ? 1 : 10);
+
         /// <summary>X-CM-ID on the session call; sbx in the sandbox, abdm in production.</summary>
         public string? CmId { get; set; }
 
@@ -78,6 +89,11 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
     }
 
     [ExcludeFromCodeCoverage]
+    public sealed class NhcxKeyStoreOptions
+    {
+        public string? Dir { get; set; }
+    }
+
     public sealed class NhcxLedgerOptions
     {
         public bool Enabled { get; set; } = true;

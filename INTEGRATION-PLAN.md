@@ -5,7 +5,7 @@ insurer's package master, pre-authorisation, queries, claim, reprocess and payme
 Built with NHA's `nhcx-full` skill, version 1.17.2 (NHCX package commit 66fba99, checksums verified). Plan files
 are in `nhcx-plan/`; the screens are drawn on the "1HMS Claims (NHCX) screens" design canvas.
 
-**Where it stands (11 Dec 2026):** phases 1 and 2 done on `feature/nhcx`, 2 of 11 phases (18 %).
+**Where it stands (11 Dec 2026):** phases 1 to 3 done on `feature/nhcx`, 3 of 11 phases (27 %).
 
 ## Decisions
 
@@ -15,13 +15,27 @@ pre-authorisation after 72 hours with no admission, and check for payer replies 
 confirmation. Settled by the integrator: the claims settings live under Claims, not the 1HMS Settings rail; every
 screen is plain and usable by anyone, with no AI logo or imagery.
 
+## Phase 3 choices
+
+- Payer configuration (D33) is kept per hospital, since 1HMS is multi-tenant: each hospital gets its own GOV and PVT default rows
+  on first use, and payer rows hold only what differs. The participant master (D32) is shared, as the registry is one list.
+- The HFR id comes from the ABDM facility record (AbdmFacility.HipId) when there is one, read-only; otherwise it is typed.
+- Changes need the `admin_panel` permission; the billing desk sees the screens read-only. The encryption key and the registry
+  record belong to the server's participant, so only the hospital using that participant code may rotate keys or register the
+  endpoint.
+- Keys rotate only when `Nhcx:Participant:PrivateKey` is an `@file` reference; staged and previous keys live in
+  `Nhcx:KeyStore:Dir` (else the active key file's folder), never in the database or the repository.
+- The rail's Claims entry opens the settings until the claims list arrives in phase 4.
+- The other desk choices drawn on the design (plan fetching, auto-withdraw, biometric, polling) wait for the 18 desk answers and
+  are added with the phases that use them.
+
 ## Phases
 
 | # | Phase | Status | Exit condition | Evidence |
 |---|---|---|---|---|
 | 1 | Foundation: the in-process gateway (G1 to G10), settings, inbound door wired to a stub C1 that answers `unmatched` | done | gateway sends and receives in dry-run tests; inbound door answers 202 | 35 NHCX unit tests pass; `create_nhcx_ledger_2026_12.sql` |
 | 2 | Data: claim and leg tables (D9, D10, D13, D18 to D21, D23, D24, D29, D30), D1 to D3 field changes, the real C1 dispatch and the message archive | done | C1 routes a delivered reply to its leg by correlation id | 17 more NHCX unit tests (52 in all) pass; `create_nhcx_claims_2026_12.sql`; C2 to C10 answer `unmatched` until their phase builds them |
-| 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its nightly refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | pending | settings page shows the registry record and certificate verdicts | |
+| 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its daily refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | done | settings page shows the registry record and certificate verdicts | 19 more API tests (71 NHCX in all) and 3 screen tests pass; `create_nhcx_settings_2026_12.sql`; screens at `/claims/settings` and `/claims/settings/payers` |
 | 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | pending | T3 policy search and eligibility passes against the sandbox | |
 | 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | pending | T4 plan and authorisation requirements pass | |
 | 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | pending | T5 to T9 pass | |

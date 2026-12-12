@@ -32,7 +32,23 @@ namespace EasyHMSAPI.Api.Controllers
 
         [HttpGet("healthz"), HttpPost("healthz"), HttpGet("in/healthz"), HttpPost("in/healthz"),
          HttpGet("nhcx/in/healthz"), HttpPost("nhcx/in/healthz")]
-        public IActionResult Healthz() => Ok(_gateway.Health());
+        public async Task<IActionResult> Healthz()
+        {
+            string? nonce = null;
+            if (HttpMethods.IsPost(Request.Method))
+            {
+                try
+                {
+                    var buf = new byte[4096];
+                    var n = 0;
+                    int read;
+                    while (n < buf.Length && (read = await Request.Body.ReadAsync(buf.AsMemory(n, buf.Length - n))) > 0) n += read;
+                    if (n > 0 && System.Text.Json.Nodes.JsonNode.Parse(buf.AsSpan(0, n)) is JsonObject o) nonce = o["probe"]?.ToString();
+                }
+                catch (Exception) { /* a malformed body is ignored */ }
+            }
+            return Ok(_gateway.Health(nonce));
+        }
 
         [HttpGet("readyz"), HttpGet("nhcx/readyz")]
         public IActionResult Readyz()

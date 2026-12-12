@@ -188,6 +188,8 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<NhcxClaimQuery> NhcxClaimQueries { get; set; }
         public DbSet<NhcxClaimAdjudication> NhcxClaimAdjudications { get; set; }
         public DbSet<NhcxClaimEnquiry> NhcxClaimEnquiries { get; set; }
+        public DbSet<NhcxParticipant> NhcxParticipants { get; set; }
+        public DbSet<NhcxPayerConfig> NhcxPayerConfigs { get; set; }
         public DbSet<MagicLoginToken> MagicLoginTokens { get; set; }
         public DbSet<AbdmFacility> AbdmFacilities { get; set; }
         public DbSet<AbdmExchange> AbdmExchanges { get; set; }
@@ -1283,6 +1285,22 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(e => e.UpdatedAt).HasColumnType("datetime2(3)");
             });
             modelBuilder.Entity<NhcxCounter>(entity => { entity.ToTable("NhcxCounter"); entity.HasKey(e => e.Name); });
+            modelBuilder.Entity<NhcxParticipant>(entity =>
+            {
+                entity.ToTable("NhcxParticipant");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Code).IsUnique();
+                entity.HasIndex(e => new { e.Role, e.EntityType });
+                entity.HasIndex(e => new { e.Role, e.Name });
+            });
+            modelBuilder.Entity<NhcxPayerConfig>(entity =>
+            {
+                entity.ToTable("NhcxPayerConfig");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.HospitalId, e.PayerCode }).IsUnique().HasFilter("[PayerCode] IS NOT NULL");
+                entity.HasIndex(e => new { e.HospitalId, e.Base }).IsUnique().HasFilter("[Kind] = 'default'");
+                entity.Property(e => e.UpdatedAt).HasColumnType("datetime2(3)");
+            });
             modelBuilder.Entity<NhcxClaim>(entity =>
             {
                 entity.ToTable("NhcxClaim");

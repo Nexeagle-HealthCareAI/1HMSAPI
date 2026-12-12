@@ -16,16 +16,17 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         public string ClientSecret { get; init; } = string.Empty;
         /// <summary>True when the client id is the 1HMS ABDM client's, so the session is the ABDM module's own (one session per client id).</summary>
         public bool SharesAbdmSession { get; init; }
-        public RSA? Key { get; init; }
-        public RSA? PreviousKey { get; init; }
-        public string? KeyFingerprint { get; init; }
+        /// <summary>The active private key; switched in memory when a staged key is activated (G2 rotate_key).</summary>
+        public RSA? Key { get; internal set; }
+        public RSA? PreviousKey { get; internal set; }
+        public string? KeyFingerprint { get; internal set; }
     }
 
     /// <summary>The default participant and the hosted ones, built once when the gateway opens.</summary>
     public sealed class NhcxProfiles
     {
         private readonly List<NhcxProfile> _all;
-        private readonly HashSet<string> _ownFingerprints;
+        private volatile HashSet<string> _ownFingerprints;
 
         public NhcxProfile Default { get; }
         public IReadOnlyList<NhcxProfile> All => _all;
@@ -34,9 +35,39 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         {
             _all = all;
             Default = all[0];
-            _ownFingerprints = new HashSet<string>(
-                all.SelectMany(p => new[] { p.Key, p.PreviousKey }).Where(k => k != null).Select(k => NhcxJwe.Fingerprint(k!)),
-                StringComparer.Ordinal);
+            _ownFingerprints = Fingerprints(all);
+        }
+
+        private static HashSet<string> Fingerprints(IEnumerable<NhcxProfile> all) => new(
+            all.SelectMany(p => new[] { p.Key, p.PreviousKey }).Where(k => k != null).Select(k => NhcxJwe.Fingerprint(k!)),
+            StringComparer.Ordinal);
+
+        /// <summary>
+        /// Activation (G2 rotate_key 'activate'): every profile whose active key is <paramref name="oldFingerprint"/> takes
+        /// <paramref name="newKey"/>, keeping the old key as its previous one, so inbound messages open with either.
+        /// </summary>
+        public void SwitchKey(string oldFingerprint, RSA newKey)
+        {
+            lock (_all)
+            {
+                foreach (var p in _all.Where(p => p.KeyFingerprint == oldFingerprint))
+                {
+                    p.PreviousKey = p.Key;
+                    p.Key = newKey;
+                    p.KeyFingerprint = NhcxJwe.Fingerprint(newKey);
+                }
+                _ownFingerprints = Fingerprints(_all);
+            }
+        }
+
+        /// <summary>Sets or drops the previous key of every profile sharing the active key <paramref name="activeFingerprint"/>.</summary>
+        public void SetPreviousKey(string activeFingerprint, RSA? previous)
+        {
+            lock (_all)
+            {
+                foreach (var p in _all.Where(p => p.KeyFingerprint == activeFingerprint)) p.PreviousKey = previous;
+                _ownFingerprints = Fingerprints(_all);
+            }
         }
 
         public NhcxProfile? ByCode(string? code)
@@ -118,8 +149,18 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             return new NhcxProfiles(list);
         }
 
+        /// <summary>The file an @path key value names (relative to the content root), or null for an inline key.</summary>
+        public static string? KeyFilePath(string? value, string? contentRoot)
+        {
+            var v = (value ?? string.Empty).Trim();
+            if (!v.StartsWith('@')) return null;
+            var path = v[1..].Trim();
+            if (!Path.IsPathRooted(path) && contentRoot != null) path = Path.Combine(contentRoot, path);
+            return Path.GetFullPath(path);
+        }
+
         /// <summary>@path reads the key from a file (relative paths from the API's content root); anything else is the key text.</summary>
-        private static string ReadKey(string value, string? contentRoot)
+        public static string ReadKey(string value, string? contentRoot)
         {
             var v = value.Trim();
             if (!v.StartsWith('@')) return v;

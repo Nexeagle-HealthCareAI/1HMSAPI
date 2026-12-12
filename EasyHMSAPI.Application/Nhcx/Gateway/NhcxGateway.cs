@@ -53,9 +53,13 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         public NhcxProfiles? Profiles { get; }
         public NhcxAbdmClient? Client { get; }
         public NhcxLedger Ledger { get; }
+        /// <summary>The key slots (G2 rotate_key); null while the gateway is closed.</summary>
+        public NhcxKeyStore? Keys { get; }
         public string? OpenError { get; }
         public bool IsOpen => OpenError == null;
         public NhcxOptions Options => _options;
+        /// <summary>The HTTP clients the gateway uses (also for the endpoint probe, G11).</summary>
+        public Func<HttpClient> Http { get; }
         public string Version { get; }
 
         public NhcxGateway(NhcxOptions options, Func<HttpClient> http, IServiceScopeFactory scopes, ILogger logger,
@@ -67,6 +71,7 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             _logger = logger;
             _now = now ?? (() => DateTimeOffset.Now);
             Version = version;
+            Http = http;
             Ledger = new NhcxLedger(scopes, options, logger);
 
             if (!options.Enabled) { OpenError = "NHCX is not enabled (Nhcx:Enabled is false)"; return; }
@@ -74,6 +79,8 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             {
                 Profiles = NhcxProfiles.Build(options, abdmClientId, abdmClientSecret, contentRoot);
                 Client = new NhcxAbdmClient(http, options, Profiles, shared, logger, () => _now().ToUniversalTime());
+                Keys = new NhcxKeyStore(options, Profiles, logger, contentRoot, () => _now().ToUniversalTime());
+                Keys.LoadPrevious();
             }
             catch (Exception ex)
             {
@@ -468,14 +475,23 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
 
         // ================= health =================
 
-        public JsonObject Health() => new()
+        public JsonObject Health(string? probeNonce = null)
         {
-            ["status"] = "ok",
-            ["gateway"] = IsOpen ? "open" : "unavailable",
-            ["error"] = OpenError,
-            ["version"] = Version,
-            ["env"] = _options.Env,
-        };
+            var o = new JsonObject
+            {
+                ["status"] = "ok",
+                ["service"] = "nhcx-adapter",
+                ["gateway"] = IsOpen ? "open" : "unavailable",
+                ["error"] = OpenError,
+                ["version"] = Version,
+                ["env"] = _options.Env,
+                ["participant"] = Profiles?.Default.Code,
+            };
+            // G11 endpoint probe: proves the answer comes from this gateway with this configuration.
+            if (IsOpen && !string.IsNullOrEmpty(probeNonce) && probeNonce.Length <= 128)
+                o["probe_ack"] = NhcxChecks.Ack(NhcxChecks.ProbeKey(Profiles!.Default), probeNonce);
+            return o;
+        }
 
         public bool Ready => IsOpen && Client!.TokenValid(Profiles!.Default);
 

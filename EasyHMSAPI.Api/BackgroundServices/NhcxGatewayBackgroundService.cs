@@ -1,20 +1,24 @@
 using EasyHMSAPI.Application.Nhcx.Gateway;
+using EasyHMSAPI.Application.Nhcx.Settings;
 
 namespace EasyHMSAPI.Api.BackgroundServices
 {
     /// <summary>
-    /// The two NHCX gateway loops (G1 start): every minute the session token of each participant is kept fresh, so the
-    /// first send does not pay for it; every hour ledger rows older than Nhcx:Ledger:RetentionDays are pruned. Both do
-    /// nothing while the gateway is closed (NHCX not enabled or not configured).
+    /// The NHCX gateway loops (G1 start): once at startup the setup checks and the endpoint probe run and are logged (G11);
+    /// every minute the session token of each participant is kept fresh, so the first send does not pay for it; every hour
+    /// ledger rows older than Nhcx:Ledger:RetentionDays are pruned and the participant master (D32) is pulled again when
+    /// it is a day old. All do nothing while the gateway is closed (NHCX not enabled or not configured).
     /// </summary>
     public class NhcxGatewayBackgroundService : BackgroundService
     {
         private readonly NhcxGateway _gateway;
+        private readonly IServiceScopeFactory _scopes;
         private readonly ILogger<NhcxGatewayBackgroundService> _logger;
 
-        public NhcxGatewayBackgroundService(NhcxGateway gateway, ILogger<NhcxGatewayBackgroundService> logger)
+        public NhcxGatewayBackgroundService(NhcxGateway gateway, IServiceScopeFactory scopes, ILogger<NhcxGatewayBackgroundService> logger)
         {
             _gateway = gateway;
+            _scopes = scopes;
             _logger = logger;
         }
 
@@ -22,6 +26,18 @@ namespace EasyHMSAPI.Api.BackgroundServices
         {
             _gateway.LogStartup();
             if (!_gateway.IsOpen) return;
+
+            // G11: after the listener is up. Reports only; never stops 1HMS.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+                    await NhcxChecks.CheckAsync(_gateway, _logger, stoppingToken);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { _logger.LogWarning("NHCX setup checks could not run: {Error}", ex.Message); }
+            }, stoppingToken);
 
             var nextSweep = DateTimeOffset.UtcNow;
             while (!stoppingToken.IsCancellationRequested)
@@ -50,6 +66,15 @@ namespace EasyHMSAPI.Api.BackgroundServices
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         _logger.LogError("NHCX ledger pruning failed: {Error}", ex.Message);
+                    }
+                    try
+                    {
+                        using var scope = _scopes.CreateScope();
+                        await scope.ServiceProvider.GetRequiredService<NhcxParticipantMaster>().EnsureFreshAsync(DateTimeOffset.UtcNow, stoppingToken);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogError("NHCX participant list refresh failed: {Error}", ex.Message);
                     }
                     nextSweep = DateTimeOffset.UtcNow.AddHours(1);
                 }

@@ -50,6 +50,10 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxCallbackDoor>();
             services.AddScoped<INhcxCallbackDoor>(sp => sp.GetRequiredService<EasyHMSAPI.Application.Nhcx.Claims.NhcxCallbackDoor>());
             services.AddSingleton<INhcxSharedSession, AbdmModuleSharedSession>();
+            // Claims settings (S19, S20) and the participant master (D32).
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxPayerConfigs>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxParticipantMaster>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxSettingsService>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

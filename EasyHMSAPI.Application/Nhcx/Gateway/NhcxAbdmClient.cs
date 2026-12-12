@@ -28,6 +28,9 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
     public sealed record NhcxParticipantRecord(string Code, string? Name, string? Status, string? EndpointUrl,
         IReadOnlyList<string> Roles, JsonObject Raw);
 
+    /// <summary>One row of the registry's participant list (G4 fetch_participants).</summary>
+    public sealed record NhcxListedParticipant(string Code, string Name, string Address, string State, JsonObject Raw);
+
     /// <summary>
     /// Session tokens (G3), the authenticated POST every registry and exchange call uses, and the registry with its
     /// certificate cache (G4). One instance for the gateway; caches are shared by every profile.
@@ -290,6 +293,95 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
                 NullIfEmpty(FirstString(rec, "status")),
                 NullIfEmpty(FirstString(rec, "endpoint_url", "endpointurl", "endpointUrl")),
                 roles, (JsonObject)rec.DeepClone());
+        }
+
+        /// <summary>
+        /// G4 fetch_participants (nha:A1): one role's participants registered in a window, government (Gov) or private (Pvt).
+        /// The registry has no name search and answers only the private list without an entity type, so callers ask twice.
+        /// </summary>
+        public async Task<IReadOnlyList<NhcxListedParticipant>> FetchParticipantsAsync(NhcxProfile asker, string role, string entityType,
+            DateTime from, DateTime to, CancellationToken ct)
+        {
+            var r = (role ?? string.Empty).Trim().ToUpperInvariant();
+            if (r is not ("PAYER" or "PROVIDER" or "TPA")) throw new NhcxGatewayException("PARTICIPANT_ROLE", $"unknown participant role '{role}'");
+            var kind = string.Equals(entityType, "gov", StringComparison.OrdinalIgnoreCase) ? "Gov" : "Pvt";
+            var body = new JsonObject
+            {
+                ["role"] = r,
+                ["fromdate"] = from.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                ["todate"] = to.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                ["entitytype"] = kind,
+            };
+            var (status, raw) = await PostWithTokenAsync(asker, _options.ParticipantUrl.TrimEnd('/') + "/fetch/participants/list", body, "CERT_FETCH", ct);
+            if (status < 200 || status > 299)
+                throw new NhcxGatewayException("PARTICIPANT_HTTP_" + status, $"participant registry refused the {r} list",
+                    NhcxGatewayException.RetryableStatus(status), status, raw);
+            JsonNode? node;
+            try { node = JsonNode.Parse(raw); }
+            catch (JsonException ex) { throw new NhcxGatewayException("PARTICIPANT_BAD_JSON", "registry response is not JSON", false, status, raw, ex); }
+            var rows = node switch
+            {
+                JsonArray a => a,
+                JsonObject o when o["participantdetails"] is JsonArray a => a,
+                JsonObject o when o["participants"] is JsonArray a => a,
+                JsonObject => new JsonArray(),
+                _ => throw new NhcxGatewayException("PARTICIPANT_BAD_JSON", "registry response is not JSON", false, status, raw),
+            };
+            var list = new List<NhcxListedParticipant>();
+            foreach (var row in rows.OfType<JsonObject>())
+            {
+                var code = NhcxProtocol.NormalizeCode(FirstString(row, "participantcode", "participant_code", "participantid"));
+                if (code.Length == 0) continue;
+                list.Add(new NhcxListedParticipant(code, FirstString(row, "participantname", "participant_name", "name"),
+                    FirstString(row, "address"), FirstString(row, "state"), (JsonObject)row.DeepClone()));
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// G4 update_participant: this profile's own registry record sent back with the changed fields laid over it (the
+        /// sandbox refuses a body carrying only the change). An encryption certificate goes base64-encoded. Drops the
+        /// cached certificate on success.
+        /// </summary>
+        public async Task<JsonObject> UpdateParticipantAsync(NhcxProfile profile, JsonObject fields, CancellationToken ct)
+        {
+            var rec = await FetchParticipantAsync(profile, profile.Code, ct);
+            var raw = rec.Raw;
+            var body = new JsonObject
+            {
+                ["participant_code"] = profile.Code,
+                ["participant_name"] = rec.Name ?? FirstString(raw, "participantname"),
+                ["primary_email"] = FirstString(raw, "primary_email", "primaryemail", "email"),
+                ["primary_mobile"] = FirstString(raw, "primary_mobile", "primarymobile", "mobile"),
+                ["signing_cert_path"] = string.Empty,
+                ["endpoint_url"] = rec.EndpointUrl ?? string.Empty,
+                ["roles"] = new JsonArray(rec.Roles.Select(r => (JsonNode?)JsonValue.Create(r)).ToArray()),
+                ["scheme_code"] = FirstString(raw, "scheme_code", "schemecode"),
+            };
+            foreach (var (k, v) in fields)
+            {
+                if (k == "encryption_cert" && v is JsonValue cv && cv.TryGetValue<string>(out var pem) && pem.Contains("-----BEGIN", StringComparison.Ordinal))
+                    body[k] = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(pem.Trim()));
+                else body[k] = v?.DeepClone();
+            }
+            var (status, answer) = await PostWithTokenAsync(profile, _options.ParticipantUrl.TrimEnd('/') + "/participant/update", body, "CERT_FETCH", ct);
+            if (status < 200 || status > 299)
+            {
+                var reason = string.Empty;
+                try
+                {
+                    if (JsonNode.Parse(answer) is JsonObject e)
+                        reason = (e["error"] as JsonObject)?["message"]?.ToString() ?? e["message"]?.ToString() ?? string.Empty;
+                }
+                catch (JsonException) { }
+                var names = string.Join(", ", fields.Select(f => f.Key));
+                throw new NhcxGatewayException("PARTICIPANT_UPDATE_HTTP_" + status,
+                    $"participant registry refused the update of {names}" + (reason.Length > 0 ? ": " + reason : string.Empty),
+                    NhcxGatewayException.RetryableStatus(status), status, answer);
+            }
+            ForgetCertificate(profile.Code);
+            try { return JsonNode.Parse(answer) as JsonObject ?? new JsonObject(); }
+            catch (JsonException) { return new JsonObject(); }
         }
 
         /// <summary>A registry call the gateway does not model (policy search, ABHA link): status and body as sent.</summary>

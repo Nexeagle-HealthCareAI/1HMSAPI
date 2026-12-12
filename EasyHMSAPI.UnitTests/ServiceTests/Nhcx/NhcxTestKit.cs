@@ -27,6 +27,8 @@ namespace EasyHMSAPI.UnitTests.ServiceTests.Nhcx
         public int ExchangeStatus = 202;
         public string ExchangeBody = "{\"timestamp\":\"x\",\"result\":{}}";
         public int FailNextExchangeWith401;
+        /// <summary>Answers a request before the defaults: return null to fall through.</summary>
+        public Func<string, string, (int Status, string Body)?>? Route;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -35,6 +37,7 @@ namespace EasyHMSAPI.UnitTests.ServiceTests.Nhcx
             request.Headers.TryGetValues("bearer_auth", out var bearer);
             Posts.Enqueue((url, body, bearer == null ? null : string.Join(",", bearer)));
 
+            if (Route?.Invoke(url, body) is { } routed) return Json(routed.Status, routed.Body);
             if (url.EndsWith("/sessions", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref SessionCalls);
