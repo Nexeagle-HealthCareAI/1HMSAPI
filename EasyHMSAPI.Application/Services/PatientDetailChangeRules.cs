@@ -7,11 +7,11 @@ namespace EasyHMSAPI.Application.Services
     /// Pure functions: no database, so every rule is unit tested on its own.
     /// A correction is "minor" (spelling, short or full form, initials, newborn name, small age change) or "major"
     /// (a different-looking name, a different gender, an age outside the limit). One major change needs a reason;
-    /// two or more need an admin's approval.
+    /// two or more need a reason and an identity document check by the staff member saving it (an admin or a receptionist).
     /// </summary>
     public static class PatientDetailChangeRules
     {
-        public enum NameChange { None, Spelling, ShortOrFullForm, Initials, Newborn, Major }
+        public enum NameChange { None, Spelling, ShortOrFullForm, Initials, Newborn, WordsChanged, Major }
 
         // Short and full forms that mean the same word. Add to this list as new ones turn up (document 05, section 6.3).
         private static readonly Dictionary<string, string> Equivalents = new(StringComparer.OrdinalIgnoreCase)
@@ -27,6 +27,21 @@ namespace EasyHMSAPI.Application.Services
             ["bahadur"] = "bahadur", ["bdr"] = "bahadur",
         };
 
+        // Titles are not part of the name: "Mr Ravi Kumar" and "Ravi Kumar" are the same person.
+        private static readonly HashSet<string> Titles = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "mr", "mrs", "ms", "miss", "dr", "smt", "shri", "sri", "shree", "master", "late", "prof",
+        };
+
+        // Sound-alike spellings written the same way: "Ameet" and "Amit", "Aarav" and "Arav", "Poonam" and "Punam".
+        private static string Sound(string token)
+        {
+            var t = token.Replace("ee", "i").Replace("oo", "u").Replace("ph", "f").Replace("ck", "k");
+            var sb = new System.Text.StringBuilder();
+            foreach (var c in t) if (sb.Length == 0 || sb[^1] != c) sb.Append(c);
+            return sb.ToString();
+        }
+
         private static readonly Regex NewbornName = new(@"^\s*(baby|b/o|bo|infant|new\s*born|newborn|twin\s*\d*\s+of|child\s+of)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static List<string> Tokens(string? name)
@@ -34,6 +49,40 @@ namespace EasyHMSAPI.Application.Services
             if (string.IsNullOrWhiteSpace(name)) return new List<string>();
             var cleaned = Regex.Replace(name.ToLowerInvariant(), @"[.,\-_/']", " ");
             return cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        }
+
+        private static List<string> WithoutTitles(List<string> tokens)
+        {
+            var kept = tokens.Where(t => !Titles.Contains(t)).ToList();
+            return kept.Count == 0 ? tokens : kept; // a name that is only a title is left alone
+        }
+
+        // Two words are the same word: equal, a short and a full form, or a sound-alike spelling.
+        private static bool SameWord(string x, string y)
+            => x == y || Canon(x) == Canon(y) || Sound(Canon(x)) == Sound(Canon(y)) || IsSpellingVariant(Sound(Canon(x)), Sound(Canon(y)));
+
+        /// <summary>
+        /// Every word of the shorter name is found, once, in the longer one, in any order: a surname or middle name added or dropped,
+        /// or the same words in another order. At least one matched word must be a whole word (not just an initial).
+        /// </summary>
+        private static bool WordsAddedDroppedOrReordered(List<string> a, List<string> b)
+        {
+            var (shorter, longer) = a.Count <= b.Count ? (a, b) : (b, a);
+            if (shorter.Count == 0) return false;
+            var used = new bool[longer.Count];
+            var wholeWord = false;
+            foreach (var w in shorter)
+            {
+                var found = -1;
+                for (var i = 0; i < longer.Count; i++)
+                {
+                    if (used[i]) continue;
+                    if (SameWord(w, longer[i])) { found = i; wholeWord |= w.Length > 1; break; }
+                }
+                if (found < 0) return false;
+                used[found] = true;
+            }
+            return wholeWord;
         }
 
         private static string Canon(string token) => Equivalents.TryGetValue(token, out var c) ? c : token;
@@ -101,6 +150,11 @@ namespace EasyHMSAPI.Application.Services
             if (b.Count == 0 || a.Count == 0) return NameChange.None; // a blank new name is not a change; the form requires a name
             if (a.SequenceEqual(b)) return NameChange.None;
 
+            // Titles do not count; the same words in the same order after that are no change at all.
+            a = WithoutTitles(a);
+            b = WithoutTitles(b);
+            if (a.SequenceEqual(b)) return NameChange.Spelling;
+
             if (SameTokens(a, b, out var ini, out var forms, out var spell))
                 return ini ? NameChange.Initials : forms ? NameChange.ShortOrFullForm : NameChange.Spelling;
 
@@ -109,6 +163,9 @@ namespace EasyHMSAPI.Application.Services
             if ((a2 != a || b2 != b) && SameTokens(a2, b2, out _, out _, out _)) return NameChange.Initials;
 
             if (oldIsBabyUnderOneYear && NewbornName.IsMatch(oldName ?? string.Empty)) return NameChange.Newborn;
+
+            // A surname or middle name added or dropped, or the same words in another order, is a plain correction.
+            if (WordsAddedDroppedOrReordered(a, b)) return NameChange.WordsChanged;
             return NameChange.Major;
         }
 

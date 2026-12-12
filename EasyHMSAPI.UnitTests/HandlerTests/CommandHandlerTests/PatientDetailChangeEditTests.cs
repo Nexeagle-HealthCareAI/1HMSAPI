@@ -46,6 +46,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var doctor = TestDataFactory.SeedDoctor(_context, user);
             var hospitalId = Guid.NewGuid();
             _context.Hospitals.Add(new Hospital { HospitalID = hospitalId, Name = "Hosp", Email = "e@m.com", Type = "General", RegistrationNumber = "REG100", Contact = "1234567890", Location = "Test Location", City = "Test City", State = "Test State", Country = "Test Country", Pincode = "123456", CreatedByUserID = Guid.NewGuid() });
+            _context.HospitalUsers.Add(new HospitalUser { HospitalUserID = Guid.NewGuid(), HospitalID = hospitalId, UserID = user.UserID });
             await _context.SaveChangesAsync();
             var response = await _handler.Handle(new RegisterAppointmentRequestModel
             {
@@ -127,31 +128,52 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
-        public async Task TheDevCase_NameAgeAndGender_ByReception_NeedsAnAdmin_AndChangesNothing()
+        public async Task TheDevCase_NameAgeAndGender_ByReception_NeedsTheReasonAndTheIdentityDocument_AndChangesNothingUntilThen()
         {
             var v = await BookAsync("demo p 1", 8);
-            var ex = Assert.ThrowsAsync<PatientChangeException>(() => EditAsync(v, null, "patient named changed", 67, "Female", reason: "because", idSeen: true));
-            Assert.That(ex!.Code, Is.EqualTo("APPROVAL_REQUIRED"));
+            var ex = Assert.ThrowsAsync<PatientChangeException>(() => EditAsync(v, null, "patient named changed", 67, "Female"));
+            Assert.That(ex!.Code, Is.EqualTo("APPROVAL_DETAILS_REQUIRED"));
+            var ex2 = Assert.ThrowsAsync<PatientChangeException>(() => EditAsync(v, null, "patient named changed", 67, "Female", reason: "Wrong patient booked at counter", idSeen: false));
+            Assert.That(ex2!.Code, Is.EqualTo("APPROVAL_DETAILS_REQUIRED"));
             var p = await _context.PatientRegistrations.AsNoTracking().SingleAsync(x => x.PatientId == v.patientId);
             Assert.That(p.FullName, Is.EqualTo("demo p 1"));
             Assert.That(p.Age, Is.EqualTo((short)8));
             Assert.That(p.Sex, Is.EqualTo("Male"));
+            Assert.That(await _context.PatientDetailChangeLogs.AnyAsync(), Is.False);
         }
 
         [Test]
-        public async Task TwoMajorChanges_ByAnAdmin_NeedTheReasonAndTheIdentityDocument()
+        public async Task TwoMajorChanges_ByReception_WithTheReasonAndTheIdentityDocument_AreSaved_AndLoggedWithWhoChecked()
+        {
+            var v = await BookAsync("demo p 1", 8);
+            await EditAsync(v, null, "patient named changed", 67, "Female", reason: "Wrong patient booked at counter", idSeen: true);
+
+            var p = await _context.PatientRegistrations.AsNoTracking().SingleAsync(x => x.PatientId == v.patientId);
+            Assert.That(p.FullName, Is.EqualTo("patient named changed"));
+            var log = await _context.PatientDetailChangeLogs.SingleAsync();
+            Assert.That(log.Severity, Is.EqualTo("approved"));
+            Assert.That(log.ApprovedBy, Is.EqualTo(v.user.UserID));
+            Assert.That(log.IdentityDocumentSeen, Is.True);
+            Assert.That(log.MajorChangeCount, Is.EqualTo(3));
+        }
+
+        [Test]
+        public async Task TwoMajorChanges_ByAnAdmin_AreSavedTheSameWay()
         {
             var v = await BookAsync("demo p 1", 8);
             var admin = MakeAdmin(v.hospitalId);
-            var ex = Assert.ThrowsAsync<PatientChangeException>(() => EditAsync(v, admin, "patient named changed", 67, "Female", reason: "Wrong patient booked at counter", idSeen: false));
-            Assert.That(ex!.Code, Is.EqualTo("APPROVAL_DETAILS_REQUIRED"));
-
             await EditAsync(v, admin, "patient named changed", 67, "Female", reason: "Wrong patient booked at counter", idSeen: true);
             var log = await _context.PatientDetailChangeLogs.SingleAsync();
-            Assert.That(log.Severity, Is.EqualTo("approved"));
             Assert.That(log.ApprovedBy, Is.EqualTo(admin));
-            Assert.That(log.IdentityDocumentSeen, Is.True);
-            Assert.That(log.MajorChangeCount, Is.EqualTo(3));
+        }
+
+        [Test]
+        public async Task TwoMajorChanges_ByAUserWhoIsNotStaffOfThisHospital_AreRefused()
+        {
+            var v = await BookAsync("demo p 1", 8);
+            var outsider = TestDataFactory.SeedUser(_context).UserID;
+            var ex = Assert.ThrowsAsync<PatientChangeException>(() => EditAsync(v, outsider, "patient named changed", 67, "Female", reason: "Wrong patient booked at counter", idSeen: true));
+            Assert.That(ex!.Code, Is.EqualTo("APPROVAL_REQUIRED"));
         }
 
         [Test]

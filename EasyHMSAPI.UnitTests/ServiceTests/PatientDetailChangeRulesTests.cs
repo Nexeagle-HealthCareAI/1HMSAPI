@@ -24,6 +24,18 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         public void Name_SmallCorrections_AreNotMajor(string oldName, string newName, NameChange expected)
             => Assert.That(ClassifyName(oldName, newName, false), Is.EqualTo(expected));
 
+        [TestCase("Ravi", "Ravi Kumar", NameChange.WordsChanged)]               // a surname added
+        [TestCase("Ravi Kumar Singh", "Ravi Singh", NameChange.WordsChanged)]   // a middle name dropped
+        [TestCase("Kumar Ravi", "Ravi Kumar", NameChange.WordsChanged)]         // the same words in another order
+        [TestCase("Mr Ravi Kumar", "Ravi Kumar", NameChange.Spelling)]          // a title added or dropped
+        [TestCase("Smt Sunita Devi", "Sunita Devi", NameChange.Spelling)]
+        [TestCase("Ameet", "Amit", NameChange.WordsChanged)]                    // sound-alike spelling
+        [TestCase("Poonam Sharma", "Punam Sharma", NameChange.WordsChanged)]
+        public void Name_AddedDroppedReorderedOrSoundAlike_AreNotMajor(string oldName, string newName, NameChange expected)
+            => Assert.That(ClassifyName(oldName, newName, false), Is.EqualTo(expected));
+
+        [TestCase("Ravi Kumar", "Ravi Sharma")]     // another surname is another person
+        [TestCase("Anita Devi", "Sunita Devi")]
         [TestCase("Md Arif", "Md Asif")]            // the other part of the name differs (a consonant replaced)
         [TestCase("R K Sharma", "Suresh Sharma")]
         [TestCase("Ravi Kumar", "Sunita Devi")]
