@@ -173,6 +173,7 @@ jobs:
     name: "Unit tests (report only)"
     runs-on: ubuntu-latest
     continue-on-error: true
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -190,7 +191,9 @@ jobs:
 
       - name: Run unit tests
         run: |
-          dotnet test EasyHMSAPI.UnitTests/EasyHMSAPI.UnitTests.csproj --configuration Release             --logger "trx;LogFileName=unit-tests.trx" --results-directory TestResults
+          dotnet test EasyHMSAPI.UnitTests/EasyHMSAPI.UnitTests.csproj --configuration Release \
+            --blame-hang --blame-hang-timeout 3m --blame-hang-dump-type none \
+            --logger "trx;LogFileName=unit-tests.trx" --results-directory TestResults
 
       - name: Upload test results
         if: always()
