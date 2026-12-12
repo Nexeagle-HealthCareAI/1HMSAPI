@@ -284,7 +284,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
-        public async Task WhenAHospitalDoctorGetsVerifiedInTheCms_TheirWaitingArticleGoesLive_AndTheyAreTold()
+        public async Task WhenAHospitalDoctorApproves_TheirArticleGoesLive_AndTheAuthorAndTheyAreTold()
         {
             var userId = Guid.NewGuid(); var doctorId = Guid.NewGuid();
             _context.Doctors.Add(new Doctor { DoctorID = doctorId, UserID = userId, LicenseNumber = "L-48213", MedicalCouncil = "Delhi Medical Council", RegistrationYear = 2010 });
@@ -294,12 +294,9 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var author = Person("Priya", status: "PENDING");
             var slug = await Draft(author);
             await Cms(new SaveHealthArticleRequestModel { Slug = slug, ReviewerContributorId = hospitalDoctor.ContributorId, Status = "IN_REVIEW" });
-            await _reviews.ReviewAsync(hospitalDoctor.ContributorId, slug, "APPROVE", null, true, Ct); // approved, registration not yet marked by the CMS
             _n.Calls.Clear();
 
-            _context.Doctors.Single().IsRegistrationVerified = true;   // what a CMS admin does after the NMC register check
-            await _context.SaveChangesAsync();
-            await _staff.SyncHospitalDoctorsAsync(null, Ct);
+            await _reviews.ReviewAsync(hospitalDoctor.ContributorId, slug, "APPROVE", null, true, Ct); // a 1HMS doctor is verified, so no waiting for the NMC check
 
             Assert.That(_n.Of("N8").Select(t => t.Person), Is.EquivalentTo(new Guid?[] { author.ContributorId, hospitalDoctor.ContributorId }));
         }
