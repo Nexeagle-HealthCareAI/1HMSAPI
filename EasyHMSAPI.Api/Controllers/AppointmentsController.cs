@@ -103,7 +103,9 @@ namespace EasyHMSAPI.Api.Controllers
             {
                 request.HospitalId = hospitalId;
                 request.AllocateToken = allocateToken;
-                if(request.StartAt == null)
+                // New bookings only. On an update, a missing start time means "no time was chosen":
+                // filling in the server's clock moved the visit to today and hid it from the boards.
+                if(request.StartAt == null && request.AppointmentId == null)
                 {
                     request.StartAt = DateTime.Now;
                 }
@@ -111,6 +113,11 @@ namespace EasyHMSAPI.Api.Controllers
                 _logger.LogInformation("RegisterAppointment successful for hospitalId: {HospitalId}, UserId: {UserId}", hospitalId, request.UserId);
 
                 return Ok(response);
+            }
+            catch (EasyHMSAPI.Application.Exceptions.PatientMismatchException ex)
+            {
+                _logger.LogWarning("RegisterAppointment refused a patient swap for hospitalId: {HospitalId}, UserId: {UserId}", hospitalId, request.UserId);
+                return Conflict(new { ex.Message });
             }
             catch (Exception ex)
             {
