@@ -71,7 +71,7 @@ namespace EasyHMSAPI.Application.Services
 
             // A patient whose details come from the ABHA: name, age and gender are the ABHA's, not ours to retype.
             if (!string.IsNullOrWhiteSpace(patient.AbhaId) && (e.NameChanged || e.GenderChanged || e.AgeChanged))
-                throw Make("ABHA_LOCKED", "This patient's name, age and gender come from their ABHA and cannot be changed here. If this is the wrong patient, cancel the visit and book it again for the right person.");
+                throw Make("ABHA_LOCKED", "This patient's name, age and gender come from their ABHA, so they cannot be changed here. If this is the wrong patient, please cancel the visit and book it again for the right person.");
 
             var severity = "minor";
             Guid? approvedBy = null;
@@ -81,18 +81,18 @@ namespace EasyHMSAPI.Application.Services
             if (e.MajorCount == 1)
             {
                 if (c.CallerIsPublic)
-                    throw Make("APPROVAL_REQUIRED", "This change needs a member of the clinic's staff. Please contact the clinic.");
+                    throw Make("APPROVAL_REQUIRED", "This change needs a member of the clinic's staff. Please contact the clinic and they will be glad to help.");
                 if (reason is null || reason.Length < 5)
-                    throw Make("REASON_REQUIRED", $"You are changing the patient's {e.MajorFields[0]}. Give a reason for the change.");
+                    throw Make("REASON_REQUIRED", $"Please give a reason for changing the patient's {e.MajorFields[0]}.");
                 severity = "major";
             }
             else if (e.MajorCount >= 2)
             {
                 var admin = !c.CallerIsPublic && await IsAdminAtHospitalAsync(db, c.CallerUserId, patient.HospitalId, ct);
                 if (!admin)
-                    throw Make("APPROVAL_REQUIRED", "This looks like a different person (two or more of name, gender and age changed). Only an admin can approve this, after seeing an identity document. If it is the wrong patient, cancel the visit and book it again.");
+                    throw Make("APPROVAL_REQUIRED", "More than one of the name, gender and age has changed, so this may be a different person. An admin needs to approve this after seeing an identity document. If it is the wrong patient, please cancel the visit and book it again.");
                 if (reason is null || reason.Length < 5 || !c.IdentityDocumentSeen)
-                    throw Make("APPROVAL_DETAILS_REQUIRED", "To approve this change, give the reason and confirm that you have seen an identity document.");
+                    throw Make("APPROVAL_DETAILS_REQUIRED", "To approve this change, please give the reason and confirm that you have seen an identity document.");
                 severity = "approved";
                 approvedBy = c.CallerUserId;
             }

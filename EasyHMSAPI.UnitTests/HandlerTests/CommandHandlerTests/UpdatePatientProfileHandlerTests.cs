@@ -53,7 +53,9 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
                 PatientId = patientId,
                 HospitalId = hospitalId,
                 FullName = "New Name",
-                Age = 30
+                Age = 30,
+                // A different-looking name is a major correction: it needs a reason.
+                PatientChangeReason = "Name corrected after checking the registration card"
             };
 
             // Act
@@ -65,6 +67,39 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var updated = await _context.PatientRegistrations.FirstOrDefaultAsync(p => p.PatientId == patientId);
             Assert.That(updated!.FullName, Is.EqualTo("New Name"));
             Assert.That(updated.Age, Is.EqualTo(30));
+        }
+
+        [Test]
+        public async Task Handle_MajorNameChange_WithoutReason_IsRefused_AndNothingChanges()
+        {
+            var hospitalId = Guid.NewGuid();
+            _context.PatientRegistrations.Add(new PatientRegistration { PatientId = "PAT124", HospitalId = hospitalId, FullName = "Old Name", Age = 30, AgeUnit = "Y", Sex = "Male" });
+            await _context.SaveChangesAsync();
+
+            var ex = Assert.ThrowsAsync<EasyHMSAPI.Application.Exceptions.PatientChangeException>(() => _handler.Handle(
+                new UpdatePatientProfileRequestModel { PatientId = "PAT124", HospitalId = hospitalId, FullName = "Another Person" }, CancellationToken.None));
+
+            Assert.That(ex!.Code, Is.EqualTo("REASON_REQUIRED"));
+            var p = await _context.PatientRegistrations.AsNoTracking().FirstAsync(x => x.PatientId == "PAT124");
+            Assert.That(p.FullName, Is.EqualTo("Old Name"));
+            Assert.That(await _context.PatientDetailChangeLogs.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task Handle_AgeOnly_PlainCorrection_IsSavedAndLogged()
+        {
+            var hospitalId = Guid.NewGuid();
+            _context.PatientRegistrations.Add(new PatientRegistration { PatientId = "PAT125", HospitalId = hospitalId, FullName = "Same Name", Age = 30, AgeUnit = "Y", Sex = "Male" });
+            await _context.SaveChangesAsync();
+
+            var response = await _handler.Handle(
+                new UpdatePatientProfileRequestModel { PatientId = "PAT125", HospitalId = hospitalId, Age = 33, AgeUnit = "Y" }, CancellationToken.None);
+
+            Assert.That(response.Success, Is.True);
+            var log = await _context.PatientDetailChangeLogs.SingleAsync();
+            Assert.That(log.Source, Is.EqualTo("patient-profile"));
+            Assert.That(log.OldAge, Is.EqualTo((short)30));
+            Assert.That(log.NewAge, Is.EqualTo((short)33));
         }
 
         [Test]
