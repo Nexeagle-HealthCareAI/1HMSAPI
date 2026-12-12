@@ -165,6 +165,42 @@ jobs:
           dotnet build ${{ env.API_PROJECT }} --configuration Release --no-restore
 
 # ═══════════════════════════════════════════════════════════════════════════════
+  # Unit tests — REPORT ONLY for now. Nothing waits for this job and a failure
+  # here does not stop a pull request or a deploy (continue-on-error). Make it
+  # blocking later by adding it to the `needs:` of the docker job and removing
+  # continue-on-error, once it has been green for a while.
+  unit-tests:
+    name: "Unit tests (report only)"
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-easyhms-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-easyhms-${{ runner.os }}-
+
+      - name: Run unit tests
+        run: |
+          dotnet test EasyHMSAPI.UnitTests/EasyHMSAPI.UnitTests.csproj --configuration Release             --logger "trx;LogFileName=unit-tests.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
+# ═══════════════════════════════════════════════════════════════════════════════
   docker:
     name: "Stage 2 — Docker Build & Push"
     runs-on: ubuntu-latest
