@@ -45,6 +45,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             _context.SaveChanges();
         }
 
+        [TearDown]
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_context);
+            _context.Dispose();
+        }
+
         private Role Role(string name, params string[] keys)
         {
             var role = new Role { RoleID = Guid.NewGuid(), HospitalID = _hospital, RoleName = name };

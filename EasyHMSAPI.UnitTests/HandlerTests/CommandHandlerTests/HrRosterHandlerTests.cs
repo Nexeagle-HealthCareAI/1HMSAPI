@@ -38,6 +38,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             _context.SaveChanges();
         }
 
+        [TearDown]
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_context);
+            _context.Dispose();
+        }
+
         private async Task<Guid> Shift(string code, string start, string end)
         {
             var r = await new SaveHrShiftHandler(_context).Handle(new SaveHrShiftRequestModel

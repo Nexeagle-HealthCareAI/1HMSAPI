@@ -68,7 +68,11 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [TearDown]
-        public void TearDown() => InMemoryDbContextFactory.Destroy(_db);
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_db);
+            _db.Dispose();
+        }
 
         private ClaimBody Body(string reg = "bmc 41207") => new() { ClaimantName = "Dr. S. Rahman", ClaimantRole = "doctor", RegistrationNumber = reg, RegistrationCouncil = "Bihar", Corrections = "Also Friday evenings", WantsOneHms = true };
 
