@@ -81,7 +81,11 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [TearDown]
-        public void TearDown() => InMemoryDbContextFactory.Destroy(_db);
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_db);
+            _db.Dispose();
+        }
 
         private void Seed(bool optedIn)
         {
