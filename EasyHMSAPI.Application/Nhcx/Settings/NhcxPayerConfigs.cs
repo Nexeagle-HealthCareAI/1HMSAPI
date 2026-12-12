@@ -211,15 +211,15 @@ namespace EasyHMSAPI.Application.Nhcx.Settings
             var pvtB = Read(pvt);
             var list = new List<NhcxPayerRow>
             {
-                new(gov.Id, "default", null, "GOV default", "gov", true, 0, govB.AuthRequirements!, govB.CoverageBenefits!, gov.UpdatedAt, gov.UpdatedBy),
-                new(pvt.Id, "default", null, "PVT default", "pvt", true, 0, pvtB.AuthRequirements!, pvtB.CoverageBenefits!, pvt.UpdatedAt, pvt.UpdatedBy),
+                new(gov.Id, "default", null, "GOV default", "gov", true, 0, govB.AuthRequirements!, govB.CoverageBenefits!, Utc(gov.UpdatedAt), gov.UpdatedBy),
+                new(pvt.Id, "default", null, "PVT default", "pvt", true, 0, pvtB.AuthRequirements!, pvtB.CoverageBenefits!, Utc(pvt.UpdatedAt), pvt.UpdatedBy),
             };
             foreach (var r in rows.OrderBy(r => names.GetValueOrDefault(NumericPart(r.PayerCode)) ?? r.PayerCode, StringComparer.OrdinalIgnoreCase))
             {
                 var own = Read(r);
                 var resolved = Merge(r.Base == "gov" ? govB : pvtB, own);
                 list.Add(new(r.Id, "payer", r.PayerCode, names.GetValueOrDefault(NumericPart(r.PayerCode)) ?? r.PayerCode!, r.Base, r.Active,
-                    Changes(own), resolved.AuthRequirements!, resolved.CoverageBenefits!, r.UpdatedAt, r.UpdatedBy));
+                    Changes(own), resolved.AuthRequirements!, resolved.CoverageBenefits!, Utc(r.UpdatedAt), r.UpdatedBy));
             }
             return list;
         }
@@ -408,6 +408,9 @@ namespace EasyHMSAPI.Application.Nhcx.Settings
             if (own?.WorkflowIds != null) foreach (var (k, v) in own.WorkflowIds) m.WorkflowIds[k] = v;
             return m;
         }
+
+        /// <summary>UpdatedAt is stored in UTC; marking it so makes the JSON carry "Z", or browsers read it as local time.</summary>
+        private static DateTime? Utc(DateTime? t) => t.HasValue ? DateTime.SpecifyKind(t.Value, DateTimeKind.Utc) : null;
 
         private static int Changes(NhcxPayerBehaviour own)
             => Columns.Count(c => c.GetValue(own) != null) + (own.WorkflowIds?.Count ?? 0);
