@@ -89,6 +89,7 @@ namespace EasyHMSAPI.UnitTests.ServiceTests.Nhcx
             Assert.That(list.Select(l => l.PayerName), Is.EqualTo(new[] { "GOV default", "PVT default", "1003@hcx" }));
             Assert.That(list[2].Changes, Is.EqualTo(3));
             Assert.That(list[2].AuthRequirements, Is.EqualTo("auto"));
+            Assert.That(list[2].UpdatedAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc), "sent with Z, so the browser shows Indian time");
         }
 
         [Test]
