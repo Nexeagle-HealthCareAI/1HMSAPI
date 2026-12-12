@@ -300,7 +300,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 && await _context.PatientRegistrations.AnyAsync(p => p.HospitalId == request.HospitalId && p.PatientId == sentPatientId, cancellationToken))
             {
                 throw new EasyHMSAPI.Application.Exceptions.PatientMismatchException(
-                    "This appointment belongs to another patient. To book for a different patient, cancel this appointment and book a new one.");
+                    "This appointment belongs to another patient. To book for a different patient, please cancel this appointment and book a new one.");
             }
 
             // A correction to the visit's own patient: name, age and gender are judged against the saved record. A plain
