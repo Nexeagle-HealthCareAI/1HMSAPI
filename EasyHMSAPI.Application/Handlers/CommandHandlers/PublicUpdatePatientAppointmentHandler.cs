@@ -81,6 +81,20 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 if (fields.Age.HasValue && (fields.Age.Value < 0 || fields.Age.Value > 130))
                     return new PublicUpdatePatientAppointmentResponseModel { Success = false, Message = "Age must be between 0 and 130." };
 
+                // The patient has no staff behind this request: a plain correction is allowed and logged, anything bigger is refused.
+                await PatientDetailChangeGuard.CheckAndLogAsync(_context, patient, new EasyHMSAPI.Application.RequestModels.CommandRequestModels.Patient
+                {
+                    FullName = hasFullName ? fields.FullName : null,
+                    Age = fields.Age,
+                    Sex = hasGender ? fields.Gender : null,
+                }, new PatientChangeContext
+                {
+                    HospitalId = patient.HospitalId,
+                    AppointmentId = appt.ApptId,
+                    Source = "public-update",
+                    CallerIsPublic = true,
+                }, DateTime.UtcNow, cancellationToken);
+
                 if (hasFullName) patient.FullName = fields.FullName;
                 if (fields.Age.HasValue) patient.Age = fields.Age.Value;
                 if (hasGender) patient.Sex = fields.Gender;
@@ -128,6 +142,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         Guardian = patient.GuardianName,
                     },
                 };
+            }
+            catch (EasyHMSAPI.Application.Exceptions.PatientChangeException ex)
+            {
+                return new PublicUpdatePatientAppointmentResponseModel { Success = false, Message = ex.Message };
             }
             catch (Exception ex)
             {

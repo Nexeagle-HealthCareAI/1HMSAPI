@@ -1,5 +1,6 @@
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
+using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Domain.Context;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,23 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             {
                 return new UpdatePatientProfileResponseModel { Success = false, Message = "Patient not found." };
             }
+
+            // Name, age and gender are judged against the saved record: a plain correction is logged, a bigger one needs a reason or an admin.
+            await PatientDetailChangeGuard.CheckAndLogAsync(_context, patient, new Patient
+            {
+                FullName = request.FullName,
+                Mobile = request.Mobile,
+                Age = request.Age,
+                AgeUnit = request.AgeUnit,
+                Sex = request.Sex,
+            }, new PatientChangeContext
+            {
+                HospitalId = request.HospitalId,
+                CallerUserId = request.CallerUserId,
+                Source = "patient-profile",
+                Reason = request.PatientChangeReason,
+                IdentityDocumentSeen = request.PatientChangeIdentityDocumentSeen,
+            }, DateTime.UtcNow, cancellationToken);
 
             // Update fields if provided
             if (!string.IsNullOrWhiteSpace(request.FullName)) patient.FullName = request.FullName;

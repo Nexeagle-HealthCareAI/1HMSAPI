@@ -71,6 +71,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<PendingSignupSend> PendingSignupSends { get; set; }
         public DbSet<PendingContactChange> PendingContactChanges { get; set; }
         public DbSet<UserContactChangeLog> UserContactChangeLogs { get; set; }
+        public DbSet<PatientDetailChangeLog> PatientDetailChangeLogs { get; set; }
         public DbSet<UserTokenRevocation> UserTokenRevocations { get; set; }
         public DbSet<WebsiteVisit> WebsiteVisits { get; set; }
         public DbSet<AnalyticsEvent> AnalyticsEvents { get; set; }
@@ -1838,6 +1839,15 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(e => e.Method).HasMaxLength(30);
                 entity.Property(e => e.ChangedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
                 entity.HasIndex(e => new { e.UserId, e.ChangedAt });
+            });
+
+            modelBuilder.Entity<PatientDetailChangeLog>(entity =>
+            {
+                entity.ToTable("PatientDetailChangeLog");
+                entity.HasKey(e => e.LogId);
+                entity.Property(e => e.LogId).ValueGeneratedOnAdd();
+                entity.Property(e => e.ChangedAt).HasColumnType("datetime2(3)").HasDefaultValueSql("sysutcdatetime()");
+                entity.HasIndex(e => new { e.HospitalId, e.PatientId, e.ChangedAt });
             });
 
             modelBuilder.Entity<UserTokenRevocation>(entity =>
