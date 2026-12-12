@@ -254,6 +254,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             {
                 throw;
             }
+            catch (EasyHMSAPI.Application.Exceptions.PatientChangeException)
+            {
+                throw;
+            }
             catch (EasyHMSAPI.Application.Exceptions.UsageLimitExceededException)
             {
                 // Pass through unchanged -- a clean, user-facing message, not the diagnostic dump
@@ -297,6 +301,26 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             {
                 throw new EasyHMSAPI.Application.Exceptions.PatientMismatchException(
                     "This appointment belongs to another patient. To book for a different patient, cancel this appointment and book a new one.");
+            }
+
+            // A correction to the visit's own patient: name, age and gender are judged against the saved record. A plain
+            // correction is allowed and logged; a bigger one needs a reason, or an admin's approval (appointment standardisation step 1).
+            if (existingPatientId is not null && request.Patient is not null)
+            {
+                var current = await _context.PatientRegistrations
+                    .FirstOrDefaultAsync(p => p.HospitalId == request.HospitalId && p.PatientId == existingPatientId, cancellationToken);
+                if (current is not null)
+                {
+                    await PatientDetailChangeGuard.CheckAndLogAsync(_context, current, request.Patient, new PatientChangeContext
+                    {
+                        HospitalId = request.HospitalId,
+                        CallerUserId = request.UserId,
+                        AppointmentId = request.AppointmentId,
+                        Source = "appointment-edit",
+                        Reason = request.PatientChangeReason,
+                        IdentityDocumentSeen = request.PatientChangeIdentityDocumentSeen,
+                    }, DateTime.UtcNow, cancellationToken);
+                }
             }
 
             return await AppointmentBookingHelpers.FindOrCreatePatientAsync(_context, request.Patient, request.HospitalId, request.UserId, existingPatientId, cancellationToken);

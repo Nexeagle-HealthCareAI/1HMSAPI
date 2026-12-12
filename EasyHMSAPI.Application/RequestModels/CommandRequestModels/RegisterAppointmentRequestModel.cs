@@ -27,6 +27,11 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         // auto-refund whatever was already collected, since the old charge no longer applies once
         // the visit moves to a new date/doctor. Ignored on new-appointment creation.
         public bool VoidExistingChargesAndRefund { get; set; }
+
+        // Edit only: a correction to the patient's name, age or gender that is outside the plain-correction limits needs a
+        // reason (one major change) or an admin's approval with the identity document seen (two or more).
+        public string? PatientChangeReason { get; set; }
+        public bool PatientChangeIdentityDocumentSeen { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

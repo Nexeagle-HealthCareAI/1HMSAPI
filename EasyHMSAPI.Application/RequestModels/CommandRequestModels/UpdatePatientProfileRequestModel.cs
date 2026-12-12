@@ -13,6 +13,11 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         [Required]
         public string PatientId { get; set; } = string.Empty;
         public string? FullName { get; set; }
+        /// <summary>Set from the signed-in user by the controller, never from the body.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Guid? CallerUserId { get; set; }
+        public string? PatientChangeReason { get; set; }
+        public bool PatientChangeIdentityDocumentSeen { get; set; }
         public string? Mobile { get; set; }
         public short? Age { get; set; }
         public string? AgeUnit { get; set; }

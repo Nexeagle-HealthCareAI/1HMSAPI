@@ -114,6 +114,21 @@ namespace EasyHMSAPI.Api.Controllers
 
                 return Ok(response);
             }
+            catch (EasyHMSAPI.Application.Exceptions.PatientChangeException ex)
+            {
+                _logger.LogInformation("RegisterAppointment needs more for a patient change ({Code}) for hospitalId: {HospitalId}", ex.Code, hospitalId);
+                return Conflict(new
+                {
+                    code = ex.Code,
+                    message = ex.Message,
+                    patientId = ex.PatientId,
+                    visitCount = ex.VisitCount,
+                    majorFields = ex.MajorFields,
+                    oldName = ex.OldName, newName = ex.NewName,
+                    oldAge = ex.OldAge, newAge = ex.NewAge,
+                    oldSex = ex.OldSex, newSex = ex.NewSex,
+                });
+            }
             catch (EasyHMSAPI.Application.Exceptions.PatientMismatchException ex)
             {
                 _logger.LogWarning("RegisterAppointment refused a patient swap for hospitalId: {HospitalId}, UserId: {UserId}", hospitalId, request.UserId);
