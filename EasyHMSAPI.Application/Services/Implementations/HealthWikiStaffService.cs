@@ -50,6 +50,9 @@ namespace EasyHMSAPI.Application.Services.Implementations
 
         public async Task SyncHospitalDoctorsAsync(Guid? onlyContributorId, CancellationToken ct)
         {
+            // Every 1HMS doctor is a Health Wiki contributor from the start (and so is in the CMS reviewer list), not only those who opened it.
+            if (onlyContributorId == null) await EnrolAllDoctorsAsync(ct);
+
             var rows = await _context.HealthWikiContributors
                 .Where(c => c.DoctorId != null && (onlyContributorId == null || c.ContributorId == onlyContributorId))
                 .ToListAsync(ct);
@@ -65,7 +68,28 @@ namespace EasyHMSAPI.Application.Services.Implementations
             await TellAsync(wentLive, ct);
         }
 
-        // Copies the doctor's profile onto the contributor row and makes the status follow Doctors.IsRegistrationVerified.
+        private async Task EnrolAllDoctorsAsync(CancellationToken ct)
+        {
+            var enrolled = _context.HealthWikiContributors.Where(c => c.DoctorId != null).Select(c => c.DoctorId!.Value);
+            var missing = await _context.Doctors.AsNoTracking().Where(d => !enrolled.Contains(d.DoctorID)).ToListAsync(ct);
+            if (missing.Count == 0) return;
+
+            var now = DateTime.UtcNow;
+            foreach (var doctor in missing)
+            {
+                var contributor = new HealthWikiContributor
+                {
+                    ContributorId = Guid.NewGuid(), Type = HealthWikiContributor.TypeHospitalDoctor, FullName = "Doctor",
+                    Status = HealthWikiContributor.StatusPending, EnrolmentSource = "AUTO_1HMS", DoctorId = doctor.DoctorID, CreatedAt = now, UpdatedAt = now,
+                };
+                _context.HealthWikiContributors.Add(contributor);
+                await Apply(contributor, doctor, now, new List<HealthArticle>(), ct);
+                HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, contributor.ContributorId, "JOINED", HealthWikiAudit.ActorSystem, contributor.FullName);
+            }
+            await _context.SaveChangesAsync(ct);
+        }
+
+        // Copies the doctor's profile onto the contributor row and makes the doctor VERIFIED (a REJECTED one is left alone).
         // Articles that went live because their reviewer was just verified: their author and reviewer are told, after the change has saved.
         private async Task TellAsync(List<HealthArticle> wentLive, CancellationToken ct)
         {
@@ -93,24 +117,16 @@ namespace EasyHMSAPI.Application.Services.Implementations
             c.RegistrationCouncil = council;
             c.RegistrationYear = doctor.RegistrationYear;
 
-            var verified = doctor.IsRegistrationVerified && number != null && council != null;
-            if (verified && c.Status != HealthWikiContributor.StatusVerified)
+            // A doctor on 1HMS is verified here without waiting for the NMC register check (the CMS check, when done, only changes who is credited).
+            if (c.Status != HealthWikiContributor.StatusVerified)
             {
+                var nmc = doctor.IsRegistrationVerified && number != null && council != null;
                 c.Status = HealthWikiContributor.StatusVerified;
-                c.VerifiedAt = doctor.RegistrationVerifiedAt ?? now;
-                c.VerifiedBy = "CMS (NMC register check)";
+                c.VerifiedAt = nmc ? doctor.RegistrationVerifiedAt ?? now : now;
+                c.VerifiedBy = nmc ? "CMS (NMC register check)" : "1HMS doctor (auto)";
                 HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "VERIFIED", HealthWikiAudit.ActorSystem, c.VerifiedBy);
-                // Articles this doctor approved while their registration was still being checked go live now.
+                // Articles this doctor approved while not yet verified go live now.
                 wentLive.AddRange(await HealthArticlePublisher.PublishWaitingFor(_context, c, c.VerifiedBy, now, ct));
-            }
-            else if (!verified && c.Status == HealthWikiContributor.StatusVerified)
-            {
-                // The CMS unmarked the registration, or it changed: back to pending until it is checked again.
-                c.Status = HealthWikiContributor.StatusPending;
-                c.VerifiedAt = null;
-                c.VerifiedBy = null;
-                HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "VERIFICATION_REMOVED", HealthWikiAudit.ActorSystem, "System",
-                    "The registration is no longer marked as verified");
             }
             if (_context.Entry(c).State == EntityState.Modified) c.UpdatedAt = now;
         }
