@@ -20,6 +20,11 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         // i.e. a RETURNING patient. Null = new to this facility.
         public string? ExistingPatientId { get; set; }
         public string? ExistingPatientName { get; set; }
+        // The scan registered this patient itself (no record here before it).
+        public bool RegisteredByScan { get; set; }
+        // The counter token sent back to the ABHA app, and until when it is valid.
+        public string? TokenNumber { get; set; }
+        public DateTime? TokenExpiresAt { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

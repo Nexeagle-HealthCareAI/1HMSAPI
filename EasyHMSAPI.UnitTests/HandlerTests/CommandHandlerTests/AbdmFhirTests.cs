@@ -232,5 +232,20 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(AbdmRecordSource.ParseVitals("not json"), Is.Null);
             Assert.That(AbdmRecordSource.ParseVitals(null), Is.Null);
         }
+    
+        [Test]
+        public void ADischargeSummary_GivesTheStayFromAdmissionToDischarge()
+        {
+            var admitted = Context.WhenUtc.AddDays(-2);
+            var bundle = AbdmFhir.DischargeSummary(Context, new FhirDischarge(null, null, null, null, "Dengue fever", null, null, null, null, null, null,
+                Array.Empty<FhirMedicine>(), admitted));
+            var period = Resources(bundle, "Encounter").Single()["period"]!;
+            Assert.That((string?)period["start"], Is.Not.Null, "the PHR app shows the start as the visit date");
+            Assert.That(DateTime.Parse((string)period["start"]!).ToUniversalTime().Date, Is.EqualTo(admitted.Date));
+            Assert.That((string?)period["end"], Is.Not.Null);
+
+            var noAdmission = AbdmFhir.DischargeSummary(Context, new FhirDischarge(null, null, null, null, "Dengue fever", null, null, null, null, null, null, Array.Empty<FhirMedicine>()));
+            Assert.That((string?)Resources(noAdmission, "Encounter").Single()["period"]!["start"], Is.Not.Null, "without an admission date the discharge date is the start");
+        }
     }
 }

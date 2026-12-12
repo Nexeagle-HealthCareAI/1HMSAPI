@@ -80,8 +80,11 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 if (!string.IsNullOrWhiteSpace(request.PrimaryDepartment))
                 {
                     var primaryDeptName = request.PrimaryDepartment.Trim();
+                    // Only the target hospital's own departments and the shared ones, never another hospital's.
                     primaryDepartmentId = await _context.Departments
-                        .Where(d => d.Name != null && d.Name.ToLower() == primaryDeptName.ToLower())
+                        .Where(d => d.Name != null && d.Name.ToLower() == primaryDeptName.ToLower()
+                                    && (d.HospitalID == null || d.HospitalID == targetHospitalId))
+                        .OrderBy(d => d.HospitalID == null ? 1 : 0)
                         .Select(d => (Guid?)d.DepartmentID)
                         .FirstOrDefaultAsync(cancellationToken);
                     
@@ -129,7 +132,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 {
                     var deptName = request.Department.Trim();
                     var departmentId = await _context.Departments
-                        .Where(d => d.Name != null && d.Name.ToLower() == deptName.ToLower())
+                        .Where(d => d.Name != null && d.Name.ToLower() == deptName.ToLower()
+                                    && (d.HospitalID == null || d.HospitalID == targetHospitalId))
+                        .OrderBy(d => d.HospitalID == null ? 1 : 0)
                         .Select(d => (Guid?)d.DepartmentID)
                         .FirstOrDefaultAsync(cancellationToken);
                     
@@ -192,7 +197,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
                             var matches = await _context.Specializations
                                 .Where(s => s.DepartmentID == departmentIdForSpecializations
-                                        && s.Name != null && specName != null && s.Name.ToLower() == specName.ToLower())
+                                        && s.Name != null && specName != null && s.Name.ToLower() == specName.ToLower()
+                                        && (s.HospitalID == null || s.HospitalID == targetHospitalId))
                                 .ToListAsync(cancellationToken);
 
 
@@ -205,7 +211,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                                 {
                                     SpecializationID = Guid.NewGuid(),
                                     DepartmentID = departmentIdForSpecializations.Value,
-                                    HospitalID = null,
+                                    // A speciality typed on a profile belongs to the hospital, not to the shared list.
+                                    HospitalID = targetHospitalId,
                                     Name = specName,
                                     Description = null,
                                     CreatedByUserID = request.UserId,

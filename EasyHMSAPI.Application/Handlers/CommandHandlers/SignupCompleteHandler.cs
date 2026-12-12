@@ -70,11 +70,13 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
             // Practice details belong to a doctor; an Admin sign-up saves none of them.
             var treatsPatients = string.Equals(request.Role!.Trim(), "AdminDoctor", StringComparison.OrdinalIgnoreCase);
+            Practice? practice = null;
             if (treatsPatients)
             {
-                var badPractice = await ValidatePracticeAsync(request, cancellationToken);
+                var (resolved, badPractice) = await ResolvePracticeAsync(request, cancellationToken);
                 if (badPractice != null)
                     return new SignupCompleteResponseModel { Success = false, Message = badPractice };
+                practice = resolved;
             }
             var degree = treatsPatients ? CleanDegree(request.Degree) : null;
 
@@ -135,8 +137,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                             GstIn = request.GstIn,
                             ReferralCode = request.ReferralCode,
                             LoggedInUserName = fullName,
-                            DepartmentId = treatsPatients ? request.DepartmentId : null,
-                            SpecializationId = treatsPatients ? request.SpecializationId : null,
+                            DepartmentId = practice?.DepartmentId,
+                            DepartmentName = practice?.DepartmentName,
+                            SpecializationIds = practice?.SpecialityIds,
+                            CustomSpecialities = practice?.CustomSpecialities,
                             Degree = degree,
                             ConsultationFee = treatsPatients ? request.ConsultationFee : null,
                         }, cancellationToken);
@@ -197,31 +201,96 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             return parts.Length == 0 ? null : string.Join(", ", parts);
         }
 
+        private const int MaxSpecialities = 10;
+        private const int MinNameLength = 2;
+        private const int MaxNameLength = 100;
+        // Letters of any language, digits, spaces and a few marks used in names such as "ENT (Ear, Nose & Throat)".
+        private static readonly Regex NameShape = new(@"^[\p{L}\p{N} .,&()'/+\-]+$", RegexOptions.Compiled);
+
+        /// <summary>What was chosen at Step 1, checked: a standard department or one of the clinic's own, and the specialities.</summary>
+        private sealed record Practice(Guid? DepartmentId, string? DepartmentName, List<Guid> SpecialityIds, List<string> CustomSpecialities);
+
+        private static string? CleanName(string? name) => Regex.Replace(name ?? string.Empty, @"\s+", " ").Trim();
+
+        private static string? BadName(string name, string what) =>
+            name.Length < MinNameLength || name.Length > MaxNameLength || !NameShape.IsMatch(name)
+                ? $"{what} must be {MinNameLength} to {MaxNameLength} characters, using letters, numbers and simple punctuation."
+                : null;
+
         /// <summary>
-        /// The first thing wrong with the practice details that were sent, or null. Only the shared (not hospital-owned,
-        /// not user-typed) departments and specialities offered by auth/signup/practice-options are accepted.
+        /// Checks the practice details that were sent and decides what to save. Only the standard (shared, not hospital-owned,
+        /// not user-typed) departments and specialities offered by auth/signup/practice-options are used as they are; a typed name
+        /// that matches one of them uses it, and any other typed name becomes the clinic's own. Returns the first problem as text.
         /// </summary>
-        private async Task<string?> ValidatePracticeAsync(SignupCompleteRequestModel r, CancellationToken cancellationToken)
+        private async Task<(Practice? Practice, string? Error)> ResolvePracticeAsync(SignupCompleteRequestModel r, CancellationToken cancellationToken)
         {
-            if (CleanDegree(r.Degree)?.Length > MaxDegreeLength) return "Degree is too long (150 characters at most).";
+            if (CleanDegree(r.Degree)?.Length > MaxDegreeLength) return (null, "Degree is too long (150 characters at most).");
             if (r.ConsultationFee is { } fee && (fee <= 0 || fee > MaxConsultationFee || fee != decimal.Truncate(fee)))
-                return "Enter the consultation fee in whole rupees, from 1 to 99999.";
+                return (null, "Enter the consultation fee in whole rupees, from 1 to 99999.");
 
-            if (r.DepartmentId == null)
-                return r.SpecializationId == null ? null : "Choose a department for this speciality.";
+            var standardIds = (r.SpecializationIds ?? new List<Guid>())
+                .Concat(r.SpecializationId.HasValue ? new[] { r.SpecializationId.Value } : Array.Empty<Guid>())
+                .Distinct().ToList();
+            var typedSpecialities = (r.CustomSpecialities ?? new List<string>())
+                .Select(CleanName).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-            var departmentOk = await _context.Departments.AsNoTracking().AnyAsync(
-                d => d.DepartmentID == r.DepartmentId && d.HospitalID == null && d.CreatedByUserID == null && d.IsActive, cancellationToken);
-            if (!departmentOk) return "Choose a department from the list.";
+            var typedDepartment = CleanName(r.DepartmentName);
+            if (r.DepartmentId == null && string.IsNullOrEmpty(typedDepartment))
+                return standardIds.Count == 0 && typedSpecialities.Count == 0 ? (new Practice(null, null, new(), new()), null) : (null, "Choose a department for the specialities.");
 
-            if (r.SpecializationId != null)
+            // 1. The department: a standard one, or a typed name that is either a standard one in disguise or the clinic's own.
+            Guid? departmentId = r.DepartmentId;
+            string? customDepartment = null;
+            if (departmentId != null)
             {
-                var specialityOk = await _context.Specializations.AsNoTracking().AnyAsync(
-                    s => s.SpecializationID == r.SpecializationId && s.DepartmentID == r.DepartmentId
-                         && s.HospitalID == null && s.CreatedByUserID == null && s.IsActive, cancellationToken);
-                if (!specialityOk) return "Choose a speciality from the list.";
+                var ok = await _context.Departments.AsNoTracking().AnyAsync(
+                    d => d.DepartmentID == departmentId && d.HospitalID == null && d.CreatedByUserID == null && d.IsActive, cancellationToken);
+                if (!ok) return (null, "Choose a department from the list.");
             }
-            return null;
+            else
+            {
+                var bad = BadName(typedDepartment!, "The department name");
+                if (bad != null) return (null, bad);
+                var standard = await _context.Departments.AsNoTracking()
+                    .Where(d => d.HospitalID == null && d.CreatedByUserID == null && d.IsActive)
+                    .Select(d => new { d.DepartmentID, d.Name }).ToListAsync(cancellationToken);
+                var same = standard.FirstOrDefault(d => string.Equals(d.Name, typedDepartment, StringComparison.OrdinalIgnoreCase));
+                if (same != null) departmentId = same.DepartmentID;
+                else customDepartment = typedDepartment;
+            }
+
+            // 2. The specialities.
+            var customSpecialities = new List<string>();
+            var specialityIds = new List<Guid>();
+            if (customDepartment != null)
+            {
+                // A clinic's own department has no standard specialities to choose from.
+                if (standardIds.Count > 0) return (null, "Choose a speciality from the list for that department.");
+                customSpecialities = typedSpecialities;
+            }
+            else
+            {
+                var standard = await _context.Specializations.AsNoTracking()
+                    .Where(s => s.DepartmentID == departmentId && s.HospitalID == null && s.CreatedByUserID == null && s.IsActive)
+                    .Select(s => new { s.SpecializationID, s.Name }).ToListAsync(cancellationToken);
+                if (standardIds.Any(id => standard.All(s => s.SpecializationID != id))) return (null, "Choose a speciality from the list.");
+                specialityIds = standardIds;
+                foreach (var name in typedSpecialities)
+                {
+                    var same = standard.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+                    if (same != null) { if (!specialityIds.Contains(same.SpecializationID)) specialityIds.Add(same.SpecializationID); }
+                    else customSpecialities.Add(name);
+                }
+            }
+            foreach (var name in customSpecialities)
+            {
+                var bad = BadName(name, "A speciality name");
+                if (bad != null) return (null, bad);
+            }
+            if (specialityIds.Count + customSpecialities.Count > MaxSpecialities) return (null, $"Choose up to {MaxSpecialities} specialities.");
+
+            return (new Practice(customDepartment == null ? departmentId : null, customDepartment, specialityIds, customSpecialities), null);
         }
 
         /// <summary>The first thing wrong with the request, or null.</summary>

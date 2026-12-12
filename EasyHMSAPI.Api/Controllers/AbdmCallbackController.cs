@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Application.Services.Interfaces;
@@ -69,7 +70,7 @@ namespace EasyHMSAPI.Api.Controllers
                 }, cancellationToken);
 
                 if (!string.IsNullOrWhiteSpace(result.CallbackRequestId))
-                    _ = AcknowledgeInBackground(result.CallbackRequestId!, result.AbhaAddress, result.Accepted, result.Message);
+                    _ = AcknowledgeInBackground(result);
 
                 // ABDM only needs to know the callback arrived; the outcome travels in on-share.
                 return Accepted();
@@ -91,17 +92,17 @@ namespace EasyHMSAPI.Api.Controllers
 
         // The request scope ends when we return 202, so the ack gets its own scope and never fails
         // the callback itself.
-        private async Task AcknowledgeInBackground(string callbackRequestId, string? abhaAddress, bool accepted, string? message)
+        private async Task AcknowledgeInBackground(RecordAbdmProfileShareResponseModel result)
         {
             try
             {
                 using var scope = _scopeFactory.CreateScope();
                 var service = scope.ServiceProvider.GetRequiredService<IAbdmProfileShareService>();
-                await service.AcknowledgeAsync(callbackRequestId, abhaAddress, accepted, message, CancellationToken.None);
+                await service.AcknowledgeAsync(result, CancellationToken.None);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "ABDM on-share acknowledgement failed for callback {RequestId}.", callbackRequestId);
+                _logger.LogError(ex, "ABDM on-share acknowledgement failed for callback {RequestId}.", result.CallbackRequestId);
             }
         }
     }

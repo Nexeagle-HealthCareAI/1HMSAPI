@@ -125,7 +125,9 @@ namespace EasyHMSAPI.Api.Controllers
         {
             if (!await AllowedAsync(hospitalId, cancellationToken)) return Forbid();
             var consents = await _hiu.ListConsentsAsync(hospitalId, patientId, cancellationToken);
-            return Ok(new { success = true, consents = consents.Select(ConsentDto).ToList() });
+            // NHA's screen checks (HIU_FLOW_102, 104) ask for the patient's name and ABHA number with the requests.
+            var patient = string.IsNullOrWhiteSpace(patientId) ? null : await _hiu.GetPatientAsync(hospitalId, patientId.Trim(), cancellationToken);
+            return Ok(new { success = true, patient, consents = consents.Select(ConsentDto).ToList() });
         }
 
         [HttpGet("records")]

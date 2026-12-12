@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Nhcx.Gateway;
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.Helpers.Implementations;
 using EasyHMSAPI.Application.Helpers.Interfaces;
@@ -150,6 +151,19 @@ builder.Services
                 if (!string.IsNullOrEmpty(token) && context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat"))
                     context.Token = token;
                 return Task.CompletedTask;
+            },
+            // A token issued before the user's sessions were ended (UserTokenRevocations) is refused. A token with no "iat" claim was
+            // issued before this check existed, so it predates any revocation and is refused too.
+            OnTokenValidated = async context =>
+            {
+                var userId = EasyHMSAPI.Api.Common.UserContextHelper.GetUserId(context.Principal);
+                if (userId == null) return;
+                var revocations = context.HttpContext.RequestServices.GetRequiredService<EasyHMSAPI.Application.Services.Interfaces.ITokenRevocationService>();
+                var validAfter = await revocations.GetValidAfterUnixAsync(userId.Value, context.HttpContext.RequestAborted);
+                if (validAfter == null) return;
+                var iat = context.Principal?.FindFirst("iat")?.Value;
+                if (!long.TryParse(iat, out var issuedAt) || issuedAt < validAfter.Value)
+                    context.Fail("Session ended.");
             }
         };
     });
@@ -186,6 +200,8 @@ builder.Services.AddSingleton<EasyHMSAPI.Application.Services.IAbdmM1CallLog, Ea
 // Custom Services
 // ------------------------------------------------------------
 builder.Services.AddScoped<IJwtAuthService, JwtAuthService>();
+// Ends a user's signed-in sessions from the server (an admin changing a member's mobile or e-mail). See TokenRevocationService.
+builder.Services.AddScoped<EasyHMSAPI.Application.Services.Interfaces.ITokenRevocationService, EasyHMSAPI.Application.Services.Implementations.TokenRevocationService>();
 // Sign-up option A: the signup token (own audience; no [Authorize] endpoint accepts it). See SignupTokenService.
 builder.Services.AddSingleton<ISignupTokenService, SignupTokenService>();
 builder.Services.AddScoped<IMagicLinkService, MagicLinkService>();
@@ -262,6 +278,10 @@ builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.VisitMessage
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.UnclaimedDoctorsBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmHiuSweepBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.AbdmAutoLinkBackgroundService>();
+// NHCX (National Health Claims Exchange): the in-process gateway (send, receive, ledger) and its token and pruning loop.
+// Closed unless Nhcx:Enabled is true and the participant code, credentials and private key are set.
+builder.Services.AddNhcxGateway(builder.Configuration);
+builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.NhcxGatewayBackgroundService>();
 // ABDM M1: ABHA creation (Aadhaar-OTP) + existing-ABHA login (Mobile/Aadhaar-OTP).
 // Own client with a 30 s timeout: the default 100 s turned a dead ABDM endpoint into a 100 s hang
 // at the counter. 30 s still leaves room for Aadhaar OTP calls, which go through UIDAI.
