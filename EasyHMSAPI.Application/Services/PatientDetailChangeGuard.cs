@@ -23,17 +23,11 @@ namespace EasyHMSAPI.Application.Services
     /// <summary>Applies PatientDetailChangeRules to a saved patient and writes the change log row (appointment standardisation step 1).</summary>
     public static class PatientDetailChangeGuard
     {
-        private static readonly string[] AdminRoles = { "admin", "admindoctor" };
-
-        public static async Task<bool> IsAdminAtHospitalAsync(AppDbContext db, Guid? userId, Guid hospitalId, CancellationToken ct)
+        /// <summary>Any member of the hospital's staff (receptionist, admin and so on) may confirm a change after checking an identity document.</summary>
+        public static async Task<bool> IsStaffAtHospitalAsync(AppDbContext db, Guid? userId, Guid hospitalId, CancellationToken ct)
         {
             if (userId is null || userId == Guid.Empty) return false;
-            if (!await db.HospitalUsers.AnyAsync(h => h.UserID == userId && h.HospitalID == hospitalId, ct)) return false;
-            var roles = await db.UserRoles
-                .Where(ur => ur.UserID == userId && (ur.Role.HospitalID == null || ur.Role.HospitalID == hospitalId))
-                .Select(ur => ur.Role.RoleName)
-                .ToListAsync(ct);
-            return roles.Any(r => !string.IsNullOrWhiteSpace(r) && AdminRoles.Contains(r.Trim().ToLowerInvariant()));
+            return await db.HospitalUsers.AnyAsync(h => h.UserID == userId && h.HospitalID == hospitalId, ct);
         }
 
         /// <summary>
@@ -88,11 +82,11 @@ namespace EasyHMSAPI.Application.Services
             }
             else if (e.MajorCount >= 2)
             {
-                var admin = !c.CallerIsPublic && await IsAdminAtHospitalAsync(db, c.CallerUserId, patient.HospitalId, ct);
-                if (!admin)
-                    throw Make("APPROVAL_REQUIRED", "More than one of the name, gender and age has changed, so this may be a different person. An admin needs to approve this after seeing an identity document. If it is the wrong patient, please cancel the visit and book it again.");
+                var staff = !c.CallerIsPublic && await IsStaffAtHospitalAsync(db, c.CallerUserId, patient.HospitalId, ct);
+                if (!staff)
+                    throw Make("APPROVAL_REQUIRED", "More than one of the name, gender and age has changed, so this may be a different person. A member of the clinic's staff needs to check an identity document and confirm this change.");
                 if (reason is null || reason.Length < 5 || !c.IdentityDocumentSeen)
-                    throw Make("APPROVAL_DETAILS_REQUIRED", "To approve this change, please give the reason and confirm that you have seen an identity document.");
+                    throw Make("APPROVAL_DETAILS_REQUIRED", "More than one of the name, gender and age has changed, so this may be a different person. Please check an identity document, then give the reason and confirm that you have seen it. If it is the wrong patient, please cancel the visit and book it again.");
                 severity = "approved";
                 approvedBy = c.CallerUserId;
             }
