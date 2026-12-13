@@ -14,5 +14,7 @@ namespace EasyHMSAPI.Application.ResponseModels.CommandResponseModels
         public bool BillRefunded { get; set; }
         public decimal? RefundAmount { get; set; }
         public string? RefundReceiptNo { get; set; }
+        // Heads-ups that do not stop the change (a slot that already has patients, a time outside the doctor's shift).
+        public List<EasyHMSAPI.Application.Services.AppointmentChangeWarning> Warnings { get; set; } = new();
     }
 }

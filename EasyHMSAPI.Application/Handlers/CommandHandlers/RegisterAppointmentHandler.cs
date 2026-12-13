@@ -39,6 +39,11 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         {
             try
             {
+                // The day of a visit is the day of its own start time (India time). The browser also sends the date as UTC,
+                // which put a visit before 05:30 on the previous day.
+                if (request.StartAt.HasValue)
+                    request.ApptDate = request.StartAt.Value.Date;
+
                 // Check doctor status before proceeding
                 var existingDoctor = await _context.Doctors
                     .Where(d => d.DoctorID == request.DoctorId && d.User.UserStatusId != (int)UserStatusEnum.Revoked)
@@ -80,7 +85,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         .FirstOrDefaultAsync(cancellationToken)
                     : null;
 
-                var (appointment, isNewAppointment) = await CreateOrUpdateAppointment(request, patient, status, cancellationToken);
+                var (appointment, isNewAppointment, moveWarnings) = await CreateOrUpdateAppointment(request, patient, status, cancellationToken);
 
                 (bool billRefunded, decimal refundAmount, string? refundReceiptNo) refundResult = (false, 0m, null);
                 if (!isNewAppointment && request.VoidExistingChargesAndRefund)
@@ -247,7 +252,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     Message = message,
                     BillRefunded = refundResult.billRefunded,
                     RefundAmount = refundResult.billRefunded ? refundResult.refundAmount : null,
-                    RefundReceiptNo = refundResult.refundReceiptNo
+                    RefundReceiptNo = refundResult.refundReceiptNo,
+                    Warnings = moveWarnings
                 };
             }
             catch (EasyHMSAPI.Application.Exceptions.PatientMismatchException)
@@ -255,6 +261,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 throw;
             }
             catch (EasyHMSAPI.Application.Exceptions.PatientChangeException)
+            {
+                throw;
+            }
+            catch (EasyHMSAPI.Application.Exceptions.AppointmentChangeException)
             {
                 throw;
             }
@@ -342,12 +352,13 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             return await AppointmentBookingHelpers.FindOrCreatePatientAsync(_context, request.Patient, request.HospitalId, request.UserId, existingPatientId, cancellationToken);
         }
 
-        private async Task<(Appointment appointment, bool isNewAppointment)> CreateOrUpdateAppointment(RegisterAppointmentRequestModel request, PatientRegistration patient, string statusCode, CancellationToken cancellationToken)
+        private async Task<(Appointment appointment, bool isNewAppointment, List<AppointmentChangeWarning> warnings)> CreateOrUpdateAppointment(RegisterAppointmentRequestModel request, PatientRegistration patient, string statusCode, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(request.UserId);
 
             bool isNew = false;
+            var warnings = new List<AppointmentChangeWarning>();
             if (request.AppointmentId is not null)
             {
                 var existingAppointment = await _context.Appointments
@@ -357,6 +368,31 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 {
                     var moved = existingAppointment.DoctorId != request.DoctorId
                         || existingAppointment.ApptDate.Date != request.ApptDate.Date;
+
+                    // Moving a visit (another doctor, day or time) follows the move rules. Editing only the patient or the
+                    // payment details is not a move and is never blocked by them.
+                    var fromDoctorId = existingAppointment.DoctorId;
+                    var fromStart = existingAppointment.StartAt;
+                    var timeChanged = request.StartAt.HasValue && !AppointmentMoveRules.SameMinute(request.StartAt.Value, existingAppointment.StartAt);
+                    var scheduleChange = moved || timeChanged;
+                    var nowIst = AppointmentMoveRules.IstNow(DateTime.UtcNow);
+                    var explicitMinutes = request.SlotTimeInMinutes.HasValue && request.SlotTimeInMinutes.Value > 0 ? request.SlotTimeInMinutes.Value : 15;
+                    if (scheduleChange)
+                    {
+                        if (!AppointmentMoveRules.StatusAllowsMove(existingAppointment.CurrentStatusCode))
+                            throw new EasyHMSAPI.Application.Exceptions.AppointmentChangeException("APPT_CHANGE_BLOCKED_STATUS", AppointmentMoveRules.BlockedMessage(existingAppointment.CurrentStatusCode));
+
+                        if (request.ApptDate.Date < nowIst.Date
+                            || (request.StartAt.HasValue && AppointmentMoveRules.HasEnded(request.StartAt.Value, explicitMinutes, nowIst)))
+                            throw new EasyHMSAPI.Application.Exceptions.AppointmentChangeException("APPT_CHANGE_PAST", AppointmentMoveRules.PastMessage);
+
+                        var newDay = request.ApptDate.Date;
+                        var doctorOff = await _context.DoctorTimeOffs.AnyAsync(t => t.DoctorID == request.DoctorId
+                            && t.HospitalId == request.HospitalId
+                            && t.FromDate.Date <= newDay && t.ToDate.Date >= newDay, cancellationToken);
+                        if (doctorOff)
+                            throw new EasyHMSAPI.Application.Exceptions.AppointmentChangeException("APPT_CHANGE_DOCTOR_OFF", AppointmentMoveRules.DoctorOffMessage(newDay));
+                    }
 
                     if(existingAppointment.DoctorId != request.DoctorId)
                     {
@@ -452,7 +488,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         }
 
                         int slotDurationMinutes = shiftDetails.FirstOrDefault()?.SlotDurationInMinutes ?? 10;
-                        var availableSlotStart = FindFirstAvailableSlot(bookedSlots, shiftDetails, slotDurationMinutes, request.ApptDate);
+                        // For today, slots that have already ended are skipped.
+                        TimeSpan? notBefore = requestDate == nowIst.Date ? nowIst.TimeOfDay : null;
+                        var availableSlotStart = FindFirstAvailableSlot(bookedSlots, shiftDetails, slotDurationMinutes, request.ApptDate, notBefore);
 
                         // Whatever happens, StartAt/EndAt must land on the SAME calendar date as the
                         // ApptDate we just set above — every appointment-listing query (Future
@@ -462,12 +500,61 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         // though ApptDate itself, and the "success" response, both looked correct.
                         var resolvedSlotStart = availableSlotStart
                             ?? request.ApptDate.Date.Add(existingAppointment.StartAt.TimeOfDay);
+                        if (AppointmentMoveRules.HasEnded(resolvedSlotStart, slotDurationMinutes, nowIst))
+                            throw new EasyHMSAPI.Application.Exceptions.AppointmentChangeException("APPT_CHANGE_PAST", AppointmentMoveRules.NoFreeTimeTodayMessage);
                         existingAppointment.StartAt = resolvedSlotStart;
                         request.StartAt = resolvedSlotStart;
                         existingAppointment.EndAt = resolvedSlotStart.AddMinutes(slotDurationMinutes);
                     }
 
-                    return (existingAppointment, isNew);
+                    if (scheduleChange)
+                    {
+                        var finalStart = existingAppointment.StartAt;
+                        var minuteStart = new DateTime(finalStart.Year, finalStart.Month, finalStart.Day, finalStart.Hour, finalStart.Minute, 0);
+                        var clash = await _context.Appointments.CountAsync(a => a.ApptId != existingAppointment.ApptId
+                            && a.HospitalId == request.HospitalId && a.DoctorId == request.DoctorId
+                            && a.CurrentStatusCode != AppConstants.AppointmentStatus_Cancelled
+                            && a.StartAt >= minuteStart && a.StartAt < minuteStart.AddMinutes(1), cancellationToken);
+                        // Overbooking is allowed (D-05): the visit is saved, and the screen is told.
+                        if (clash > 0)
+                            warnings.Add(new AppointmentChangeWarning { Code = "SLOT_OCCUPIED", Message = $"{clash} other visit(s) are already booked at {finalStart:HH:mm} with this doctor. This visit has been saved at the same time." });
+
+                        if (request.StartAt.HasValue)
+                        {
+                            var day = existingAppointment.ApptDate.Date;
+                            var tod = finalStart.TimeOfDay;
+                            var shifts = await _context.DoctorShiftOverrides
+                                .Where(o => o.DoctorID == request.DoctorId && o.HospitalId == request.HospitalId
+                                    && o.StartDate <= day && (!o.EndDate.HasValue || o.EndDate >= day))
+                                .Select(o => new { o.StartTime, o.EndTime })
+                                .ToListAsync(cancellationToken);
+                            if (shifts.Count > 0 && !shifts.Any(s => s.StartTime <= tod && tod < s.EndTime))
+                                warnings.Add(new AppointmentChangeWarning { Code = "OUTSIDE_SHIFT", Message = "This time is outside the doctor's usual hours for that day. The visit has been saved." });
+                        }
+
+                        // A line in the visit's history: who moved it, and from where to where.
+                        var moveHistory = string.IsNullOrEmpty(existingAppointment.StatusHistoryJson)
+                            ? new List<object>()
+                            : JsonSerializer.Deserialize<List<object>>(existingAppointment.StatusHistoryJson) ?? new List<object>();
+                        moveHistory.Add(new
+                        {
+                            change = "moved",
+                            timestamp = DateTime.UtcNow,
+                            by = request.UserId,
+                            fromDoctorId,
+                            toDoctorId = request.DoctorId,
+                            from = fromStart.ToString("yyyy-MM-dd HH:mm"),
+                            to = finalStart.ToString("yyyy-MM-dd HH:mm"),
+                        });
+                        existingAppointment.StatusHistoryJson = JsonSerializer.Serialize(moveHistory);
+
+                        // Reminders already sent were for the old time. Clear them so the new time gets its own.
+                        existingAppointment.ConfirmationSentAt = null;
+                        existingAppointment.MorningReminderSentAt = null;
+                        existingAppointment.BeforeVisitReminderSentAt = null;
+                    }
+
+                    return (existingAppointment, isNew, warnings);
                 }
                 else
                 {
@@ -506,7 +593,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 _context.Appointments.Add(appointment);
                 isNew = true;
 
-                return (appointment, isNew);
+                return (appointment, isNew, warnings);
             }
         }
 
@@ -685,7 +772,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             return (billRefunded, refundAmount, refundReceiptNo);
         }
 
-        private static DateTime? FindFirstAvailableSlot(List<TimeSpan> bookedSlots, List<ShiftDayDetailsModel> shiftDetails, int slotDurationMinutes, DateTime appointmentDate)
+        private static DateTime? FindFirstAvailableSlot(List<TimeSpan> bookedSlots, List<ShiftDayDetailsModel> shiftDetails, int slotDurationMinutes, DateTime appointmentDate, TimeSpan? notBefore = null)
         {
             foreach (var shift in shiftDetails)
             {
@@ -694,7 +781,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 
                 while (currentSlotStart.Add(TimeSpan.FromMinutes(slotDurationMinutes)) <= shiftEndTime)
                 {
-                    if (!bookedSlots.Contains(currentSlotStart))
+                    var ended = notBefore.HasValue && currentSlotStart.Add(TimeSpan.FromMinutes(slotDurationMinutes)) <= notBefore.Value;
+                    if (!ended && !bookedSlots.Contains(currentSlotStart))
                     {
                         return appointmentDate.Date.Add(currentSlotStart);
                     }
