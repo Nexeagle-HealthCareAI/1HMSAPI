@@ -74,7 +74,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 if (encounter != null)
                 {
                     var existingConsult = await _context.BillingChargeEvent
-                        .Where(c => c.EncounterId == encounter.EncounterId && c.CategoryCode == "CONSULT")
+                        // A voided consultation line no longer counts: after a refund the visit has to be billable again.
+                        .Where(c => c.EncounterId == encounter.EncounterId && c.CategoryCode == "CONSULT"
+                                 && c.StatusCode != BillingConstants.ChargeEventStatus.Void)
                         .Select(c => new { c.ChargeEventId, c.NetAmount })
                         .FirstOrDefaultAsync(cancellationToken);
 
@@ -82,15 +84,12 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     {
                         // Already charged — also report whether it's already PAID (and the receipt),
                         // so the client never collects a second time.
-                        var payments = await _context.BillingPayment.AsNoTracking()
-                            .Where(p => p.EncounterId == encounter.EncounterId && p.PaymentType == "PAYMENT")
-                            .Select(p => new { p.Amount, p.ReceiptNo, p.PaidAt })
-                            .ToListAsync(cancellationToken);
-                        var paidTotal = payments.Sum(p => p.Amount);
-                        var isPaid = existingConsult.NetAmount > 0 && paidTotal >= existingConsult.NetAmount;
-                        var receiptNo = isPaid
-                            ? payments.OrderByDescending(p => p.PaidAt).Select(p => p.ReceiptNo).FirstOrDefault()
-                            : null;
+                        // Money paid is payments minus refunds, so a refunded visit does not read as paid.
+                        var encounterIds = new List<Guid> { encounter.EncounterId };
+                        var (netPaid, latestReceipt) = await ConsultBillingNetting.NetPaidAsync(_context, encounterIds, cancellationToken);
+                        var paidTotal = netPaid.GetValueOrDefault(encounter.EncounterId);
+                        var isPaid = ConsultBillingNetting.IsPaid(existingConsult.NetAmount, paidTotal);
+                        var receiptNo = isPaid ? latestReceipt.GetValueOrDefault(encounter.EncounterId) : null;
 
                         // Consultation already charged for this appointment — return idempotently.
                         return new CreateChargeEventResponseModel

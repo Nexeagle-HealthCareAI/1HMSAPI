@@ -95,27 +95,11 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             var encounterIds = encounters.Select(e => e.EncounterId).Distinct().ToList();
 
             // CONSULT charge per encounter (amount).
-            var consultByEncounter = encounterIds.Count == 0
-                ? new Dictionary<Guid, decimal>()
-                : await _context.BillingChargeEvent
-                    .Where(c => encounterIds.Contains(c.EncounterId) && c.CategoryCode == "CONSULT")
-                    .GroupBy(c => c.EncounterId)
-                    .Select(g => new { EncounterId = g.Key, Amount = g.Sum(x => x.NetAmount) })
-                    .ToDictionaryAsync(x => x.EncounterId, x => x.Amount, cancellationToken);
+            var consultByEncounter = await ConsultBillingNetting.LiveConsultAmountsAsync(_context, encounterIds, cancellationToken);
 
             // Payments per encounter (sum + latest receipt no). Contains() on an empty list is a
             // false predicate, so no explicit empty-list guard is needed.
-            var payments = await _context.BillingPayment
-                .Where(p => encounterIds.Contains(p.EncounterId) && p.PaymentType == "PAYMENT")
-                .Select(p => new { p.EncounterId, p.Amount, p.ReceiptNo, p.PaidAt })
-                .ToListAsync(cancellationToken);
-
-            var paidByEncounter = payments
-                .GroupBy(p => p.EncounterId)
-                .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
-            var receiptByEncounter = payments
-                .GroupBy(p => p.EncounterId)
-                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.PaidAt).Select(x => x.ReceiptNo).FirstOrDefault());
+            var (paidByEncounter, receiptByEncounter) = await ConsultBillingNetting.NetPaidAsync(_context, encounterIds, cancellationToken);
 
             foreach (var a in appts)
             {

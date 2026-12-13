@@ -173,9 +173,9 @@ namespace EasyHMSAPI.Application.Services
                 return false;
             }
 
-            var paidTotal = await context.BillingPayment
-                .Where(p => p.EncounterId == encounter.EncounterId && p.PaymentType == "PAYMENT")
-                .SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0m;
+            // Net of refunds: a visit whose money was already refunded counts as unpaid and may be voided.
+            var (netPaid, _) = await ConsultBillingNetting.NetPaidAsync(context, new List<Guid> { encounter.EncounterId }, cancellationToken);
+            var paidTotal = netPaid.GetValueOrDefault(encounter.EncounterId);
             if (paidTotal > 0)
             {
                 return false;
