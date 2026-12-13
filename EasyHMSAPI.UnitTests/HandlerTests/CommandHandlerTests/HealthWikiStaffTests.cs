@@ -113,14 +113,15 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         // ------------------------------------------------------------------------------------------ hospital doctor as contributor
 
         [Test]
-        public async Task FirstVisit_MakesAPendingContributor_FromTheDoctorsProfile()
+        public async Task FirstVisit_MakesAVerifiedContributor_FromTheDoctorsProfile()
         {
             var d = AddDoctor();
             var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
 
             Assert.That(c, Is.Not.Null);
             Assert.That(c!.Type, Is.EqualTo("HOSPITAL_DOCTOR"));
-            Assert.That(c.Status, Is.EqualTo("PENDING"), "not verified until the CMS marks the registration as checked");
+            Assert.That(c.Status, Is.EqualTo("VERIFIED"), "a 1HMS doctor is verified without waiting for the NMC register check");
+            Assert.That(c.VerifiedBy, Is.EqualTo("1HMS doctor (auto)"));
             Assert.That(c.DoctorId, Is.EqualTo(d.DoctorID));
             Assert.That(c.FullName, Is.EqualTo("Dr. Meera Nair"));
             Assert.That(c.RegistrationNumber, Is.EqualTo("48213"));
@@ -153,26 +154,37 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
 
             Assert.That(c!.RegistrationNumber, Is.Null);
-            Assert.That(c.Status, Is.EqualTo("PENDING"), "a flag on a placeholder licence is not a verified registration");
+            Assert.That(c.Status, Is.EqualTo("VERIFIED"), "still a 1HMS doctor; the placeholder is just not shown as a registration number");
         }
 
         [Test]
-        public async Task TheStatusFollowsTheCmsNmcCheck_InBothDirections()
+        public async Task TheStatusStaysVerified_WhateverTheCmsNmcMarkSays_ButARejectedDoctorStaysRejected()
         {
             var d = AddDoctor();
             var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
-            Assert.That(c!.Status, Is.EqualTo("PENDING"));
+            Assert.That(c!.Status, Is.EqualTo("VERIFIED"));
 
             await SetNmcVerified(d);
-            c = await _staff.EnsureContributorAsync(d.UserID, Ct);
-            Assert.That(c!.Status, Is.EqualTo("VERIFIED"));
-            Assert.That(c.VerifiedBy, Does.Contain("NMC"));
-
             await SetNmcVerified(d, verified: false);
             c = await _staff.EnsureContributorAsync(d.UserID, Ct);
-            Assert.That(c!.Status, Is.EqualTo("PENDING"), "the badge must not outlive the CMS mark");
-            Assert.That(c.VerifiedAt, Is.Null);
-            Assert.That(_context.HealthWikiAudits.Any(a => a.Action == "VERIFICATION_REMOVED"), Is.True);
+            Assert.That(c!.Status, Is.EqualTo("VERIFIED"), "removing the NMC mark only removes the public NMC badge, not their place as a contributor");
+
+            c.Status = "REJECTED";
+            await _context.SaveChangesAsync();
+            Assert.That((await _staff.EnsureContributorAsync(d.UserID, Ct))!.Status, Is.EqualTo("REJECTED"));
+        }
+
+        [Test]
+        public async Task EveryDoctor_IsInTheCmsList_VerifiedFromTheStart_WithoutOpeningTheHealthWiki()
+        {
+            var d1 = AddDoctor("Dr. One", "111"); var d2 = AddDoctor("Dr. Two", "PENDING", null, null);
+
+            var list = await new GetContributorsAdminHandler(_context, _staff).Handle(new GetContributorsAdminRequestModel(), Ct);
+            var again = await new GetContributorsAdminHandler(_context, _staff).Handle(new GetContributorsAdminRequestModel(), Ct);
+
+            Assert.That(list.Contributors.Select(x => x.FullName), Is.EquivalentTo(new[] { "Dr. One", "Dr. Two" }));
+            Assert.That(list.Contributors.All(x => x.Status == "VERIFIED" && x.Type == "HOSPITAL_DOCTOR"), Is.True);
+            Assert.That(again.Contributors.Count, Is.EqualTo(2), "no duplicates on the next listing");
         }
 
         [Test]
@@ -187,17 +199,12 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
-        public async Task TheCmsVerifyButton_ForAHospitalDoctor_PointsToTheDoctorList_UnlessAlreadyMarked()
+        public async Task TheCmsVerifyButton_ForAHospitalDoctor_IsAlreadyDone()
         {
             var d = AddDoctor();
             var c = (await _staff.EnsureContributorAsync(d.UserID, Ct))!;
             var verify = new VerifyContributorHandler(_context, _staff, new RecordingNotifier());
 
-            var refused = await verify.Handle(new VerifyContributorRequestModel { ContributorId = c.ContributorId }, Ct);
-            Assert.That(refused.StatusCode, Is.EqualTo(409));
-            Assert.That(refused.Message, Does.Contain("CMS doctor list"));
-
-            await SetNmcVerified(d);
             var ok = await verify.Handle(new VerifyContributorRequestModel { ContributorId = c.ContributorId }, Ct);
             Assert.That(ok.Success, Is.True, ok.Message);
             Assert.That(ok.Contributor!.Status, Is.EqualTo("VERIFIED"));
@@ -331,7 +338,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         // ------------------------------------------------------------------------------------------ the decision
 
         [Test]
-        public async Task Review_ByAnUnverifiedHospitalDoctor_IsApprovedButWaitsForVerification()
+        public async Task Review_ByAHospitalDoctor_GoesLiveAtOnce_WithoutTheNmcCheck()
         {
             var d = AddDoctor(); var me = (await _staff.EnsureContributorAsync(d.UserID, Ct))!;
             var slug = await InReviewFor(me, AddWriter());
@@ -339,12 +346,8 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var res = await Review.Handle(new ReviewHealthWikiArticleRequestModel { UserId = d.UserID, Slug = slug, Decision = "APPROVE", AccuracyConfirmed = true }, Ct);
 
             Assert.That(res.Success, Is.True, res.Message);
-            Assert.That(res.Outcome, Is.EqualTo("APPROVED_AWAITING_VERIFICATION"));
-            Assert.That(_context.HealthArticles.Single().Status, Is.EqualTo("IN_REVIEW"));
-
-            await SetNmcVerified(d);
-            await _staff.SyncHospitalDoctorsAsync(null, Ct);
-            Assert.That(_context.HealthArticles.Single().Status, Is.EqualTo("PUBLISHED"), "goes live when the CMS marks their registration as checked");
+            Assert.That(res.Outcome, Is.Not.EqualTo("APPROVED_AWAITING_VERIFICATION"));
+            Assert.That(_context.HealthArticles.Single().Status, Is.EqualTo("PUBLISHED"));
         }
 
         [Test]
