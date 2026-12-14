@@ -23,11 +23,15 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly NhcxParticipantMaster _participants;
         private readonly NhcxPlans _plans;
         private readonly NhcxLines _lines;
+        private readonly NhcxPreauthDraft _draft;
+        private readonly NhcxPreauths _preauths;
         private readonly ILogger<ClaimsController> _logger;
 
         public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
-            NhcxPlans plans, NhcxLines lines, ILogger<ClaimsController> logger)
+            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, ILogger<ClaimsController> logger)
         {
+            _draft = draft;
+            _preauths = preauths;
             _eligibility = eligibility;
             _queries = queries;
             _participants = participants;
@@ -49,6 +53,10 @@ namespace EasyHMSAPI.Api.Controllers
         public sealed class FetchRequest { public bool Refresh { get; set; } }
 
         public sealed class LinesRequest { public List<NhcxLineUpdate> Lines { get; set; } = new(); }
+
+        public sealed class SubmitRequest { public string? Reply { get; set; } }
+
+        public sealed class DismissRequest { public string? Code { get; set; } public bool Restore { get; set; } }
 
         public sealed class DiscoverRequest
         {
@@ -219,6 +227,104 @@ namespace EasyHMSAPI.Api.Controllers
             var (on, at) = await _queries.InNetworkAsync(hospitalId, code, ct);
             return Ok(new { OnNetwork = on, PlanFetchedAt = at });
         });
+
+        // ---------- S4 details, S9 forms, documents and the send ----------
+
+        [HttpGet("{id:guid}/preauth/details")]
+        public Task<IActionResult> Details([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _draft.DetailsAsync(claim, ct)));
+
+        [HttpPut("{id:guid}/preauth/details")]
+        public Task<IActionResult> SaveDetails([FromQuery] Guid hospitalId, Guid id, [FromBody] NhcxDetailsInput body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _draft.SaveDetailsAsync(claim, body, ct) }));
+
+        [HttpGet("icd10")]
+        public Task<IActionResult> Icd10([FromQuery] Guid hospitalId, [FromQuery] string? search, CancellationToken ct)
+            => Run(hospitalId, async () => Ok(await _draft.SearchIcd10Async(search, ct)));
+
+        [HttpGet("doctors")]
+        public Task<IActionResult> Doctors([FromQuery] Guid hospitalId, [FromQuery] string? search, CancellationToken ct)
+            => Run(hospitalId, async () => Ok(await _draft.DoctorsAsync(hospitalId, search, null, ct)));
+
+        [HttpGet("{id:guid}/preauth/forms")]
+        public Task<IActionResult> LegForms([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new
+            {
+                Forms = await _draft.LegFormsAsync(claim, ct),
+                RulingAsked = await _draft.RulingAsync(claim, ct) != null,
+                ProofRequired = await _draft.RequiresProofAsync(claim, ct),
+            }));
+
+        [HttpPost("{id:guid}/preauth/forms")]
+        [RequestSizeLimit(64 * 1024 * 1024)]
+        public Task<IActionResult> SaveForm([FromQuery] Guid hospitalId, Guid id, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
+        {
+            var form = await Request.ReadFormAsync(ct);
+            var answers = form.Keys.Where(k => k.StartsWith("qa_", StringComparison.Ordinal))
+                .ToDictionary(k => k[3..], k => (string?)form[k].ToString());
+            var files = new Dictionary<string, NhcxUpload>();
+            foreach (var f in form.Files.Where(f => f.Name.StartsWith("qa_", StringComparison.Ordinal) && f.Length > 0))
+                files[f.Name[3..]] = await ReadUpload(f, ct);
+            return Ok(new { Success = true, Message = await _draft.SaveAnswersAsync(claim, form["form_url"].ToString(), answers, files, ct) });
+        });
+
+        [HttpGet("{id:guid}/preauth/documents")]
+        public Task<IActionResult> Documents([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new
+            {
+                Named = await _draft.NamedDocumentsAsync(claim, ct),
+                Attached = await _draft.DocumentRowsAsync(claim, "preauth", ct),
+                Codes = NhcxFhir.CommonDocumentCodes.Select(c => new { Code = c.Key, Label = c.Value }),
+                RulingAsked = await _draft.RulingAsync(claim, ct) != null,
+            }));
+
+        [HttpPost("{id:guid}/preauth/documents")]
+        [RequestSizeLimit(64 * 1024 * 1024)]
+        public Task<IActionResult> Attach([FromQuery] Guid hospitalId, Guid id, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
+        {
+            var form = await Request.ReadFormAsync(ct);
+            var named = form.Files.Where(f => f.Name.StartsWith("req_", StringComparison.Ordinal) && f.Length > 0).ToList();
+            if (named.Count > 0 || form["named"] == "1")
+            {
+                var byCode = new Dictionary<string, NhcxUpload>(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in named) byCode[f.Name[4..]] = await ReadUpload(f, ct);
+                return Ok(new { Success = true, Message = await _draft.AttachNamedAsync(claim, byCode, ct) });
+            }
+            var files = new List<NhcxUpload>();
+            foreach (var f in form.Files.Where(f => f.Name == "files")) files.Add(await ReadUpload(f, ct));
+            return Ok(new { Success = true, Message = await _draft.AttachAsync(claim, files, form["code"].ToString(), form["label"].ToString(), ct) });
+        });
+
+        [HttpGet("{id:guid}/documents/{docId:int}")]
+        public Task<IActionResult> Document([FromQuery] Guid hospitalId, Guid id, int docId, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
+        {
+            var d = await _draft.DocumentAsync(claim, docId, ct);
+            Response.Headers["Content-Disposition"] = $"inline; filename=\"{d.Filename.Replace("\"", string.Empty)}\"";
+            return File(d.Data, d.ContentType);
+        });
+
+        [HttpDelete("{id:guid}/documents/{docId:int}")]
+        public Task<IActionResult> RemoveDocument([FromQuery] Guid hospitalId, Guid id, int docId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _draft.RemoveDocumentAsync(claim, docId, ct) }));
+
+        [HttpPost("{id:guid}/preauth/documents/dismiss")]
+        public Task<IActionResult> Dismiss([FromQuery] Guid hospitalId, Guid id, [FromBody] DismissRequest body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _draft.DismissAsync(claim, body.Code, body.Restore, ct) }));
+
+        [HttpGet("{id:guid}/preauth/send")]
+        public Task<IActionResult> SendCard([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _preauths.ViewAsync(claim, ct)));
+
+        [HttpPost("{id:guid}/preauth/submit")]
+        public Task<IActionResult> Submit([FromQuery] Guid hospitalId, Guid id, [FromBody] SubmitRequest? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _preauths.SubmitAsync(claim, body?.Reply, ct) }));
+
+        private static async Task<NhcxUpload> ReadUpload(IFormFile f, CancellationToken ct)
+        {
+            using var ms = new MemoryStream();
+            await f.CopyToAsync(ms, ct);
+            return new NhcxUpload(Path.GetFileName(f.FileName), f.ContentType ?? string.Empty, ms.ToArray());
+        }
 
         // ---------- helpers ----------
 

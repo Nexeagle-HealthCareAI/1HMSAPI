@@ -621,6 +621,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             if (v.TryGetValue<decimal>(out var d)) return d;
             if (v.TryGetValue<double>(out var x)) return (decimal)x;
             if (v.TryGetValue<long>(out var l)) return l;
+            if (v.TryGetValue<int>(out var i)) return i;
             if (v.TryGetValue<string>(out var s) && decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out var p)) return p;
             return null;
         }

@@ -186,6 +186,10 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<NhcxClaimAuthItem> NhcxClaimAuthItems { get; set; }
         public DbSet<NhcxClaimAuthRequirement> NhcxClaimAuthRequirements { get; set; }
         public DbSet<NhcxClaimLine> NhcxClaimLines { get; set; }
+        public DbSet<NhcxClaimDiagnosis> NhcxClaimDiagnoses { get; set; }
+        public DbSet<NhcxClaimCareTeam> NhcxClaimCareTeams { get; set; }
+        public DbSet<NhcxClaimFormAnswer> NhcxClaimFormAnswers { get; set; }
+        public DbSet<NhcxClaimDocument> NhcxClaimDocuments { get; set; }
         public DbSet<NhcxClaimPreauth> NhcxClaimPreauths { get; set; }
         public DbSet<NhcxClaimPredetermination> NhcxClaimPredeterminations { get; set; }
         public DbSet<NhcxClaimSubmission> NhcxClaimSubmissions { get; set; }
@@ -1356,6 +1360,19 @@ namespace EasyHMSAPI.Domain.Context
             {
                 entity.ToTable("NhcxClaimAuthRequirement");
                 entity.HasIndex(e => new { e.AuthId, e.Seq });
+            });
+            modelBuilder.Entity<NhcxClaimDiagnosis>(entity => { entity.ToTable("NhcxClaimDiagnosis"); entity.HasIndex(e => new { e.ClaimId, e.Seq }); });
+            modelBuilder.Entity<NhcxClaimCareTeam>(entity => { entity.ToTable("NhcxClaimCareTeam"); entity.HasIndex(e => new { e.ClaimId, e.Seq }); });
+            modelBuilder.Entity<NhcxClaimFormAnswer>(entity =>
+            {
+                entity.ToTable("NhcxClaimFormAnswer");
+                entity.HasIndex(e => new { e.ClaimId, e.FormUrl, e.LinkId }).IsUnique();
+            });
+            modelBuilder.Entity<NhcxClaimDocument>(entity =>
+            {
+                entity.ToTable("NhcxClaimDocument");
+                entity.HasIndex(e => new { e.ClaimId, e.Id });
+                entity.HasIndex(e => e.SentCorrelationId);
             });
             modelBuilder.Entity<NhcxClaimLine>(entity =>
             {

@@ -63,6 +63,10 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             services.AddSingleton<EasyHMSAPI.Application.Nhcx.Claims.INhcxFollowUps, EasyHMSAPI.Application.Nhcx.Claims.NhcxFollowUps>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxPlanCallback>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxAuthCallback>();
+            // The pre-authorisation (phase 6): its draft, forms and documents, the send and C5.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauthDraft>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauths>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauthCallback>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

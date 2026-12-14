@@ -195,6 +195,74 @@ namespace EasyHMSAPI.Domain.Entities
         public bool Custom { get; set; }
     }
 
+    /// <summary>D25: one ICD-10 diagnosis the pre-authorisation quotes.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimDiagnosis")]
+    public class NhcxClaimDiagnosis
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public int Seq { get; set; } = 1;
+        public string Icd10Code { get; set; } = string.Empty;
+        public string? Icd10Display { get; set; }
+        public string? SnomedCode { get; set; }
+        public string? SnomedDisplay { get; set; }
+        /// <summary>provisional or final.</summary>
+        public string DxType { get; set; } = "provisional";
+    }
+
+    /// <summary>D26: one doctor on the pre-authorisation's care team.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimCareTeam")]
+    public class NhcxClaimCareTeam
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public int Seq { get; set; } = 1;
+        public Guid DoctorId { get; set; }
+        /// <summary>admitting, treating, surgeon, anaesthetist or nurse.</summary>
+        public string Role { get; set; } = "treating";
+    }
+
+    /// <summary>D17: one answer to one question of an insurer's form.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimFormAnswer")]
+    public class NhcxClaimFormAnswer
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public string FormUrl { get; set; } = string.Empty;
+        public string LinkId { get; set; } = string.Empty;
+        public string? Answer { get; set; }
+        /// <summary>preauth or claim; null reads as preauth.</summary>
+        public string? Stage { get; set; }
+    }
+
+    /// <summary>D28: one file attached to the case for the insurer.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimDocument")]
+    public class NhcxClaimDocument
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public string Filename { get; set; } = "document";
+        public string ContentType { get; set; } = "application/pdf";
+        public string? Label { get; set; }
+        public string? Code { get; set; }
+        public string? Category { get; set; }
+        /// <summary>preauth or claim.</summary>
+        public string Stage { get; set; } = "preauth";
+        public int Size { get; set; }
+        public byte[] Data { get; set; } = Array.Empty<byte>();
+        public DateTimeOffset UploadedAt { get; set; }
+        /// <summary>upload or record.</summary>
+        public string Source { get; set; } = "upload";
+        public string? RecordRef { get; set; }
+        public DateTimeOffset? SentAt { get; set; }
+        public string? SentKind { get; set; }
+        public string? SentCorrelationId { get; set; }
+    }
+
     /// <summary>D13: the authorisation-requirements ruling on the quoted lines.</summary>
     [ExcludeFromCodeCoverage]
     [Table("NhcxClaimAuth")]

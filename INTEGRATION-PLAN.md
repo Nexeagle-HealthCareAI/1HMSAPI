@@ -63,6 +63,18 @@ plain and usable by anyone, with no AI logo or imagery.
 - Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
   the policy-check wait re-reads the case every 4 seconds.
 
+## Phase 6 choices (part 1)
+
+- Diagnoses are picked from the 1HMS ICD-10 list (`LookupMaster`, type `ICD10`). 1HMS holds no ICD-10 to SNOMED CT map, so each
+  diagnosis goes out as ICD-10 alone, which F8 allows; a map can be added later without changing the screens.
+- The care team names 1HMS doctors (`Doctors.DoctorID`); a doctor's HPR ID is sent when set, else the doctor's 1HMS id, and the
+  degree is read off the written qualification as F16 says.
+- Files are stored with the case in `NhcxClaimDocument.Data` (at most 10 MB each), not in MinIO, so what the insurer was sent can
+  never change underneath the case.
+- "From records" (attaching an ABDM health record as FHIR instead of a scan) is left for later: 1HMS's M2 record builders exist, but
+  wiring them in is a piece of its own. The desk uploads files meanwhile.
+- D27 (custom line items) is retired by the spec and not created.
+
 ## Phase 5 choices
 
 - The package master is held per case (D10), with the newest ready copy of the same policy, facility and payer reused instead of
@@ -90,7 +102,7 @@ plain and usable by anyone, with no AI logo or imagery.
 | 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its daily refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | done | settings page shows the registry record and certificate verdicts | 19 more API tests (71 NHCX in all) and 3 screen tests pass; `create_nhcx_settings_2026_12.sql`; screens at `/claims/settings` and `/claims/settings/payers` |
 | 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | done in code; sandbox T3 run waits for NHCX on Dev | T3 policy search and eligibility passes against the sandbox | 23 more API tests (94 NHCX in all) and 4 screen tests pass; screens at `/claims`, `/claims/new`, `/claims/:id/validating`, `/claims/:id`, `/claims/discover` |
 | 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | done in code; sandbox T4 run waits for NHCX on Dev | T4 plan and authorisation requirements pass | 27 more API tests (121 NHCX in all), read against NHA's own example replies, and 3 screen tests pass; `create_nhcx_plan_lines_2026_12.sql`; the Pre-authorisation tab of `/claims/:id` |
-| 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | pending | T5 to T9 pass | |
+| 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | in progress: part 1 of 3 done in code (A4, C5, F7, F8, F9, F19, D17, D18, D25, D26, D28, S4, S9 without cancel); part 2 withdrawal and status (A6, C7, C8, F10, D29) and part 3 proof of presence (A18, S18, D31) to come | T5 to T9 pass | part 1: 15 more API tests (136 NHCX in all) and 2 screen tests pass; `create_nhcx_preauth_2026_12.sql` |
 | 7 | Payer communication: A7, C9, F11, F12, D23, S10 | pending | T7 query answered passes | |
 | 8 | Claim: A5, C6, D20, S11 | pending | T10 and T12 pass | |
 | 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | pending | T11 passes | |
