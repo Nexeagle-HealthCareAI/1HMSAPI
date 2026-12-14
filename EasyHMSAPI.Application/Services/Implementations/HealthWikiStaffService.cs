@@ -80,7 +80,7 @@ namespace EasyHMSAPI.Application.Services.Implementations
                 var contributor = new HealthWikiContributor
                 {
                     ContributorId = Guid.NewGuid(), Type = HealthWikiContributor.TypeHospitalDoctor, FullName = "Doctor",
-                    Status = HealthWikiContributor.StatusPending, EnrolmentSource = "AUTO_1HMS", DoctorId = doctor.DoctorID, CreatedAt = now, UpdatedAt = now,
+                    Status = HealthWikiContributor.StatusPending, EnrolmentSource = "SELF_ENROLLED", DoctorId = doctor.DoctorID, CreatedAt = now, UpdatedAt = now,
                 };
                 _context.HealthWikiContributors.Add(contributor);
                 await Apply(contributor, doctor, now, new List<HealthArticle>(), ct);
@@ -117,16 +117,26 @@ namespace EasyHMSAPI.Application.Services.Implementations
             c.RegistrationCouncil = council;
             c.RegistrationYear = doctor.RegistrationYear;
 
-            // A doctor on 1HMS is verified here without waiting for the NMC register check (the CMS check, when done, only changes who is credited).
-            if (c.Status != HealthWikiContributor.StatusVerified)
+            // A 1HMS doctor is verified here without waiting for the NMC register check, but the database never allows a doctor to be VERIFIED
+            // without a registration number and council (CK_HWContributor_DoctorReg), so one who has none yet stays PENDING until they are filled in.
+            var hasRegistration = number != null && council != null;
+            if (hasRegistration && c.Status != HealthWikiContributor.StatusVerified)
             {
-                var nmc = doctor.IsRegistrationVerified && number != null && council != null;
+                var nmc = doctor.IsRegistrationVerified;
                 c.Status = HealthWikiContributor.StatusVerified;
                 c.VerifiedAt = nmc ? doctor.RegistrationVerifiedAt ?? now : now;
                 c.VerifiedBy = nmc ? "CMS (NMC register check)" : "1HMS doctor (auto)";
                 HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "VERIFIED", HealthWikiAudit.ActorSystem, c.VerifiedBy);
                 // Articles this doctor approved while not yet verified go live now.
                 wentLive.AddRange(await HealthArticlePublisher.PublishWaitingFor(_context, c, c.VerifiedBy, now, ct));
+            }
+            else if (!hasRegistration && c.Status == HealthWikiContributor.StatusVerified)
+            {
+                c.Status = HealthWikiContributor.StatusPending;
+                c.VerifiedAt = null;
+                c.VerifiedBy = null;
+                HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "VERIFICATION_REMOVED", HealthWikiAudit.ActorSystem, "System",
+                    "The registration number or council is missing");
             }
             if (_context.Entry(c).State == EntityState.Modified) c.UpdatedAt = now;
         }

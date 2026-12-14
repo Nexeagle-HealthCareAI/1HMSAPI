@@ -154,7 +154,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
 
             Assert.That(c!.RegistrationNumber, Is.Null);
-            Assert.That(c.Status, Is.EqualTo("VERIFIED"), "still a 1HMS doctor; the placeholder is just not shown as a registration number");
+            Assert.That(c.Status, Is.EqualTo("PENDING"), "the database needs a registration number and council before a doctor can be VERIFIED");
         }
 
         [Test]
@@ -175,7 +175,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
-        public async Task EveryDoctor_IsInTheCmsList_VerifiedFromTheStart_WithoutOpeningTheHealthWiki()
+        public async Task EveryDoctor_IsInTheCmsList_WithoutOpeningTheHealthWiki_AndVerifiedWhenTheyHaveARegistration()
         {
             var d1 = AddDoctor("Dr. One", "111"); var d2 = AddDoctor("Dr. Two", "PENDING", null, null);
 
@@ -183,7 +183,9 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var again = await new GetContributorsAdminHandler(_context, _staff).Handle(new GetContributorsAdminRequestModel(), Ct);
 
             Assert.That(list.Contributors.Select(x => x.FullName), Is.EquivalentTo(new[] { "Dr. One", "Dr. Two" }));
-            Assert.That(list.Contributors.All(x => x.Status == "VERIFIED" && x.Type == "HOSPITAL_DOCTOR"), Is.True);
+            Assert.That(list.Contributors.Single(x => x.FullName == "Dr. One").Status, Is.EqualTo("VERIFIED"));
+            Assert.That(list.Contributors.Single(x => x.FullName == "Dr. Two").Status, Is.EqualTo("PENDING"), "no registration number yet");
+            Assert.That(_context.HealthWikiContributors.All(x => x.Type == "HOSPITAL_DOCTOR" && (x.EnrolmentSource == "INVITED" || x.EnrolmentSource == "SELF_ENROLLED")), Is.True, "values the database allows");
             Assert.That(again.Contributors.Count, Is.EqualTo(2), "no duplicates on the next listing");
         }
 
