@@ -67,6 +67,10 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauthDraft>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauths>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauthCallback>();
+            // Withdrawing it and asking where it stands (phase 6 part 2): C7 and C8.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxCancels>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxCancelCallback>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxEnquiryCallback>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

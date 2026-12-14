@@ -377,6 +377,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 row.Disposition = parsed.Disposition;
                 row.ApiCallId = apiCallId.Length > 0 ? apiCallId : null;
                 row.ResponseJson = body.ToJsonString();
+                await NhcxCancelCallback.RetireAsync(_db, row, ct);
                 await SaveAsync(row, ct);
                 return NhcxOutcome.Settled;
             }

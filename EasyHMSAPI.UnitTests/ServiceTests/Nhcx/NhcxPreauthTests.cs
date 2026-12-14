@@ -208,7 +208,7 @@ namespace EasyHMSAPI.UnitTests.ServiceTests.Nhcx
     }
 
     [TestFixture]
-    public class NhcxPreauthFlowTests
+    public partial class NhcxPreauthFlowTests
     {
         private readonly Guid _hospital = Guid.NewGuid();
         private readonly Guid _doctor = Guid.NewGuid();

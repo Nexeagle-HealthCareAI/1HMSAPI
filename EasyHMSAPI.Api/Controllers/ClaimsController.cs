@@ -25,11 +25,13 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly NhcxLines _lines;
         private readonly NhcxPreauthDraft _draft;
         private readonly NhcxPreauths _preauths;
+        private readonly NhcxCancels _cancels;
         private readonly ILogger<ClaimsController> _logger;
 
         public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
-            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, ILogger<ClaimsController> logger)
+            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, ILogger<ClaimsController> logger)
         {
+            _cancels = cancels;
             _draft = draft;
             _preauths = preauths;
             _eligibility = eligibility;
@@ -55,6 +57,7 @@ namespace EasyHMSAPI.Api.Controllers
         public sealed class LinesRequest { public List<NhcxLineUpdate> Lines { get; set; } = new(); }
 
         public sealed class SubmitRequest { public string? Reply { get; set; } }
+        public sealed class CancelRequest { public string? Reason { get; set; } public string? Note { get; set; } }
 
         public sealed class DismissRequest { public string? Code { get; set; } public bool Restore { get; set; } }
 
@@ -318,6 +321,18 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpPost("{id:guid}/preauth/submit")]
         public Task<IActionResult> Submit([FromQuery] Guid hospitalId, Guid id, [FromBody] SubmitRequest? body, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _preauths.SubmitAsync(claim, body?.Reply, ct) }));
+
+        [HttpGet("{id:guid}/preauth/cancel")]
+        public Task<IActionResult> CancelCard([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _cancels.ViewAsync(claim, ct)));
+
+        [HttpPost("{id:guid}/preauth/cancel")]
+        public Task<IActionResult> Cancel([FromQuery] Guid hospitalId, Guid id, [FromBody] CancelRequest? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _cancels.CancelAsync(claim, body?.Reason, body?.Note, ct) }));
+
+        [HttpPost("{id:guid}/preauth/status")]
+        public Task<IActionResult> AskStatus([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _cancels.AskStatusAsync(claim, ct) }));
 
         private static async Task<NhcxUpload> ReadUpload(IFormFile f, CancellationToken ct)
         {
