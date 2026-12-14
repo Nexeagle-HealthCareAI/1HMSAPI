@@ -51,6 +51,24 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         /// <summary>The eligibility check's x-hcx-workflow_id: "11" (NHA's sample, the default) or "case" for the case number (A2).</summary>
         public string EligibilityWorkflowId { get; set; } = "11";
 
+        /// <summary>The insurance plan request's x-hcx-workflow_id (A3): "1" by default; a legacy "case" reads as "1".</summary>
+        public string PlanWorkflowId { get; set; } = "1";
+
+        /// <summary>
+        /// When a validation opens a case in force (A3 plan_on_case_created): "automatic" fetches the package master by itself
+        /// (the integrator's answer to plan.trigger), "manual" waits for the desk's "Fetch insurance plan".
+        /// </summary>
+        public string PlanTrigger { get; set; } = "automatic";
+
+        /// <summary>
+        /// While a pre-authorisation is approved and no admission is linked, the hours after which it is withdrawn (integrator's
+        /// answer to preauth.autoCancelHours, used from phase 6). 0 never withdraws.
+        /// </summary>
+        public int PreauthAutoCancelHours { get; set; } = 72;
+
+        /// <summary>How often, in seconds, an open case re-reads itself while something is with the payer (responses.check).</summary>
+        public int ResponsePollSeconds { get; set; } = 60;
+
         public int WindowYears => ParticipantWindowYears is > 0 ? ParticipantWindowYears.Value : (IsProduction ? 1 : 10);
 
         /// <summary>X-CM-ID on the session call; sbx in the sandbox, abdm in production.</summary>

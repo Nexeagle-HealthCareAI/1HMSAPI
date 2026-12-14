@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using EasyHMSAPI.Application.Nhcx.Gateway;
 using EasyHMSAPI.Domain.Context;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace EasyHMSAPI.Application.Nhcx.Claims
@@ -21,11 +22,13 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         private static readonly JsonSerializerOptions Camel = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         private readonly AppDbContext _db;
         private readonly ILogger<NhcxCoverageCallback> _logger;
+        private readonly INhcxFollowUps? _followUps;
 
-        public NhcxCoverageCallback(AppDbContext db, ILogger<NhcxCoverageCallback> logger)
+        public NhcxCoverageCallback(AppDbContext db, ILogger<NhcxCoverageCallback> logger, INhcxFollowUps? followUps = null)
         {
             _db = db;
             _logger = logger;
+            _followUps = followUps;
         }
 
         public string Name => "C2";
@@ -87,7 +90,14 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             await _db.SaveChangesAsync(ct);
             await NhcxCaseStage.RestampAsync(_db, row.Id, ct);
             _logger.LogInformation("NHCX eligibility verdict on {Claim}: {Status}, {People} member(s)", row.ClaimNo, row.Status, people.Count);
-            // The insurance plan fetch that follows a validation in force (A3 plan_on_case_created) arrives with phase 5.
+
+            // Beside the answer, never inside it: the package master once a validation leaves an open case in force (A3
+            // plan_on_case_created), and the benefits check again when the quoted lines changed while it was out (A2).
+            var claimId = row.Id;
+            if (row.Status == "eligible" && !row.Provisional)
+                _followUps?.Run("plan fetch", (sp, c) => sp.GetRequiredService<NhcxPlans>().PlanOnCaseCreatedAsync(claimId, c));
+            if (row.Purpose == "benefits")
+                _followUps?.Run("benefits again", (sp, c) => sp.GetRequiredService<NhcxLines>().EnsureBenefitsAsync(claimId, c));
             return NhcxOutcome.Settled;
         }
 

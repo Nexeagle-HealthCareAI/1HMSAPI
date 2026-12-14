@@ -57,7 +57,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
     /// The FHIR the eligibility exchange needs (NHA nhcx-full F1, F2, F3, F15 to F19): the CoverageEligibilityRequest bundle
     /// the app builds itself, and the reader of the payer's CoverageEligibilityResponse.
     /// </summary>
-    public static class NhcxFhir
+    public static partial class NhcxFhir
     {
         public const string Base = "https://nhcx.abdm.gov.in";
         public const string Sd = "https://nrces.in/ndhm/fhir/r4/StructureDefinition/";

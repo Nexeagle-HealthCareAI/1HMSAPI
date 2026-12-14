@@ -447,7 +447,7 @@ namespace EasyHMSAPI.UnitTests.ServiceTests.Nhcx
                 var view = await q.ViewAsync(open, default);
                 Assert.That(view.FoundBy, Is.EqualTo("Member ID · M1"));
                 Assert.That(view.Balance, Is.EqualTo(400000m));
-                Assert.That(view.Next.Select(n => n.Label), Is.EqualTo(new[] { "Fetch the package master" }));
+                Assert.That(view.Next.Select(n => n.Label), Is.EqualTo(new[] { "Get the package list" }));
             }
         }
     }

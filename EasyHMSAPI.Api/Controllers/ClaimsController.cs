@@ -7,8 +7,9 @@ using System.Diagnostics.CodeAnalysis;
 namespace EasyHMSAPI.Api.Controllers
 {
     /// <summary>
-    /// The NHCX claims desk (NHA nhcx-full phase 4): the claim list (S5), the policy search and the opening of a case behind
-    /// the validation gate (S1, S2, S2.1), one case's overview (S6, S3) and the discovery page (S17). Every route takes the
+    /// The NHCX claims desk (NHA nhcx-full phases 4 and 5): the claim list (S5), the policy search and the opening of a case
+    /// behind the validation gate (S1, S2, S2.1), one case's overview (S6, S3), the discovery page (S17), the insurance plan
+    /// (S7) and the line items with the benefits and authorisation-requirements checks (S8). Every route takes the
     /// hospitalId, which the hospital access filter checks against the user's memberships.
     /// </summary>
     [ExcludeFromCodeCoverage]
@@ -20,14 +21,18 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly NhcxEligibility _eligibility;
         private readonly NhcxClaimQueries _queries;
         private readonly NhcxParticipantMaster _participants;
+        private readonly NhcxPlans _plans;
+        private readonly NhcxLines _lines;
         private readonly ILogger<ClaimsController> _logger;
 
         public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
-            ILogger<ClaimsController> logger)
+            NhcxPlans plans, NhcxLines lines, ILogger<ClaimsController> logger)
         {
             _eligibility = eligibility;
             _queries = queries;
             _participants = participants;
+            _plans = plans;
+            _lines = lines;
             _logger = logger;
         }
 
@@ -40,6 +45,10 @@ namespace EasyHMSAPI.Api.Controllers
         }
 
         public sealed class MemberRequest { public string? MemberId { get; set; } }
+
+        public sealed class FetchRequest { public bool Refresh { get; set; } }
+
+        public sealed class LinesRequest { public List<NhcxLineUpdate> Lines { get; set; } = new(); }
 
         public sealed class DiscoverRequest
         {
@@ -87,6 +96,7 @@ namespace EasyHMSAPI.Api.Controllers
         {
             var claim = await _queries.FindAsync(hospitalId, id, ct);
             if (claim == null) return NotFound(new { Success = false, Message = "Claim not found." });
+            await _plans.ReuseOnOpenAsync(claim, ct);
             return Ok(await _queries.ViewAsync(claim, ct));
         });
 
@@ -110,8 +120,66 @@ namespace EasyHMSAPI.Api.Controllers
         {
             var claim = await _queries.FindAsync(hospitalId, id, ct);
             if (claim == null) return NotFound(new { Success = false, Message = "Claim not found." });
-            return Ok(new { Success = true, Message = await _eligibility.ChooseMemberAsync(claim, body.MemberId, ct) });
+            var message = await _eligibility.ChooseMemberAsync(claim, body.MemberId, ct);
+            var plan = await _plans.PlanOnCaseCreatedAsync(claim.Id, ct);
+            return Ok(new { Success = true, Message = plan == null ? message : $"{message} {plan}" });
         });
+
+        // ---------- S7 insurance plan ----------
+
+        [HttpPost("{id:guid}/plan/fetch")]
+        public Task<IActionResult> FetchPlan([FromQuery] Guid hospitalId, Guid id, [FromBody] FetchRequest? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _plans.FetchAsync(claim, body?.Refresh == true, ct) }));
+
+        [HttpGet("{id:guid}/plan")]
+        public Task<IActionResult> Plan([FromQuery] Guid hospitalId, Guid id, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
+        {
+            await _plans.ReuseOnOpenAsync(claim, ct);
+            return Ok(await _plans.SummaryAsync(claim, ct));
+        });
+
+        [HttpGet("{id:guid}/plan/benefits")]
+        public Task<IActionResult> Benefits([FromQuery] Guid hospitalId, Guid id, [FromQuery] string? search, [FromQuery] string? category,
+            [FromQuery] string? kind, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _plans.SearchAsync(claim, search, category, kind, 20, ct)));
+
+        [HttpGet("{id:guid}/plan/benefits/{benefitId:int}")]
+        public Task<IActionResult> Benefit([FromQuery] Guid hospitalId, Guid id, int benefitId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _plans.BenefitAsync(claim, benefitId, ct)));
+
+        [HttpGet("{id:guid}/plan/forms")]
+        public Task<IActionResult> Forms([FromQuery] Guid hospitalId, Guid id, [FromQuery] string? search, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _plans.FormsAsync(claim, search, ct)));
+
+        [HttpGet("{id:guid}/plan/forms/{formId:int}")]
+        public Task<IActionResult> Form([FromQuery] Guid hospitalId, Guid id, int formId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _plans.FormAsync(claim, formId, ct)));
+
+        // ---------- S8 line items and the two checks ----------
+
+        [HttpGet("{id:guid}/preauth")]
+        public Task<IActionResult> Preauth([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _lines.DeskAsync(claim, ct)));
+
+        [HttpPost("{id:guid}/lines")]
+        public Task<IActionResult> AddLine([FromQuery] Guid hospitalId, Guid id, [FromBody] NhcxLineInput body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _lines.AddAsync(claim, body, ct) }));
+
+        [HttpPut("{id:guid}/lines")]
+        public Task<IActionResult> UpdateLines([FromQuery] Guid hospitalId, Guid id, [FromBody] LinesRequest body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _lines.UpdateAsync(claim, body.Lines, ct) }));
+
+        [HttpDelete("{id:guid}/lines/{lineId:int}")]
+        public Task<IActionResult> RemoveLine([FromQuery] Guid hospitalId, Guid id, int lineId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _lines.RemoveAsync(claim, lineId, ct) }));
+
+        [HttpPost("{id:guid}/auth-requirements")]
+        public Task<IActionResult> AuthRequirements([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _lines.RequestAuthAsync(claim, ct) }));
+
+        [HttpPost("{id:guid}/benefits-check")]
+        public Task<IActionResult> BenefitsCheck([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _lines.BenefitsCheckAsync(claim, ct) }));
 
         // ---------- S17 ----------
 
@@ -153,6 +221,14 @@ namespace EasyHMSAPI.Api.Controllers
         });
 
         // ---------- helpers ----------
+
+        private Task<IActionResult> OnCase(Guid hospitalId, Guid id, Func<EasyHMSAPI.Domain.Entities.NhcxClaim, Task<IActionResult>> action)
+            => Run(hospitalId, async () =>
+            {
+                var claim = await _queries.FindAsync(hospitalId, id, HttpContext?.RequestAborted ?? default);
+                if (claim == null) return NotFound(new { Success = false, Message = "Claim not found." });
+                return await action(claim);
+            });
 
         private async Task<IActionResult> Run(Guid hospitalId, Func<Task<IActionResult>> action)
         {

@@ -291,7 +291,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         /// The shared send convention: archive the envelope, remember the thread, and return the ids with the failure's text
         /// when NHCX refused it. A send that failed before any id existed throws and writes nothing.
         /// </summary>
-        private async Task<(string? TxnId, string? CorrelationId, string? Failed)> SendAsync(string path, JsonObject bundle, string recipient,
+        public async Task<(string? TxnId, string? CorrelationId, string? Failed)> SendAsync(string path, JsonObject bundle, string recipient,
             string workflow, IDictionary<string, string> headers, NhcxClaim claim, CancellationToken ct)
         {
             var jh = new JsonObject
@@ -489,7 +489,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             return (new NhcxFacilityRef(view.EffectiveHfrId, name ?? view.EffectiveHfrId), view.EffectiveParticipantCode!);
         }
 
-        private void RequireGateway()
+        public void RequireGateway()
         {
             if (!_gateway.IsOpen) throw new NhcxSettingsException("The NHCX gateway is not available: " + _gateway.OpenError, 503);
         }
@@ -504,6 +504,6 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             return id ?? throw new NhcxSettingsException("That patient is not registered in this hospital.");
         }
 
-        private static string? FirstNonEmpty(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+        public static string? FirstNonEmpty(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
     }
 }

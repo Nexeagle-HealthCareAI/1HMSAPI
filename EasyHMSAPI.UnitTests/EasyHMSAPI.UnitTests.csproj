@@ -31,4 +31,7 @@
   <ItemGroup>
     <Folder Include="HandlerTests\QueryHandlerTests\" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="ServiceTests\Nhcx\Fixtures\*.json" LogicalName="nhcx.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

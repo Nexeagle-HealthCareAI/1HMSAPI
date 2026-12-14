@@ -5,7 +5,7 @@ insurer's package master, pre-authorisation, queries, claim, reprocess and payme
 Built with NHA's `nhcx-full` skill, version 1.17.2 (NHCX package commit 66fba99, checksums verified). Plan files
 are in `nhcx-plan/`; the screens are drawn on the "1HMS Claims (NHCX) screens" design canvas.
 
-**Where it stands (11 Dec 2026):** phases 1 to 4 done on `feature/nhcx`, 4 of 11 phases (36 %).
+**Where it stands (14 Dec 2026):** phases 1 to 5 done on `feature/nhcx`, 5 of 11 phases (45 %).
 
 ## Decisions
 
@@ -63,6 +63,24 @@ plain and usable by anyone, with no AI logo or imagery.
 - Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
   the policy-check wait re-reads the case every 4 seconds.
 
+## Phase 5 choices
+
+- The package master is held per case (D10), with the newest ready copy of the same policy, facility and payer reused instead of
+  asking again (`plan.scope`). A copy keeps no ResponseJson; the source row holds the audit copy.
+- The plan is fetched by itself once a validation opens a case in force, and when the desk chooses the patient on a family card
+  (`plan.trigger`, `Nhcx:PlanTrigger` = automatic). From the callback it runs beside the answer in its own scope
+  (`INhcxFollowUps`), never inside it, and never raises.
+- Every field the payer sends is stored (`plan.fields`): the plan's period, aliases, owner and exclusions go to a new
+  `NhcxClaimPlan.DetailsJson`, shown under the plan's "More" section on the tab.
+- The D11 and D16 uniqueness rules include the package name, too long for an index key in SQL Server, so the API enforces them
+  before writing and the indexes serve the reads.
+- The case page re-reads itself every 60 seconds while the validation or the plan is with the payer (`responses.check`,
+  `Nhcx:ResponsePollSeconds`); the two check cards use the payer's `check_poll_seconds` and stop after 10 minutes. Ledger polling
+  (A10 to A13) is still to come, so for now an answer arrives through the callback.
+- `Nhcx:PreauthAutoCancelHours` (72) is in place for phase 6, which withdraws an approved pre-authorisation with no admission.
+- The screens say "insurer" and plain words throughout ("package list", "Ward / ICU", "Approval and documents needed",
+  "What the policy covers"); the server's refusals keep the spec's wording.
+
 ## Phases
 
 | # | Phase | Status | Exit condition | Evidence |
@@ -71,7 +89,7 @@ plain and usable by anyone, with no AI logo or imagery.
 | 2 | Data: claim and leg tables (D9, D10, D13, D18 to D21, D23, D24, D29, D30), D1 to D3 field changes, the real C1 dispatch and the message archive | done | C1 routes a delivered reply to its leg by correlation id | 17 more NHCX unit tests (52 in all) pass; `create_nhcx_claims_2026_12.sql`; C2 to C10 answer `unmatched` until their phase builds them |
 | 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its daily refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | done | settings page shows the registry record and certificate verdicts | 19 more API tests (71 NHCX in all) and 3 screen tests pass; `create_nhcx_settings_2026_12.sql`; screens at `/claims/settings` and `/claims/settings/payers` |
 | 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | done in code; sandbox T3 run waits for NHCX on Dev | T3 policy search and eligibility passes against the sandbox | 23 more API tests (94 NHCX in all) and 4 screen tests pass; screens at `/claims`, `/claims/new`, `/claims/:id/validating`, `/claims/:id`, `/claims/discover` |
-| 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | pending | T4 plan and authorisation requirements pass | |
+| 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | done in code; sandbox T4 run waits for NHCX on Dev | T4 plan and authorisation requirements pass | 27 more API tests (121 NHCX in all), read against NHA's own example replies, and 3 screen tests pass; `create_nhcx_plan_lines_2026_12.sql`; the Pre-authorisation tab of `/claims/:id` |
 | 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | pending | T5 to T9 pass | |
 | 7 | Payer communication: A7, C9, F11, F12, D23, S10 | pending | T7 query answered passes | |
 | 8 | Claim: A5, C6, D20, S11 | pending | T10 and T12 pass | |

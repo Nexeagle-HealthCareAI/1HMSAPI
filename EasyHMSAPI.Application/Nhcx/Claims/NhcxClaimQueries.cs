@@ -29,7 +29,11 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         string? ProductName, string? PayerId, string? PayerName, string? PlanName, DateTime? PlanPeriodStart, DateTime? PlanPeriodEnd,
         bool? Inforce, string? Outcome, string? Disposition, bool? AuthRequired, decimal? SumInsured, decimal? Used, decimal? Balance,
         DateTimeOffset? CheckedAt, string? ErrorMessage, IReadOnlyList<NhcxBeneficiary> Beneficiaries, bool MustChooseMember,
-        JsonNode? BenefitItems, IReadOnlyList<NhcxNextAction> Next, int OpenQueries, NhcxPatientSummary? Patient, DateTimeOffset CreatedAt);
+        JsonNode? BenefitItems, IReadOnlyList<NhcxNextAction> Next, int OpenQueries, NhcxPatientSummary? Patient, DateTimeOffset CreatedAt,
+        NhcxPlanRow? Plan, bool InForce, int ResponsePollSeconds);
+
+    /// <summary>The insurance plan row at the foot of the Validation card (S7).</summary>
+    public sealed record NhcxPlanRow(string Status, DateTimeOffset? RequestedAt, DateTimeOffset? FetchedAt, string? ErrorMessage);
 
     public sealed record NhcxPatientSummary(string Uhid, string Name, string? Age, string? Gender, string? Mobile, string? AbhaNumber);
 
@@ -48,8 +52,13 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         private static readonly JsonSerializerOptions Camel = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
         private readonly AppDbContext _db;
+        private readonly int _pollSeconds;
 
-        public NhcxClaimQueries(AppDbContext db) => _db = db;
+        public NhcxClaimQueries(AppDbContext db, EasyHMSAPI.Application.Nhcx.Gateway.NhcxOptions? options = null)
+        {
+            _db = db;
+            _pollSeconds = Math.Max(15, options?.ResponsePollSeconds ?? 60);
+        }
 
         // ================= S5 Claim management =================
 
@@ -129,7 +138,9 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             var people = NhcxEligibility.Beneficiaries(c);
             var mustChoose = people.Count > 1 && string.IsNullOrEmpty(c.BeneficiaryMemberId);
             var openQueries = await _db.NhcxClaimQueries.CountAsync(q => q.ClaimId == c.Id && (q.Status == "open" || q.Status == "error"), ct);
-            var hasPlan = await _db.NhcxClaimPlans.AnyAsync(p => p.ClaimId == c.Id && p.Status == "ready", ct);
+            var planRow = await _db.NhcxClaimPlans.AsNoTracking().Where(p => p.ClaimId == c.Id)
+                .Select(p => new NhcxPlanRow(p.Status, p.RequestedAt, p.FetchedAt, p.ErrorMessage)).FirstOrDefaultAsync(ct);
+            var hasPlan = planRow?.Status == "ready";
             var hasLines = c.PreauthTotal is > 0;
             NhcxPatientSummary? patient = null;
             if (c.PatientId != null)
@@ -148,7 +159,8 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 c.Relationship, foundBy, c.PolicyCode, c.ProductId, c.ProductName, c.PayerId, c.PayerName, c.PlanName, c.PlanPeriodStart,
                 c.PlanPeriodEnd, c.Inforce, c.Outcome, c.Disposition, c.AuthRequired, c.AllowedAmount, c.UsedAmount,
                 c.AllowedAmount.HasValue ? c.AllowedAmount - (c.UsedAmount ?? 0) : null, c.CheckedAt, c.ErrorMessage,
-                people, mustChoose, items, NextActions(c, openQueries, hasPlan, hasLines, mustChoose), openQueries, patient, c.CreatedAt);
+                people, mustChoose, items, NextActions(c, openQueries, hasPlan, hasLines, mustChoose), openQueries, patient, c.CreatedAt,
+                planRow, NhcxEligibility.InForce(c), _pollSeconds);
         }
 
         public static string IdLabel(string? idType) => idType switch
@@ -172,7 +184,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             else if (c.Stage == "eligibility")
             {
                 if (c.Status is "draft" or "error" or "not-eligible") list.Add(new("Send the validation", "eligibility", list.Count == 0));
-                else if (c.Status == "eligible" && !hasPlan) list.Add(new("Fetch the package master", "preauth", list.Count == 0));
+                else if (c.Status == "eligible" && !hasPlan) list.Add(new("Get the package list", "preauth", list.Count == 0));
                 else if (c.Status == "eligible" && !hasLines) list.Add(new("Quote the treatment", "preauth", list.Count == 0));
                 else if (c.Status == "eligible") list.Add(new("Send the pre-authorisation", "preauth", list.Count == 0));
             }
