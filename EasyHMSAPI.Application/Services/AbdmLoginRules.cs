@@ -217,7 +217,7 @@ namespace EasyHMSAPI.Application.Services
                 AbhaAddress = Text(account, "abhaAddress", "preferredAbhaAddress") ?? typedAddress,
                 FullName = name,
                 Gender = Text(account, "gender"),
-                DateOfBirth = Text(account, "dateOfBirth", "dob") ?? BirthDate(account),
+                DateOfBirth = PadDob(Text(account, "dateOfBirth", "dob")) ?? BirthDate(account),
                 Mobile = Text(account, "mobile"),
                 Email = Text(account, "email")
             };
@@ -240,7 +240,7 @@ namespace EasyHMSAPI.Application.Services
             result.AbhaNumber = Keep(Text(profile, "ABHANumber", "abhaNumber", "healthIdNumber"), result.AbhaNumber) ?? string.Empty;
             result.AbhaAddress = Keep(Text(profile, "preferredAbhaAddress", "healthId", "abhaAddress"), result.AbhaAddress);
             result.Gender = Keep(Text(profile, "gender"), result.Gender);
-            result.DateOfBirth = Keep(Text(profile, "dob", "dateOfBirth") ?? BirthDate(profile), result.DateOfBirth);
+            result.DateOfBirth = Keep(PadDob(Text(profile, "dob", "dateOfBirth")) ?? BirthDate(profile), result.DateOfBirth);
             result.Mobile = Keep(Text(profile, "mobile"), result.Mobile);
             result.Email = Keep(Text(profile, "email"), result.Email);
             result.ProfilePhoto = Keep(Text(profile, "profilePhoto", "photo"), result.ProfilePhoto);
@@ -255,6 +255,17 @@ namespace EasyHMSAPI.Application.Services
                 else if (kyc.ValueKind == JsonValueKind.False) result.KycVerified = false;
                 else if (kyc.ValueKind == JsonValueKind.String && bool.TryParse(kyc.GetString(), out var k)) result.KycVerified = k;
             }
+        }
+
+        // ABDM sends "5-4-1995" on some profiles and "05-04-1995" on others; one form keeps the
+        // ABHA-vs-record comparison from flagging the same date as different.
+        public static string? PadDob(string? dob)
+        {
+            if (string.IsNullOrWhiteSpace(dob)) return null;
+            var parts = dob.Trim().Split('-', '/');
+            return parts.Length == 3 && parts[2].Length == 4 && parts[0].Length <= 2 && parts[1].Length <= 2
+                ? $"{parts[0].PadLeft(2, '0')}-{parts[1].PadLeft(2, '0')}-{parts[2]}"
+                : dob.Trim();
         }
 
         private static string? BirthDate(JsonElement account)

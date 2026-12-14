@@ -47,7 +47,7 @@ namespace EasyHMSAPI.Application.Services
             if (!string.IsNullOrEmpty(existingPatientId))
             {
                 patient = await context.PatientRegistrations
-                    .Where(x => x.PatientId == existingPatientId)
+                    .Where(x => x.HospitalId == hospitalId && x.PatientId == existingPatientId)
                     .FirstOrDefaultAsync(cancellationToken);
             }
 
@@ -58,7 +58,7 @@ namespace EasyHMSAPI.Application.Services
 
             // Find patient by both mobile and name
             patient ??= await context.PatientRegistrations
-                .Where(x => x.Mobile == patientInfo.Mobile && x.FullName == patientInfo.FullName)
+                .Where(x => x.HospitalId == hospitalId && x.Mobile == patientInfo.Mobile && x.FullName == patientInfo.FullName)
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (patient != null)
@@ -230,6 +230,19 @@ namespace EasyHMSAPI.Application.Services
                     }
                     else
                     {
+                        // A new doctor or day is a new place in a new queue: arrival, call and skip
+                        // state from the old one must not carry over.
+                        if (appointmentToken.DoctorId != doctorId || appointmentToken.TokenDate != queueDate)
+                        {
+                            appointmentToken.Status = "WAITING";
+                            appointmentToken.SkipCount = 0;
+                            appointmentToken.QueueSequence = null;
+                            appointmentToken.ArrivedAt = null;
+                            appointmentToken.ArrivalMethod = null;
+                            appointmentToken.ArrivalLatitude = null;
+                            appointmentToken.ArrivalLongitude = null;
+                            appointmentToken.CalledAt = null;
+                        }
                         appointmentToken.HospitalId = hospitalId;
                         appointmentToken.DoctorId = doctorId;
                         appointmentToken.TokenDate = queueDate;

@@ -1,5 +1,6 @@
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
+using EasyHMSAPI.Application.Services.Interfaces;
 using EasyHMSAPI.Data.Enums;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
@@ -13,11 +14,13 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         private static readonly string[] DoctorRoles = { "doctor", "admindoctor" };
         private readonly AppDbContext _context;
         private readonly IMediator _mediator;
+        private readonly ITokenRevocationService _tokenRevocation;
 
-        public AdminUpdateUserHandler(AppDbContext context, IMediator mediator)
+        public AdminUpdateUserHandler(AppDbContext context, IMediator mediator, ITokenRevocationService tokenRevocation)
         {
             _context = context;
             _mediator = mediator;
+            _tokenRevocation = tokenRevocation;
         }
 
         public async Task<AdminUpdateUserResponseModel> Handle(AdminUpdateUserRequestModel request, CancellationToken cancellationToken)
@@ -43,6 +46,24 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             // Editing team members is an administrator action.
             if (!await Common.CallerGuards.IsAdminAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, cancellationToken))
                 return Fail("Only an administrator can edit team members.");
+
+            // The person being edited must be a member of this same hospital; otherwise an admin of one
+            // hospital could rewrite the mobile, e-mail and roles of a user of another (account takeover).
+            var targetMembership = await _context.HospitalUsers
+                .Where(hu => hu.UserID == request.UserId && hu.HospitalID == request.HospitalId)
+                .Select(hu => new { hu.IsPrimary })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (targetMembership == null)
+                return Fail("This member is not part of your hospital.");
+
+            // The owner and other administrators change their own details themselves.
+            if (request.UserId != request.CallerUserId)
+            {
+                if (targetMembership.IsPrimary)
+                    return Fail("The hospital owner's details can't be edited here.");
+                if (await Common.CallerGuards.IsAdminAtHospitalAsync(_context, request.UserId, request.HospitalId, cancellationToken))
+                    return Fail("An administrator's details can't be edited here.");
+            }
 
             var mobile = request.MobileNumber.Trim();
             var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
@@ -72,6 +93,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 return Fail("One or more roles are not available.");
 
             var now = DateTime.UtcNow;
+            var sessionsEnded = false;
 
             var strategy = _context.Database.CreateExecutionStrategy();
             return await strategy.ExecuteAsync(async () =>
@@ -82,6 +104,29 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     var user = await _context.Users.FirstOrDefaultAsync(u => u.UserID == request.UserId, cancellationToken);
                     if (user == null)
                         return Fail("User not found.");
+
+                    // A changed mobile number or e-mail is a sign-in identifier change: record it, and end the member's signed-in sessions
+                    // so a stolen or old session does not survive it. Editing yourself keeps your own session.
+                    var mobileChanged = !string.Equals(user.MobileNumber, mobile, StringComparison.Ordinal);
+                    var emailChanged = !string.Equals(user.Email ?? string.Empty, email ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                    if (mobileChanged)
+                        _context.UserContactChangeLogs.Add(new UserContactChangeLog { UserId = user.UserID, Channel = "mobile", OldValue = user.MobileNumber, NewValue = mobile, ChangedBy = request.CallerUserId, Method = "admin", ChangedAt = now });
+                    if (emailChanged)
+                        _context.UserContactChangeLogs.Add(new UserContactChangeLog { UserId = user.UserID, Channel = "email", OldValue = user.Email, NewValue = email, ChangedBy = request.CallerUserId, Method = "admin", ChangedAt = now });
+                    if ((mobileChanged || emailChanged) && request.UserId != request.CallerUserId)
+                    {
+                        var revocation = await _context.UserTokenRevocations.FirstOrDefaultAsync(r => r.UserId == user.UserID, cancellationToken);
+                        if (revocation == null)
+                            _context.UserTokenRevocations.Add(new UserTokenRevocation { UserId = user.UserID, ValidAfter = now, Reason = "admin-contact-change", RevokedBy = request.CallerUserId, UpdatedAt = now });
+                        else
+                        {
+                            revocation.ValidAfter = now;
+                            revocation.Reason = "admin-contact-change";
+                            revocation.RevokedBy = request.CallerUserId;
+                            revocation.UpdatedAt = now;
+                        }
+                        sessionsEnded = true;
+                    }
 
                     user.MobileNumber = mobile;
                     user.Email = email;
@@ -102,8 +147,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         }
                     }
 
-                    // Replace Roles
-                    var existingRoles = await _context.UserRoles.Where(ur => ur.UserID == request.UserId).ToListAsync(cancellationToken);
+                    // Replace roles of this hospital (and shared ones) only; another hospital's own roles stay.
+                    var existingRoles = await _context.UserRoles
+                        .Where(ur => ur.UserID == request.UserId && (ur.Role.HospitalID == null || ur.Role.HospitalID == request.HospitalId))
+                        .ToListAsync(cancellationToken);
                     _context.UserRoles.RemoveRange(existingRoles);
                     foreach (var rid in finalRoleIds)
                     {
@@ -203,6 +250,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     }
 
                     await tx.CommitAsync(cancellationToken);
+                    if (sessionsEnded) _tokenRevocation.Invalidate(request.UserId);
                     return new AdminUpdateUserResponseModel { Success = true, Message = "Team member updated.", UserId = request.UserId };
                 }
                 catch (Exception ex)

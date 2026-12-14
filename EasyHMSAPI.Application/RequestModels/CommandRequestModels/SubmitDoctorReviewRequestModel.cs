@@ -17,6 +17,9 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         // one-rating-per-doctor guard for that flow only. Never sent by the anonymous
         // doctor-page quick-rate flow, which has no phone number to offer.
         public string? PatientMobile { get; set; }
+        // Optional -- sent by the Doctor Dekho visit page after the visit. Checked by VisitReviewRules: the rating is then
+        // marked as from a real visit, and the patient's own number (not one typed here) is used for the one-per-doctor guard.
+        public Guid? AppointmentId { get; set; }
         // Set server-side by the controller from the connection, never trusted from the body.
         public string? IpAddress { get; set; }
     }

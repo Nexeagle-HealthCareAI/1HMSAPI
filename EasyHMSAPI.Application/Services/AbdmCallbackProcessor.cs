@@ -1,4 +1,7 @@
+using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
+using EasyHMSAPI.Application.Services.Interfaces;
 using EasyHMSAPI.Domain.Context;
+using MediatR;
 using EasyHMSAPI.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -18,15 +21,19 @@ namespace EasyHMSAPI.Application.Services
         private readonly IAbdmUserLinkingService _userLinking;
         private readonly IAbdmDataFlowService _dataFlow;
         private readonly IAbdmHiuService _hiu;
+        private readonly IMediator _mediator;
+        private readonly IAbdmProfileShareService _profileShare;
         private readonly ILogger<AbdmCallbackProcessor> _logger;
 
-        public AbdmCallbackProcessor(AppDbContext db, IAbdmLinkingService linking, IAbdmUserLinkingService userLinking, IAbdmDataFlowService dataFlow, IAbdmHiuService hiu, ILogger<AbdmCallbackProcessor> logger)
+        public AbdmCallbackProcessor(AppDbContext db, IAbdmLinkingService linking, IAbdmUserLinkingService userLinking, IAbdmDataFlowService dataFlow, IAbdmHiuService hiu, IMediator mediator, IAbdmProfileShareService profileShare, ILogger<AbdmCallbackProcessor> logger)
         {
             _db = db;
             _linking = linking;
             _userLinking = userLinking;
             _dataFlow = dataFlow;
             _hiu = hiu;
+            _mediator = mediator;
+            _profileShare = profileShare;
             _logger = logger;
         }
 
@@ -63,6 +70,10 @@ namespace EasyHMSAPI.Application.Services
                     await _hiu.OnConsentFetchedAsync(inbound, cancellationToken);
                 else if (path.EndsWith("hiu/health-information/on-request", StringComparison.OrdinalIgnoreCase))
                     await _hiu.OnDataRequestAnsweredAsync(inbound, cancellationToken);
+                else if (path.EndsWith("hip/patient/share", StringComparison.OrdinalIgnoreCase))
+                    // Scan and share: ABDM v3 posts to /api/v3/hip/patient/share on the bridge URL,
+                    // not to the older /v3/hip/patient/profile/share route, so it lands here.
+                    await OnProfileShareAsync(inbound, cancellationToken);
                 else if (!path.EndsWith("links/context/on-notify", StringComparison.OrdinalIgnoreCase)
                     && !path.EndsWith("patients/sms/on-notify", StringComparison.OrdinalIgnoreCase))
                     // Anything else is left unprocessed on purpose: "ABDM asked and we have not replied" is a
@@ -77,6 +88,19 @@ namespace EasyHMSAPI.Application.Services
 
             inbound.ProcessedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        private async Task OnProfileShareAsync(AbdmInbound inbound, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new RecordAbdmProfileShareRequestModel
+            {
+                RawBody = inbound.RawBody ?? string.Empty,
+                HeaderRequestId = inbound.HeaderRequestId
+            }, cancellationToken);
+
+            // ABDM waits for on-share to show the patient their token; without it the app reports
+            // that the hospital is taking longer than expected.
+            await _profileShare.AcknowledgeAsync(result, cancellationToken);
         }
     }
 }

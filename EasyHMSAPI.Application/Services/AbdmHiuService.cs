@@ -50,18 +50,23 @@ namespace EasyHMSAPI.Application.Services
         Task<bool> ReceiveDataAsync(string pushToken, string body, CancellationToken cancellationToken);
         /// <summary>Deletes records the consent no longer lets us keep. Returns how many went.</summary>
         Task<int> PurgeExpiredAsync(Guid hospitalId, CancellationToken cancellationToken);
-        /// <summary>For every hospital: deletes received records past their erase date, and closes transfers that
-        /// received nothing in time, throwing their key and push address away. Run regularly (AbdmHiuSweepBackgroundService).</summary>
+        /// <summary>For every hospital: deletes received records past their erase date, closes transfers that
+        /// received nothing in time, throwing their key and push address away, and asks ABDM where requests
+        /// still waiting for the patient stand. Run regularly (AbdmHiuSweepBackgroundService).</summary>
         Task<AbdmHiuSweep> SweepAsync(DateTime nowUtc, CancellationToken cancellationToken);
         /// <summary>Whether this user works at this hospital. Records from elsewhere are shown to nobody else.</summary>
         Task<bool> CanAccessAsync(Guid callerUserId, Guid hospitalId, CancellationToken cancellationToken);
         Task<IReadOnlyList<AbdmConsent>> ListConsentsAsync(Guid hospitalId, string? patientId, CancellationToken cancellationToken);
+        /// <summary>The patient the requests are for, as the request list names them: name and ABHA number. Null when not found here.</summary>
+        Task<AbdmHiuPatient?> GetPatientAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken);
         /// <summary>What we hold for a patient, newest first, without the record bodies. Expired records are removed first.</summary>
         Task<IReadOnlyList<AbdmReceivedRecordSummary>> ListRecordsAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken);
         Task<AbdmReceivedRecord?> GetRecordAsync(Guid hospitalId, Guid receivedRecordId, CancellationToken cancellationToken);
     }
 
-    public sealed record AbdmHiuSweep(int RecordsErased, int TransfersClosed);
+    public sealed record AbdmHiuPatient(string PatientId, string? Name, string? AbhaNumber, string? AbhaAddress);
+
+    public sealed record AbdmHiuSweep(int RecordsErased, int TransfersClosed, int RequestsChecked = 0);
 
     /// <summary>What a status check did: whether ABDM was asked about the consent, and what it says
     /// about the latest transfer of records (its own word, e.g. "TRANSFERRED"), when there is one.</summary>
@@ -80,6 +85,9 @@ namespace EasyHMSAPI.Application.Services
     /// </summary>
     public sealed class AbdmHiuService : IAbdmHiuService
     {
+        /// <summary>Where the requester's identifier (the HFR facility ID) is issued.</summary>
+        internal const string RequesterSystem = "https://facility.abdm.gov.in";
+
         private const string ConsentInitPath = "/api/hiecm/consent/v3/request/init";
         private const string ConsentOnNotifyPath = "/api/hiecm/consent/v3/request/hiu/on-notify";
         private const string ConsentFetchPath = "/api/hiecm/consent/v3/fetch";
@@ -131,8 +139,12 @@ namespace EasyHMSAPI.Application.Services
             var hiTypes = KnownHiTypes.Where(t => ask.HiTypes.Contains(t, StringComparer.OrdinalIgnoreCase)).ToList();
             if (hiTypes.Count == 0)
                 throw new AbdmHiuRefusedException("Choose at least one kind of record to ask for.");
-            if (ask.From >= ask.To)
-                throw new AbdmHiuRefusedException("The 'from' date must be before the 'to' date.");
+            // ABDM refuses a range that ends in the future, and "records up to today" arrives as
+            // 23:59:59 UTC today, so the end is capped at the moment the request is made.
+            var askedAt = DateTime.UtcNow;
+            var to = ask.To > askedAt ? askedAt : ask.To;
+            if (ask.From >= to)
+                throw new AbdmHiuRefusedException("The 'from' date must be before the 'to' date, and not in the future.");
             if (ask.EraseAt <= DateTime.UtcNow)
                 throw new AbdmHiuRefusedException("The date to keep the records until must be in the future.");
 
@@ -176,7 +188,7 @@ namespace EasyHMSAPI.Application.Services
                 PurposeText = purposeText,
                 HiTypes = string.Join(',', hiTypes),
                 DateFrom = ask.From,
-                DateTo = ask.To,
+                DateTo = to,
                 ExpiresAt = ask.EraseAt,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -203,12 +215,19 @@ namespace EasyHMSAPI.Application.Services
                             purpose = new { text = purposeText, code = consent.PurposeCode, refUri = "http://terminology.hl7.org/ValueSet/v3-PurposeOfUse" },
                             patient = new { id = abhaAddress },
                             hiu = new { id = hiuId },
-                            requester = new { name = string.IsNullOrWhiteSpace(ask.RequesterName) ? "Hospital staff" : ask.RequesterName!.Trim() },
+                            // ABDM refuses a requester with no identifier ("Identifiers cannot be null", ABDM-9999,
+                            // HIU_FLOW_102 on Dev, 3 Dec 2026). The request is made by this facility, so its
+                            // HFR facility ID identifies the requester.
+                            requester = new
+                            {
+                                name = string.IsNullOrWhiteSpace(ask.RequesterName) ? "Hospital staff" : ask.RequesterName!.Trim(),
+                                identifier = new { type = "REGNO", value = hiuId, system = RequesterSystem }
+                            },
                             hiTypes,
                             permission = new
                             {
                                 accessMode = "VIEW",
-                                dateRange = new { from = Stamp(ask.From), to = Stamp(ask.To) },
+                                dateRange = new { from = Stamp(ask.From), to = Stamp(to) },
                                 dataEraseAt = Stamp(ask.EraseAt),
                                 frequency = new { unit = "HOUR", value = 1, repeats = 0 }
                             }
@@ -265,20 +284,27 @@ namespace EasyHMSAPI.Application.Services
 
             var (rows, _) = await ApplyDecisionAsync(hospitalId, requestId, status, artefactIds, cancellationToken);
 
-            await _hie.SendAsync(new AbdmHieCall
+            if (artefactIds.Count > 0)
             {
-                Kind = "hiu-consent-on-notify",
-                Path = ConsentOnNotifyPath,
-                HospitalId = hospitalId,
-                SubjectRef = requestId,
-                ExpectsCallback = false,
-                FacilityHeader = AbdmFacilityHeader.Hiu,
-                Body = new
+                await _hie.SendAsync(new AbdmHieCall
                 {
-                    acknowledgement = artefactIds.Select(id => new { status = "OK", consentId = id }).ToArray(),
-                    response = new { requestId = inbound.HeaderRequestId }
-                }
-            }, cancellationToken);
+                    Kind = "hiu-consent-on-notify",
+                    Path = ConsentOnNotifyPath,
+                    HospitalId = hospitalId,
+                    SubjectRef = requestId,
+                    ExpectsCallback = false,
+                    FacilityHeader = AbdmFacilityHeader.Hiu,
+                    Body = new
+                    {
+                        acknowledgement = artefactIds.Select(id => new { status = "OK", consentId = id }).ToArray(),
+                        response = new { requestId = inbound.HeaderRequestId }
+                    }
+                }, cancellationToken);
+            }
+            else
+            {
+                await AcknowledgeWithoutArtefactAsync(hospitalId, requestId, status, inbound.HeaderRequestId, cancellationToken);
+            }
 
             if (rows.Count == 0 || status != AbdmConsentStatus.Granted)
                 return;
@@ -470,6 +496,48 @@ namespace EasyHMSAPI.Application.Services
                     _logger.LogWarning("ABDM consent fetch for {ConsentId} was refused: {Code}.", artefactId, ex.Code ?? "none");
                 }
             }
+        }
+
+        /// <summary>
+        /// A denial (or an expiry nobody answered) carries no consent artefact, and ABDM's specification
+        /// gives no body for that case. The sandbox refused an empty list (ABDM-9999 "Acknowledgment
+        /// should not be null or empty") and the request id in place of an artefact id (ABDM-1080
+        /// "Invalid Consent artefact id"). Each remaining form is tried in turn until one is accepted;
+        /// every attempt is kept in the activity log under its own name.
+        /// </summary>
+        private async Task AcknowledgeWithoutArtefactAsync(Guid hospitalId, string? requestId, string status, string? notifyRequestId, CancellationToken cancellationToken)
+        {
+            var response = new { requestId = notifyRequestId };
+            var attempts = new (string Name, object Body)[]
+            {
+                ("request-id", new { acknowledgement = new[] { new { status = "OK", consentId = requestId } }, response }),
+                ("single-object", new { acknowledgement = new { status = "OK", consentId = requestId }, response }),
+                ("error", new { error = new { code = "ABDM-1080", message = $"No consent artefact to acknowledge: the consent request was {status}." }, response }),
+            };
+            AbdmException? last = null;
+            foreach (var (name, body) in attempts)
+            {
+                try
+                {
+                    await _hie.SendAsync(new AbdmHieCall
+                    {
+                        Kind = "hiu-consent-on-notify:" + name,
+                        Path = ConsentOnNotifyPath,
+                        HospitalId = hospitalId,
+                        SubjectRef = requestId,
+                        ExpectsCallback = false,
+                        FacilityHeader = AbdmFacilityHeader.Hiu,
+                        Body = body
+                    }, cancellationToken);
+                    return;
+                }
+                catch (AbdmException ex) when (ex.StatusCode is >= 400 and < 500)
+                {
+                    _logger.LogWarning("ABDM refused the {Form} acknowledgement of a {Status} consent request: {Code}.", name, status, ex.Code ?? "none");
+                    last = ex;
+                }
+            }
+            throw last!;
         }
 
         // ---- 3. the artefact, then the request for records ------------------------------------
@@ -731,7 +799,68 @@ namespace EasyHMSAPI.Application.Services
 
             if (expired.Count > 0 || stale.Count > 0)
                 await _db.SaveChangesAsync(cancellationToken);
-            return new AbdmHiuSweep(expired.Count, stale.Count);
+            var checkedCount = await CheckWaitingRequestsAsync(nowUtc, cancellationToken);
+            return new AbdmHiuSweep(expired.Count, stale.Count, checkedCount);
+        }
+
+        /// <summary>A request is first asked about once it has waited this long for the patient.</summary>
+        public static readonly TimeSpan WaitingCheckAfter = TimeSpan.FromHours(1);
+        /// <summary>A request already asked about within this time is not asked about again.</summary>
+        public static readonly TimeSpan WaitingRecheckAfter = TimeSpan.FromMinutes(50);
+        /// <summary>The most requests asked about in one sweep, oldest first.</summary>
+        public const int WaitingCheckLimit = 50;
+
+        /// <summary>
+        /// ABDM expires a request the patient never answered, but on the sandbox no notification of
+        /// that reaches the HIU: the request stayed "waiting" in 1HMS for a day and a half after the
+        /// patient's app showed it expired (M3 run, 8 to 10 Dec 2026). So every sweep asks ABDM about
+        /// requests still waiting; the answer comes on the status callback and is written by
+        /// OnConsentStatusAnsweredAsync, as for the "Check with ABDM" button. The time shown for the
+        /// expiry is then within about an hour of ABDM's.
+        /// </summary>
+        private async Task<int> CheckWaitingRequestsAsync(DateTime nowUtc, CancellationToken cancellationToken)
+        {
+            var askedBefore = nowUtc - WaitingCheckAfter;
+            var waiting = await _db.AbdmConsents.AsNoTracking()
+                .Where(c => c.Role == AbdmConsentRole.Hiu && c.Status == AbdmConsentStatus.Requested
+                    && c.ConsentRequestId != null && c.ConsentRequestId != "" && c.CreatedAt < askedBefore)
+                .OrderBy(c => c.CreatedAt)
+                .Select(c => new { c.HospitalId, c.ConsentRequestId })
+                .ToListAsync(cancellationToken);
+            if (waiting.Count == 0)
+                return 0;
+
+            var recentCutoff = nowUtc - WaitingRecheckAfter;
+            var requestIds = waiting.Select(w => w.ConsentRequestId!).Distinct().ToList();
+            var recentlyAsked = (await _db.AbdmExchanges.AsNoTracking()
+                .Where(e => e.Kind == "consent-status" && e.SentAt > recentCutoff && e.SubjectRef != null && requestIds.Contains(e.SubjectRef))
+                .Select(e => e.SubjectRef!)
+                .ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+
+            var count = 0;
+            foreach (var request in waiting.Where(w => !recentlyAsked.Contains(w.ConsentRequestId!))
+                         .GroupBy(w => w.ConsentRequestId).Select(g => g.First()).Take(WaitingCheckLimit))
+            {
+                try
+                {
+                    await _hie.SendAsync(new AbdmHieCall
+                    {
+                        Kind = "consent-status",
+                        Path = ConsentStatusPath,
+                        HospitalId = request.HospitalId,
+                        SubjectRef = request.ConsentRequestId,
+                        ExpectsCallback = true,
+                        FacilityHeader = AbdmFacilityHeader.Hiu,
+                        Body = new { consentRequestId = request.ConsentRequestId }
+                    }, cancellationToken);
+                    count++;
+                }
+                catch (AbdmException ex)
+                {
+                    _logger.LogWarning("ABDM status check for waiting request {RequestId} was refused: {Code}.", request.ConsentRequestId, ex.Code ?? "none");
+                }
+            }
+            return count;
         }
 
         public async Task<int> PurgeExpiredAsync(Guid hospitalId, CancellationToken cancellationToken)
@@ -756,6 +885,42 @@ namespace EasyHMSAPI.Application.Services
             if (!string.IsNullOrWhiteSpace(patientId))
                 query = query.Where(c => c.PatientId == patientId);
             return await query.OrderByDescending(c => c.CreatedAt).Take(200).ToListAsync(cancellationToken);
+        }
+
+        public async Task<AbdmHiuPatient?> GetPatientAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken)
+        {
+            var patient = await _db.PatientRegistrations.AsNoTracking()
+                .Where(p => p.HospitalId == hospitalId && p.PatientId == patientId)
+                .Select(p => new { p.PatientId, p.FullName, p.AbhaId })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (patient == null)
+                return null;
+
+            // The patient record holds the ABHA number, or an ABHA address when only that is known;
+            // the ABHA account recorded here gives the other half.
+            var abha = patient.AbhaId?.Trim();
+            string? number = null, address = null;
+            if (!string.IsNullOrEmpty(abha))
+            {
+                var accounts = await _db.AbhaAccount.AsNoTracking()
+                    .Where(a => a.HospitalId == hospitalId)
+                    .Select(a => new { a.AbhaNumber, a.AbhaAddress, a.CreatedAt })
+                    .ToListAsync(cancellationToken);
+                if (abha.Contains('@'))
+                {
+                    address = abha;
+                    number = accounts.Where(a => string.Equals(a.AbhaAddress, abha, StringComparison.OrdinalIgnoreCase))
+                        .OrderByDescending(a => a.CreatedAt).Select(a => a.AbhaNumber).FirstOrDefault();
+                }
+                else
+                {
+                    number = abha;
+                    var digits = AbdmCareContextRules.Digits(abha);
+                    address = accounts.Where(a => AbdmCareContextRules.Digits(a.AbhaNumber) == digits && a.AbhaAddress != null)
+                        .OrderByDescending(a => a.CreatedAt).Select(a => a.AbhaAddress).FirstOrDefault();
+                }
+            }
+            return new AbdmHiuPatient(patient.PatientId, patient.FullName, string.IsNullOrWhiteSpace(number) ? null : number, address);
         }
 
         public async Task<IReadOnlyList<AbdmReceivedRecordSummary>> ListRecordsAsync(Guid hospitalId, string patientId, CancellationToken cancellationToken)

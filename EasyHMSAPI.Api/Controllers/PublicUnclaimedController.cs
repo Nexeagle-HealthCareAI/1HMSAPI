@@ -119,6 +119,12 @@ namespace EasyHMSAPI.Api.Controllers
                 return Answer(await _service.CreateRequestAsync(mobile, body, ct));
             }, "sending an appointment request");
 
+        /// <summary>A request with a name and mobile number but no WhatsApp code: the team calls the patient before the clinic.</summary>
+        [HttpPost("public/unclaimed/requests/by-phone")]
+        [EnableRateLimiting("PatientAuthPolicy")]
+        public Task<IActionResult> CreateRequestByPhone([FromBody] CreateRequestBody body, CancellationToken ct) =>
+            Safe(async () => Answer(await _service.CreateUnverifiedRequestAsync(body, ct)), "sending an appointment request by phone");
+
         [HttpGet("public/unclaimed/requests/mine")]
         public Task<IActionResult> MyRequests(CancellationToken ct) =>
             Safe(async () =>

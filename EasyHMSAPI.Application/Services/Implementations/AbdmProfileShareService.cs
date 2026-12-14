@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
 using EasyHMSAPI.Application.Services.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -10,12 +11,9 @@ using System.Text.Json;
 namespace EasyHMSAPI.Application.Services.Implementations
 {
     /// <summary>
-    /// Outbound half of ABDM's "Scan Health Facility QR" flow. UNVERIFIED against a live sandbox:
-    /// the public docs give the on-share path and headers but not its JSON body, and list its base
-    /// URL as ".../hiecm/api" while the session/ABHA calls use ".../api/hiecm/gateway". Both are
-    /// therefore configurable (Abdm:HipCallbackBaseUrl) and the body shape follows the earlier
-    /// on-share convention — if ABDM rejects it, the error text is logged verbatim and this is the
-    /// one file to correct.
+    /// Outbound half of ABDM's "Scan Health Facility QR" flow. ABDM v3 delivers the share on
+    /// /api/v3/hip/patient/share and takes the answer on /api/hiecm/patient-share/v3/on-share, on
+    /// the same host as the gateway (override: Abdm:PatientShareOnShareUrl).
     /// </summary>
     [ExcludeFromCodeCoverage]
     public class AbdmProfileShareService : IAbdmProfileShareService
@@ -24,7 +22,7 @@ namespace EasyHMSAPI.Application.Services.Implementations
         private readonly IAbdmGatewayService _gatewayService;
         private readonly ILogger<AbdmProfileShareService> _logger;
         private readonly string _gatewayBaseUrl;
-        private readonly string _callbackBaseUrl;
+        private readonly string _onShareUrl;
         private readonly string _cmId;
         private readonly string _registryBaseUrl;
         private readonly string _bridgeId;
@@ -51,24 +49,53 @@ namespace EasyHMSAPI.Application.Services.Implementations
             // Our bridge is our ABDM client ID.
             _bridgeId = configuration[isProd ? "Abdm:ABDM_ClientId_Prod" : "Abdm:ABDM_ClientId_Dev"] ?? string.Empty;
 
-            var callback = configuration["Abdm:HipCallbackBaseUrl"];
-            _callbackBaseUrl = !string.IsNullOrWhiteSpace(callback) ? callback.TrimEnd('/') : _gatewayBaseUrl;
+            var onShare = configuration["Abdm:PatientShareOnShareUrl"];
+            _onShareUrl = !string.IsNullOrWhiteSpace(onShare)
+                ? onShare.Trim()
+                : _gatewayBaseUrl.EndsWith("/gateway", StringComparison.OrdinalIgnoreCase)
+                    ? _gatewayBaseUrl[..^"/gateway".Length] + "/patient-share/v3/on-share"
+                    : string.Empty;
         }
 
-        public async Task AcknowledgeAsync(string callbackRequestId, string? abhaAddress, bool accepted, string? errorMessage, CancellationToken cancellationToken)
+        public async Task AcknowledgeAsync(RecordAbdmProfileShareResponseModel share, CancellationToken cancellationToken)
         {
-            if (string.IsNullOrEmpty(_callbackBaseUrl))
-                throw new InvalidOperationException("Abdm:HipCallbackBaseUrl (or GatewayBaseUrlProd) must be configured to acknowledge profile shares.");
+            if (string.IsNullOrEmpty(_onShareUrl))
+                throw new InvalidOperationException("Abdm:PatientShareOnShareUrl (or GatewayBaseUrlProd) must be configured to answer profile shares.");
+            if (string.IsNullOrWhiteSpace(share.CallbackRequestId))
+                return;
 
-            var payload = new
-            {
-                acknowledgement = new { status = accepted ? "SUCCESS" : "FAILURE", abhaAddress },
-                error = accepted ? null : new { code = 1000, message = errorMessage ?? "Profile share could not be processed." },
-                response = new { requestId = callbackRequestId }
-            };
+            // The patient's token goes back in acknowledgement.profile; expiry is sent in seconds.
+            object payload = share.Accepted && !string.IsNullOrWhiteSpace(share.TokenNumber)
+                ? new
+                {
+                    acknowledgement = new
+                    {
+                        status = "SUCCESS",
+                        abhaAddress = share.AbhaAddress,
+                        profile = new
+                        {
+                            context = share.CounterId,
+                            tokenNumber = share.TokenNumber,
+                            expiry = share.TokenValidSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        }
+                    },
+                    response = new { requestId = share.CallbackRequestId }
+                }
+                : new
+                {
+                    acknowledgement = new { status = "FAILURE", abhaAddress = share.AbhaAddress },
+                    error = new { code = "1000", message = share.Message ?? "Profile share could not be processed." },
+                    response = new { requestId = share.CallbackRequestId }
+                };
 
             await AbdmHttp.SendAsync(_httpClient, _gatewayService, _logger,
-                () => BuildRequestAsync(HttpMethod.Post, $"{_callbackBaseUrl}/v3/hip/patient/profile/on-share", payload, cancellationToken),
+                async () =>
+                {
+                    var request = await BuildRequestAsync(HttpMethod.Post, _onShareUrl, payload, cancellationToken);
+                    if (!string.IsNullOrWhiteSpace(share.HipId))
+                        request.Headers.Add("X-HIP-ID", share.HipId);
+                    return request;
+                },
                 cancellationToken);
         }
 

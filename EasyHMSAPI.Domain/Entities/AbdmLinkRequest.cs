@@ -21,6 +21,8 @@ namespace EasyHMSAPI.Domain.Entities
         public string TransactionId { get; set; } = string.Empty;
         public string PatientId { get; set; } = string.Empty;
         public string? AbhaAddress { get; set; }
+        /// <summary>The ABHA number ABDM verified in the discovery, so a confirmed link can save it on the patient.</summary>
+        public string? AbhaNumber { get; set; }
         /// <summary>Care context reference numbers offered in on-discover, comma separated.</summary>
         public string OfferedReferences { get; set; } = string.Empty;
         /// <summary>The ones the patient chose at init, comma separated.</summary>

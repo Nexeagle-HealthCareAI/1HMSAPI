@@ -4,7 +4,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
+using EasyHMSAPI.Data.Constants;
 using EasyHMSAPI.Domain.Context;
+using EasyHMSAPI.Domain.Entities;
 using EasyHMSAPI.UnitTests.TestUtils;
 using NUnit.Framework;
 
@@ -184,6 +186,85 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
 
             Assert.That(response.Success, Is.False);
             Assert.That(response.Message, Is.EqualTo("Doctor not found."));
+        }
+
+        // ── Rating from the Doctor Dekho visit page ─────────────────────────────
+
+        private (Guid DoctorId, Appointment Appt) SeedVisit(string status = "COMPLETED", string? source = null, int daysAgo = 1, string mobile = "+91 98765 43210")
+        {
+            var user = TestDataFactory.SeedUser(_context);
+            var hospital = TestDataFactory.SeedHospital(_context, user.UserID, isPubliclyListed: true);
+            var doctor = TestDataFactory.SeedDoctor(_context, user, isPubliclyListed: true);
+            TestDataFactory.SeedDoctorDepartment(_context, doctor.DoctorID, hospital.HospitalID);
+            var patientId = "P-" + Guid.NewGuid().ToString("N")[..6];
+            _context.PatientRegistrations.Add(new PatientRegistration
+            {
+                RegistrationId = Guid.NewGuid(), HospitalId = hospital.HospitalID, PatientId = patientId, FullName = "Test Patient", Mobile = mobile,
+            });
+            var when = DateTime.UtcNow.AddDays(-daysAgo);
+            var a = new Appointment
+            {
+                ApptId = Guid.NewGuid(), HospitalId = hospital.HospitalID, DoctorId = doctor.DoctorID, PatientId = patientId,
+                ApptDate = when.Date, StartAt = when, EndAt = when.AddMinutes(15),
+                CurrentStatusCode = status, BookingSource = source ?? AppConstants.BookingSource_NexeaglePublic,
+                CreatedAt = when.AddDays(-1), LastStatusCodeAt = when,
+            };
+            _context.Appointments.Add(a);
+            _context.SaveChanges();
+            return (doctor.DoctorID, a);
+        }
+
+        [Test]
+        public async Task Handle_FinishedDoctorDekhoVisit_SavesVerifiedRatingWithThePatientsOwnNumber()
+        {
+            var (doctorId, appt) = SeedVisit();
+
+            var response = await _handler.Handle(new SubmitDoctorReviewRequestModel
+            { DoctorId = doctorId, Rating = 5, AppointmentId = appt.ApptId, PatientMobile = "1111111111" }, CancellationToken.None);
+
+            Assert.That(response.Success, Is.True);
+            var saved = _context.DoctorReviews.Single();
+            Assert.That(saved.ApptId, Is.EqualTo(appt.ApptId));
+            Assert.That(saved.IsVisitVerified, Is.True);
+            Assert.That(saved.SubmittedMobileHash, Is.EqualTo(EasyHMSAPI.Application.Services.ApiKeyHasher.Hash("9876543210")));
+        }
+
+        [Test]
+        public async Task Handle_SameVisitTwice_SecondIsRefused()
+        {
+            var (doctorId, appt) = SeedVisit();
+            await _handler.Handle(new SubmitDoctorReviewRequestModel { DoctorId = doctorId, Rating = 4, AppointmentId = appt.ApptId }, CancellationToken.None);
+
+            var second = await _handler.Handle(new SubmitDoctorReviewRequestModel { DoctorId = doctorId, Rating = 1, AppointmentId = appt.ApptId }, CancellationToken.None);
+
+            Assert.That(second.Success, Is.False);
+            Assert.That(_context.DoctorReviews.Count(), Is.EqualTo(1));
+        }
+
+        [TestCase("SCHEDULED", null, 1, "You can rate the doctor once the visit is over.")]
+        [TestCase("COMPLETED", "HOSPITAL", 1, "Only visits booked on Doctor Dekho can be rated here.")]
+        [TestCase("COMPLETED", null, 90, "This visit is too long ago to rate.")]
+        public async Task Handle_VisitThatCannotBeRated_IsRefusedWithTheReason(string status, string? source, int daysAgo, string message)
+        {
+            var (doctorId, appt) = SeedVisit(status, source, daysAgo);
+
+            var response = await _handler.Handle(new SubmitDoctorReviewRequestModel { DoctorId = doctorId, Rating = 5, AppointmentId = appt.ApptId }, CancellationToken.None);
+
+            Assert.That(response.Success, Is.False);
+            Assert.That(response.Message, Is.EqualTo(message));
+            Assert.That(_context.DoctorReviews.Count(), Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task Handle_VisitWithAnotherDoctor_IsRefused()
+        {
+            var (_, appt) = SeedVisit();
+            var other = SeedPublicDoctor();
+
+            var response = await _handler.Handle(new SubmitDoctorReviewRequestModel { DoctorId = other, Rating = 5, AppointmentId = appt.ApptId }, CancellationToken.None);
+
+            Assert.That(response.Success, Is.False);
+            Assert.That(response.Message, Is.EqualTo("This visit was with another doctor."));
         }
     }
 }

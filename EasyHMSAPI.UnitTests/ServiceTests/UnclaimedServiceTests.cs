@@ -81,7 +81,11 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [TearDown]
-        public void TearDown() => InMemoryDbContextFactory.Destroy(_db);
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_db);
+            _db.Dispose();
+        }
 
         private void Seed(bool optedIn)
         {
@@ -249,6 +253,77 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(detail!.History.Any(h => h.ActorId == "asha" && h.Status == UnclaimedRules.Confirmed), Is.True);
         }
 
+        // ---- Booking with a phone number and no WhatsApp code -----------------------------------------------------------------
+
+        [Test]
+        public async Task A_request_by_phone_goes_to_the_team_and_nothing_goes_to_the_number()
+        {
+            var body = Body(new DateTime(2026, 12, 2));
+            body.Mobile = "+91 98765 00011";
+            var made = await _pub.CreateUnverifiedRequestAsync(body, None);
+            Assert.That(made.Ok, Is.True, made.Error);
+            var r = _db.AppointmentRequests.Single();
+            Assert.That(r.MobileVerified, Is.False);
+            Assert.That(r.PatientMobile, Is.EqualTo(Patient));
+            // The clinic is opted in, but an unverified request never goes to it by link, and the number gets no WhatsApp.
+            Assert.That(r.Route, Is.EqualTo(UnclaimedRules.RouteCall));
+            Assert.That(_wa.Sent.Count, Is.EqualTo(0));
+            var detail = (await _admin.GetRequestAsync(r.RequestId, false, None))!;
+            Assert.That(detail.History.Any(h => h.Note == "Number not verified: call the patient first"), Is.True);
+
+            var today = (await Today().ListAsync(null, true, None)).Single(i => i.Type == "request");
+            Assert.That(today.CallWho, Is.EqualTo("the patient"));
+            Assert.That(today.CallNumber, Is.EqualTo(Patient));
+            Assert.That(today.Why, Does.Contain("number not verified"));
+            Assert.That((await _admin.RequestQueueAsync(null, false, null, false, None))[0].MobileVerified, Is.False);
+
+            // The job's delay notice is held back too.
+            await _job.RunAsync(r.DueAt.AddMinutes(31), None);
+            Assert.That(_wa.Sent.Count(m => m.To == Patient), Is.EqualTo(0));
+
+            // Once the team has spoken to the patient and settled it, messages go as usual.
+            var done = await _admin.RequestOutcomeAsync(r.RequestId, new OutcomeBody { Status = "confirmed", Time = "18:00" }, "asha", None);
+            Assert.That(done.Ok, Is.True, done.Error);
+            Assert.That(r.MobileVerified, Is.True);
+            Assert.That(LastToPatient(), Is.EqualTo("request_confirmed_hi"));
+        }
+
+        [Test]
+        public async Task A_request_by_phone_needs_a_name_a_real_mobile_and_consent()
+        {
+            var body = Body(new DateTime(2026, 12, 2));
+            body.Mobile = "12345";
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Error, Does.Contain("10-digit"));
+            body.Mobile = null;
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Ok, Is.False);
+            body.Mobile = Patient;
+            body.PatientName = " ";
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Error, Does.Contain("name"));
+            body.PatientName = "Rukhsana Kumari";
+            body.Consent = false;
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(body, None)).Ok, Is.False);
+            Assert.That(_db.AppointmentRequests.Count(), Is.EqualTo(0));
+
+            // A number nobody has proved can have only a few open requests at a time.
+            foreach (var d in new[] { 2, 7, 9 })
+            {
+                var each = Body(new DateTime(2026, 12, d));
+                each.Mobile = Patient;
+                Assert.That((await _pub.CreateUnverifiedRequestAsync(each, None)).Ok, Is.True);
+            }
+            var fourth = Body(new DateTime(2026, 12, 14));
+            fourth.Mobile = Patient;
+            Assert.That((await _pub.CreateUnverifiedRequestAsync(fourth, None)).Code, Is.EqualTo(429));
+        }
+
+        [Test]
+        public async Task A_signed_in_request_is_still_verified_and_goes_by_link()
+        {
+            var r = await NewRequestAsync();
+            Assert.That(r.MobileVerified, Is.True);
+            Assert.That(r.Status, Is.EqualTo(UnclaimedRules.Sent));
+        }
+
         // ---- The job ----------------------------------------------------------------------------------------------------------
 
         [Test]
@@ -369,6 +444,44 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [Test]
+        public async Task Contact_numbers_are_kept_for_the_team_and_never_published()
+        {
+            var saved = await _admin.SaveDoctorAsync(null, new DoctorWrite
+            {
+                FullName = "Dr. Contact Test", SpecialityId = _specId, Source = "signboard", ConsentStatus = "written", Verified = true,
+                ContactPhones = new List<string> { "98765 43210", "", "+91 98765 43210", "06454-222333" },
+                Chambers = new List<ChamberWrite>
+                {
+                    new()
+                    {
+                        NewClinic = new ClinicWrite { Name = "Second Clinic", City = "Purnea", ReceptionPhone = "06454-111222", OtherPhones = new List<string> { "91234 56789", "06454-333444" } },
+                        Days = new List<UnclaimedRules.ScheduleDay> { new("Tue", "10:00", "14:00") },
+                    },
+                },
+            }, "asha", None);
+            Assert.That(saved.Ok, Is.True, saved.Error);
+            var id = ((SavedDoctor)saved.Data!).DoctorId;
+            Assert.That(_db.UnclaimedDoctors.Single(x => x.DoctorId == id).ContactPhones, Is.EqualTo("98765 43210; 06454-222333"));
+
+            var admin = (await _admin.GetDoctorAsync(id, None))!;
+            Assert.That(admin.ContactPhones, Is.EqualTo(new List<string> { "98765 43210", "06454-222333" }));
+            Assert.That(admin.ClinicPhones.Single().OtherPhones, Is.EqualTo(new List<string> { "91234 56789", "06454-333444" }));
+
+            Assert.That((await _admin.PublishAsync(id, "asha", None)).Ok, Is.True);
+            var page = System.Text.Json.JsonSerializer.Serialize(await _pub.GetAsync(id, None));
+            Assert.That(page, Does.Contain("06454-111222"));
+            foreach (var hidden in new[] { "43210", "222333", "56789", "333444" }) Assert.That(page.Contains(hidden), Is.False, hidden);
+
+            // Leaving the list out keeps the numbers; a bad number or a fourth number is refused and nothing changes.
+            var keep = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Contact Test", SpecialityId = _specId, ConsentStatus = "written", Chambers = new List<ChamberWrite> { new() { ClinicId = admin.Profile.Chambers[0].Clinic.ClinicId, Days = new List<UnclaimedRules.ScheduleDay> { new("Tue", "10:00", "14:00") } } } }, "asha", None);
+            Assert.That(keep.Ok, Is.True, keep.Error);
+            Assert.That((await _admin.GetDoctorAsync(id, None))!.ContactPhones, Has.Count.EqualTo(2));
+            var bad = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Contact Test", SpecialityId = _specId, ContactPhones = new List<string> { "call me" } }, "asha", None);
+            Assert.That(bad.Ok, Is.False);
+            Assert.That(bad.Error, Is.EqualTo("Check the doctor's number \"call me\"."));
+        }
+
+        [Test]
         public async Task Import_checks_every_row_before_saving()
         {
             var rows = new List<ImportRow>
@@ -387,6 +500,54 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             var added = _db.UnclaimedDoctors.Single(d => d.FullName == "Dr. N. Alam");
             Assert.That(added.Status, Is.EqualTo(UnclaimedRules.DoctorDraft));
             Assert.That(_db.UnclaimedClinics.Count(c => c.City == "Kishanganj"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Import_takes_the_doctors_and_clinics_numbers_from_the_sheet()
+        {
+            var rows = new List<ImportRow>
+            {
+                new() { Row = 2, DoctorName = "Dr. N. Alam", Specialty = "Urologist", ClinicName = "Phone Clinic", City = "Kishanganj", Days = "Mon", From = "10:00", To = "14:00",
+                        DoctorPhones = "98765 43210, 06456-222333", OtherClinicPhones = "91234 56789 / 06456-444555" },
+                new() { Row = 3, DoctorName = "Dr. P. Sinha", Specialty = "Urologist", ClinicName = "Phone Clinic", City = "Kishanganj", Days = "Tue", From = "10:00", To = "14:00",
+                        DoctorPhones = "ring me" },
+            };
+            var preview = await _admin.ImportAsync(rows, false, "asha", None);
+            var json = System.Text.Json.JsonSerializer.Serialize(preview.Data);
+            Assert.That(json, Does.Contain("Check the doctor\\u0027s number"));
+            var commit = await _admin.ImportAsync(rows.Take(1).ToList(), true, "asha", None);
+            Assert.That(commit.Ok, Is.True);
+            var d = _db.UnclaimedDoctors.Single(x => x.FullName == "Dr. N. Alam");
+            Assert.That(d.ContactPhones, Is.EqualTo("98765 43210; 06456-222333"));
+            Assert.That(_db.UnclaimedClinics.Single(c => c.Name == "Phone Clinic").OtherPhones, Is.EqualTo("91234 56789; 06456-444555"));
+            Assert.That(UnclaimedImportFile.Field("Doctor's phones"), Is.EqualTo("DoctorPhones"));
+            Assert.That(UnclaimedImportFile.Field("More clinic phones"), Is.EqualTo("OtherClinicPhones"));
+            Assert.That(UnclaimedImportFile.Field("Phone"), Is.EqualTo("ReceptionPhone"));
+        }
+
+        [Test]
+        public async Task A_listed_clinics_numbers_can_be_changed_from_a_doctors_page()
+        {
+            var saved = await _admin.SaveDoctorAsync(null, new DoctorWrite
+            {
+                FullName = "Dr. Listed Clinic", SpecialityId = _specId,
+                Chambers = new List<ChamberWrite> { new() { NewClinic = new ClinicWrite { Name = "Listed Clinic", City = "Purnea", OtherPhones = new List<string> { "91234 56789" } }, Days = new List<UnclaimedRules.ScheduleDay> { new("Mon", "10:00", "14:00") } } },
+            }, "asha", None);
+            var id = ((SavedDoctor)saved.Data!).DoctorId;
+            var clinicId = _db.UnclaimedClinics.Single(c => c.Name == "Listed Clinic").ClinicId;
+            ChamberWrite Chamber(List<string>? phones) => new() { ClinicId = clinicId, ClinicOtherPhones = phones, Days = new List<UnclaimedRules.ScheduleDay> { new("Mon", "10:00", "14:00") } };
+
+            var keep = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Listed Clinic", SpecialityId = _specId, Chambers = new List<ChamberWrite> { Chamber(null) } }, "asha", None);
+            Assert.That(keep.Ok, Is.True, keep.Error);
+            Assert.That(_db.UnclaimedClinics.Single(c => c.ClinicId == clinicId).OtherPhones, Is.EqualTo("91234 56789"));
+
+            var change = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Listed Clinic", SpecialityId = _specId, Chambers = new List<ChamberWrite> { Chamber(new List<string> { "06454-111222", "91234 56789" }) } }, "asha", None);
+            Assert.That(change.Ok, Is.True, change.Error);
+            Assert.That(_db.UnclaimedClinics.Single(c => c.ClinicId == clinicId).OtherPhones, Is.EqualTo("06454-111222; 91234 56789"));
+
+            var bad = await _admin.SaveDoctorAsync(id, new DoctorWrite { FullName = "Dr. Listed Clinic", SpecialityId = _specId, Chambers = new List<ChamberWrite> { Chamber(new List<string> { "123" }) } }, "asha", None);
+            Assert.That(bad.Ok, Is.False);
+            Assert.That(bad.Error, Is.EqualTo("Check the clinic's number \"123\"."));
         }
 
         // ---- Today: one list, most urgent first ----------------------------------------------------------------------------

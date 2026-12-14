@@ -54,6 +54,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             _context.SaveChanges();
         }
 
+        [TearDown]
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_context);
+            _context.Dispose();
+        }
+
         private Guid Person(string name, string mobile)
         {
             var id = Guid.NewGuid();

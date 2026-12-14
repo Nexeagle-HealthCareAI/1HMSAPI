@@ -313,5 +313,14 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             missing.LoginId = null;
             Assert.That((await handler.Handle(missing, CancellationToken.None)).Success, Is.False);
         }
+    
+        [TestCase("5-4-1995", "05-04-1995")]
+        [TestCase("05-04-1995", "05-04-1995")]
+        [TestCase("1995", "1995")]
+        [TestCase(null, null)]
+        public void ADateOfBirth_IsAlwaysTwoDigitDayAndMonth(string? raw, string? expected)
+        {
+            Assert.That(AbdmLoginRules.PadDob(raw), Is.EqualTo(expected));
+        }
     }
 }

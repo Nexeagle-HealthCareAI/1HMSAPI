@@ -82,6 +82,62 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(updated.PublicContactPhone, Is.EqualTo("9876543210"));
         }
 
+        /// <summary>A doctor at the second of two clinics that both have an own department called "Ayurveda".</summary>
+        private (User User, Doctor Doctor, Hospital A, Hospital B) SeedTwoClinicsWithTheSameDepartmentName()
+        {
+            var user = TestDataFactory.SeedUser(_context);
+            var doctor = TestDataFactory.SeedDoctor(_context, user);
+            var a = TestDataFactory.SeedHospital(_context, user.UserID);
+            var b = TestDataFactory.SeedHospital(_context, user.UserID);
+            _context.HospitalUsers.Add(new HospitalUser { HospitalUserID = Guid.NewGuid(), HospitalID = b.HospitalID, UserID = user.UserID });
+            // Clinic A's department is saved first, so a lookup that ignores the hospital would find it first.
+            _context.Departments.Add(new Department { DepartmentID = Guid.NewGuid(), Name = "Ayurveda", HospitalID = a.HospitalID, IsActive = true });
+            _context.Departments.Add(new Department { DepartmentID = Guid.NewGuid(), Name = "Ayurveda", HospitalID = b.HospitalID, IsActive = true });
+            _context.SaveChanges();
+            _context.Entry(doctor).State = EntityState.Detached;
+            return (user, doctor, a, b);
+        }
+
+        [Test]
+        public async Task Handle_DepartmentWithTheSameNameAtTwoClinics_UsesTheDoctorsOwn()
+        {
+            var (user, doctor, _, b) = SeedTwoClinicsWithTheSameDepartmentName();
+
+            var response = await _handler.Handle(new DoctorUpdateRequestModel { UserId = user.UserID, Department = "Ayurveda", PrimaryDepartment = "Ayurveda" }, CancellationToken.None);
+
+            Assert.That(response.Success, Is.True, $"{response.Message} | {string.Join(", ", response.Errors ?? new List<string>())}");
+            var linked = await _context.DoctorDepartments.AsNoTracking().Where(d => d.DoctorID == doctor.DoctorID).ToListAsync();
+            Assert.That(linked, Has.Count.EqualTo(1));
+            var department = await _context.Departments.AsNoTracking().SingleAsync(d => d.DepartmentID == linked[0].DepartmentID);
+            Assert.That(department.HospitalID, Is.EqualTo(b.HospitalID), "never another clinic's department");
+            var primary = await _context.Doctors.AsNoTracking().SingleAsync(d => d.DoctorID == doctor.DoctorID);
+            Assert.That(primary.PrimaryDepartmentID, Is.EqualTo(department.DepartmentID));
+        }
+
+        [Test]
+        public async Task Handle_TypedSpeciality_BelongsToTheDoctorsHospital_NotAnotherClinicsWithTheSameName()
+        {
+            var (user, doctor, a, b) = SeedTwoClinicsWithTheSameDepartmentName();
+            var shared = new Department { DepartmentID = Guid.NewGuid(), Name = "Dermatology", HospitalID = null, IsActive = true };
+            var otherClinicsOwn = new Specialization { SpecializationID = Guid.NewGuid(), DepartmentID = shared.DepartmentID, HospitalID = a.HospitalID, Name = "Hair transplant", IsActive = true };
+            _context.Departments.Add(shared);
+            _context.Specializations.Add(otherClinicsOwn);
+            _context.SaveChanges();
+
+            var response = await _handler.Handle(new DoctorUpdateRequestModel
+            {
+                UserId = user.UserID,
+                Department = "Dermatology",
+                Specializations = new List<string> { "Hair transplant" },
+            }, CancellationToken.None);
+
+            Assert.That(response.Success, Is.True, $"{response.Message} | {string.Join(", ", response.Errors ?? new List<string>())}");
+            var linked = await _context.DoctorSpecializations.AsNoTracking().SingleAsync(d => d.DoctorID == doctor.DoctorID);
+            Assert.That(linked.SpecializationID, Is.Not.EqualTo(otherClinicsOwn.SpecializationID));
+            var own = await _context.Specializations.AsNoTracking().SingleAsync(s => s.SpecializationID == linked.SpecializationID);
+            Assert.That(own.HospitalID, Is.EqualTo(b.HospitalID));
+        }
+
         [Test]
         public async Task Handle_AdminEditingDoctorNotAtSpecifiedHospital_RejectsUpdate()
         {

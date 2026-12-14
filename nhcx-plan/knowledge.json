@@ -1,0 +1,17 @@
+{
+  "source": "github-package",
+  "package": "github.com/nha-in/nhcx-package",
+  "package_commit": "66fba99",
+  "package_commit_date": "2026-11-19",
+  "checked_against": "skills/CHECKSUMS.sha256 (all files pass)",
+  "skill": "nhcx-full",
+  "skill_version": "1.17.2",
+  "skill_update": {
+    "checked_at": "2026-12-11T19:30:00+05:30",
+    "source": "skills/manifest.json on main",
+    "package_skill_version": "1.17.2",
+    "installed_version": "1.9.3 (docs repo copy)",
+    "result": "updated"
+  },
+  "notes": "No nhcx-docs MCP connected; the package release is the knowledge source. Protocol facts (paths, headers, workflow ids, base URLs) were taken from skills/nhcx-full/references/CORE.md and the gateway specs G1 to G11 of that build."
+}

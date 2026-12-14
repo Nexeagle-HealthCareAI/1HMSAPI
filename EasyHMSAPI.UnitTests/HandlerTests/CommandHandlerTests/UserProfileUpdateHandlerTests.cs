@@ -74,7 +74,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
-        public async Task Handle_UpdateMobileNumber_ReturnsSuccess()
+        public async Task Handle_ChangedMobileNumber_IsRefused_ItNeedsTheOtpFlow()
         {
             // Arrange
             var userId = Guid.NewGuid();
@@ -98,11 +98,11 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var response = await _handler.Handle(request, CancellationToken.None);
 
             // Assert
-            Assert.That(response.Success, Is.True);
-            Assert.That(response.UpdatedFields, Does.Contain("MobileNumber"));
-            
-            var user = await _context.Users.FindAsync(userId);
-            Assert.That(user!.MobileNumber, Is.EqualTo("0987654321"));
+            Assert.That(response.Success, Is.False);
+            Assert.That(response.Message, Does.Contain("verify"));
+
+            var user = await _context.Users.AsNoTracking().FirstAsync(u => u.UserID == userId);
+            Assert.That(user.MobileNumber, Is.EqualTo("1234567890"), "the number must not change without the code");
         }
 
         [Test]

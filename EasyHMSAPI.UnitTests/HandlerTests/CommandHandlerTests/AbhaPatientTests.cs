@@ -211,6 +211,22 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task Booking_NeverPicksUpAnotherHospitalsPatient_AndKeepsTheAgeTyped()
+        {
+            var elsewhere = SeedPatient("PTID00000010", "Asha Kumari", "9000000001");
+            elsewhere.HospitalId = Guid.NewGuid();
+            _context.SaveChanges();
+
+            var found = await AppointmentBookingHelpers.FindOrCreatePatientAsync(_context,
+                new Patient { FullName = "Asha Kumari", Mobile = "9000000001", Age = 31, AgeUnit = "Y" }, _hospitalId, _staff, "PTID00000010", CancellationToken.None);
+
+            Assert.That(found.PatientId, Is.Not.EqualTo("PTID00000010"));
+            Assert.That(found.HospitalId, Is.EqualTo(_hospitalId));
+            Assert.That(found.Age, Is.EqualTo((short)31));
+            Assert.That(elsewhere.HospitalId, Is.Not.EqualTo(_hospitalId), "the other hospital's record is untouched");
+        }
+
+        [Test]
         public async Task AProofFromAnotherStaffMember_IsNotAccepted()
         {
             var other = HrAuthSeed.SeedMember(_context, _hospitalId);

@@ -47,6 +47,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         private Task<EasyHMSAPI.Application.ResponseModels.CommandResponseModels.ApplyHrLeaveResponseModel> Apply(ApplyHrLeaveRequestModel r)
             => new ApplyHrLeaveHandler(_context).Handle(r, CancellationToken.None);
 
+        [TearDown]
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_context);
+            _context.Dispose();
+        }
+
         [Test]
         public async Task AWeekOfLeave_CountsOnlyWorkingDays_AndWaitsForApproval()
         {

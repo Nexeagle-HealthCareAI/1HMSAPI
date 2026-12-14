@@ -307,19 +307,35 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
                 if (isDoctorOrAdminDoctor)
                 {
-                    // Create a default department (every hospital gets its own)
-                    var defaultDeptId = Guid.NewGuid();
-                    var defaultDept = new Department
+                    // The department chosen at sign-up (a shared one), linked to this hospital so booking lists it.
+                    // Without a choice, create a default department (every hospital gets its own).
+                    // A department typed at sign-up belongs to this clinic only; it is created here and linked like a standard one.
+                    var customDepartment = !request.DepartmentId.HasValue && !string.IsNullOrWhiteSpace(request.DepartmentName);
+                    var doctorDeptId = request.DepartmentId ?? Guid.NewGuid();
+                    if (!request.DepartmentId.HasValue)
                     {
-                        DepartmentID = defaultDeptId,
-                        Name = "General Medicine",
-                        Description = "Default department created during hospital registration",
-                        HospitalID = hospitalId,
-                        IsActive = true,
-                        CreatedByUserID = request.UserId,
-                        CreatedAt = DateTime.UtcNow
-                    };
-                    _context.Departments.Add(defaultDept);
+                        _context.Departments.Add(new Department
+                        {
+                            DepartmentID = doctorDeptId,
+                            Name = customDepartment ? request.DepartmentName!.Trim() : "General Medicine",
+                            Description = customDepartment ? "Added at sign-up" : "Default department created during hospital registration",
+                            HospitalID = hospitalId,
+                            IsActive = true,
+                            CreatedByUserID = request.UserId,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                    if (request.DepartmentId.HasValue || customDepartment)
+                    {
+                        _context.HospitalDepartmentMappings.Add(new HospitalDepartmentMapping
+                        {
+                            MappingID = Guid.NewGuid(),
+                            HospitalID = hospitalId,
+                            DepartmentID = doctorDeptId,
+                            IsActive = true,
+                            MappedAt = DateTime.UtcNow
+                        });
+                    }
 
                     // Reuse the doctor's existing single Doctor row when this isn't their first
                     // hospital (e.g. adding a 2nd+ branch to a chain) — Doctors.UserID is globally
@@ -341,20 +357,80 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                             LicenseNumber = "PENDING", // Needs to be updated later
                             HospitalId = hospitalId,
                             CreatedAt = DateTime.UtcNow,
-                            PrimaryDepartmentID = defaultDeptId,
-                            ProfileCompletionPercent = 0
+                            PrimaryDepartmentID = doctorDeptId,
+                            Qualification = request.Degree,
+                            // Same weights as the doctor profile: qualification 15, department 10.
+                            ProfileCompletionPercent = (request.DepartmentId.HasValue || customDepartment)
+                                ? 10 + (string.IsNullOrWhiteSpace(request.Degree) ? 0 : 15)
+                                : 0
                         };
                         _context.Doctors.Add(doctor);
                     }
 
-                    // Map doctor to this hospital's default department
+                    // Map doctor to the department at this hospital
                     var docDept = new DoctorDepartment
                     {
                         DoctorID = doctorId,
-                        DepartmentID = defaultDeptId,
+                        DepartmentID = doctorDeptId,
                         HospitalId = hospitalId
                     };
                     _context.DoctorDepartments.Add(docDept);
+
+                    // Standard specialities are linked as they are. Typed ones are created for this clinic only, so they never reach the shared list.
+                    var standardSpecialities = (request.SpecializationIds ?? new List<Guid>())
+                        .Concat(request.SpecializationId.HasValue ? new[] { request.SpecializationId.Value } : Array.Empty<Guid>())
+                        .Distinct();
+                    foreach (var specialityId in standardSpecialities)
+                    {
+                        _context.DoctorSpecializations.Add(new DoctorSpecialization
+                        {
+                            DoctorSpecializationID = Guid.NewGuid(),
+                            DoctorID = doctorId,
+                            SpecializationID = specialityId,
+                            HospitalId = hospitalId,
+                            AssignedAt = DateTime.UtcNow
+                        });
+                    }
+                    foreach (var name in (request.CustomSpecialities ?? new List<string>()).Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        var own = new Specialization
+                        {
+                            SpecializationID = Guid.NewGuid(),
+                            DepartmentID = doctorDeptId,
+                            HospitalID = hospitalId,
+                            Name = name,
+                            IsActive = true,
+                            CreatedByUserID = request.UserId,
+                            CreatedAt = DateTime.UtcNow
+                        };
+                        _context.Specializations.Add(own);
+                        _context.DoctorSpecializations.Add(new DoctorSpecialization
+                        {
+                            DoctorSpecializationID = Guid.NewGuid(),
+                            DoctorID = doctorId,
+                            SpecializationID = own.SpecializationID,
+                            HospitalId = hospitalId,
+                            AssignedAt = DateTime.UtcNow
+                        });
+                    }
+
+                    if (request.ConsultationFee.HasValue)
+                    {
+                        var feeAt = DateTime.UtcNow;
+                        _context.DoctorFees.Add(new DoctorFee
+                        {
+                            DoctorFeeId = Guid.NewGuid(),
+                            HospitalId = hospitalId,
+                            DoctorId = doctorId,
+                            FeeType = "OPD_CONSULT",
+                            Amount = request.ConsultationFee.Value,
+                            IsActive = true,
+                            CreatedAt = feeAt,
+                            CreatedBy = request.LoggedInUserName,
+                            UpdatedAt = feeAt,
+                            UpdatedBy = request.LoggedInUserName
+                        });
+                    }
                 }
                 // --- End Doctor setup ---
 

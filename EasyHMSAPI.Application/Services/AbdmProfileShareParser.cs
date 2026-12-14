@@ -36,7 +36,9 @@ namespace EasyHMSAPI.Application.Services
             {
                 RequestId = FindString(root, "requestId", "request-id"),
                 HipId = FindString(root, "hipId", "hip-id", "hipCode", "facilityId"),
-                CounterId = FindString(root, "counterId", "counter-id", "counterCode"),
+                // v3 carries the counter as metaData.context, the counter id of the QR scanned.
+                CounterId = FindString(FindObject(root, "metaData") ?? root, "context", "counterId", "counter-id", "counterCode")
+                            ?? FindString(root, "counterId", "counter-id", "counterCode"),
                 AbhaNumber = FindString(patient, "abhaNumber", "ABHANumber", "healthIdNumber", "healthIdNo"),
                 AbhaAddress = FindString(patient, "abhaAddress", "preferredAbhaAddress", "healthId", "phrAddress"),
                 FullName = FindString(patient, "name", "fullName") ?? ComposeName(patient),

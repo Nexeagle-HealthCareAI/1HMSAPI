@@ -93,6 +93,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public bool Consent { get; set; }
         public string? ConsentText { get; set; }
         public string? Source { get; set; }
+        /// <summary>The patient's mobile, for a request made without the WhatsApp sign-in (ignored otherwise).</summary>
+        public string? Mobile { get; set; }
     }
 
     public sealed record CreatedRequest(string Reference, Guid RequestId, DateTime DueAt, string Promise, bool Existing);
@@ -216,6 +218,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public decimal? Latitude { get; set; }
         public decimal? Longitude { get; set; }
         public string? ReceptionPhone { get; set; }
+        /// <summary>Up to three more numbers for the team; never published. Null leaves them as they are.</summary>
+        public List<string>? OtherPhones { get; set; }
         public string? Website { get; set; }
         public bool Has24x7Emergency { get; set; }
         public bool HasAmbulance { get; set; }
@@ -242,6 +246,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public Guid? ClinicId { get; set; }
         /// <summary>A new clinic to create for this chamber, when ClinicId is not given.</summary>
         public ClinicWrite? NewClinic { get; set; }
+        /// <summary>For a listed clinic (ClinicId given): its numbers besides reception, for the team. Null leaves them as they are.</summary>
+        public List<string>? ClinicOtherPhones { get; set; }
         public bool IsPrimary { get; set; }
         public List<UnclaimedRules.ScheduleDay> Days { get; set; } = new();
         public string? TokenStartTime { get; set; }
@@ -261,6 +267,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public string? Qualifications { get; set; }
         public int? ExperienceYears { get; set; }
         public string? Languages { get; set; }
+        /// <summary>Up to three of the doctor's own numbers for the team; never published. Null leaves them as they are.</summary>
+        public List<string>? ContactPhones { get; set; }
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }
         public int? RegistrationYear { get; set; }
@@ -278,6 +286,10 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public UnclaimedDoctorPublic Profile { get; set; } = new();
         public string Status { get; set; } = "";
         public Guid SpecialityId { get; set; }
+        /// <summary>The doctor's own numbers, for the team only.</summary>
+        public List<string> ContactPhones { get; set; } = new();
+        /// <summary>Each of the doctor's clinics' numbers besides reception, for the team only.</summary>
+        public List<ClinicPhones> ClinicPhones { get; set; } = new();
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }
         public int? RegistrationYear { get; set; }
@@ -300,6 +312,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public int Visits30 { get; set; }
         public int Leads30 { get; set; }
     }
+
+    public sealed record ClinicPhones(Guid ClinicId, List<string> OtherPhones);
 
     public sealed class DoctorRow
     {
@@ -332,6 +346,9 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public string? To { get; set; }
         public decimal? Fee { get; set; }
         public string? Source { get; set; }
+        /// <summary>The doctor's numbers and the clinic's numbers besides reception, as typed in one cell each (team only).</summary>
+        public string? DoctorPhones { get; set; }
+        public string? OtherClinicPhones { get; set; }
     }
 
     public sealed class ImportRowResult
@@ -355,6 +372,8 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         public string PreferredSlot { get; set; } = "";
         public string Status { get; set; } = "";
         public string? Route { get; set; }
+        /// <summary>False when the patient gave a number without the WhatsApp code: call the patient first.</summary>
+        public bool MobileVerified { get; set; } = true;
         public string? LinkState { get; set; }
         public DateTime DueAt { get; set; }
         public bool Overdue { get; set; }

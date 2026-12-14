@@ -21,6 +21,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Comment { get; set; }
         public int HelpfulCount { get; set; }
         public bool IsHospitalResponse { get; set; }
+        /// <summary>Rated from a finished Doctor Dekho visit with this doctor ("Visited through Doctor Dekho").</summary>
+        public bool IsVisitVerified { get; set; }
         public DateTime CreatedAt { get; set; }
     }
 }

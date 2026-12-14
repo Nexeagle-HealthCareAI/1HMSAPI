@@ -77,6 +77,46 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        // A user changes their OWN mobile number or e-mail: the new value is saved only after the code sent to it is entered.
+        // Identity comes from the verified JWT, never from the body.
+        [HttpPost("contact-change/request")]
+        [Authorize]
+        public async Task<ActionResult<ContactChangeRequestResponseModel>> RequestContactChange([FromBody] ContactChangeRequestRequestModel request)
+        {
+            try
+            {
+                var callerId = EasyHMSAPI.Api.Common.UserContextHelper.GetUserId(User);
+                if (callerId == null) return Unauthorized(new { Message = "Could not resolve the signed-in user." });
+                request.CallerUserId = callerId.Value;
+                var response = await _mediator.Send(request);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "An error occurred while requesting a contact change");
+                return StatusCode(500, new { Message = "An error occurred while requesting the change" });
+            }
+        }
+
+        [HttpPost("contact-change/confirm")]
+        [Authorize]
+        public async Task<ActionResult<ContactChangeConfirmResponseModel>> ConfirmContactChange([FromBody] ContactChangeConfirmRequestModel request)
+        {
+            try
+            {
+                var callerId = EasyHMSAPI.Api.Common.UserContextHelper.GetUserId(User);
+                if (callerId == null) return Unauthorized(new { Message = "Could not resolve the signed-in user." });
+                request.CallerUserId = callerId.Value;
+                var response = await _mediator.Send(request);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "An error occurred while confirming a contact change");
+                return StatusCode(500, new { Message = "An error occurred while confirming the change" });
+            }
+        }
+
         [HttpGet("permissions")]
         [Authorize]
         public async Task<ActionResult<UserPermissionsResponseModel>> GetUserPermissions([FromQuery] Guid userId)

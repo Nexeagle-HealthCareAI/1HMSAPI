@@ -59,10 +59,25 @@ namespace EasyHMSAPI.Api.Controllers
 
                 request.HospitalId = hospitalId;
                 request.PatientId = patientId;
+                request.CallerUserId = EasyHMSAPI.Api.Common.UserContextHelper.GetUserId(User);
                 var response = await _mediator.Send(request);
                 _logger.LogInformation("UpdatePatientProfile ended for hospitalId: {HospitalId}, patientId: {PatientId}", hospitalId, patientId);
 
                 return Ok(response);
+            }
+            catch (EasyHMSAPI.Application.Exceptions.PatientChangeException ex)
+            {
+                return Conflict(new
+                {
+                    code = ex.Code,
+                    message = ex.Message,
+                    patientId = ex.PatientId,
+                    visitCount = ex.VisitCount,
+                    majorFields = ex.MajorFields,
+                    oldName = ex.OldName, newName = ex.NewName,
+                    oldAge = ex.OldAge, newAge = ex.NewAge,
+                    oldSex = ex.OldSex, newSex = ex.NewSex,
+                });
             }
             catch (Exception ex)
             {

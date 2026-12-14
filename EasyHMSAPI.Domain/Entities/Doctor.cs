@@ -10,6 +10,8 @@ namespace EasyHMSAPI.Domain.Entities
         public Guid DoctorID { get; set; }
         public Guid UserID { get; set; }
         public string LicenseNumber { get; set; } = null!;
+        /// <summary>Healthcare Professional ID from the HPR, sent on NHCX claims as the treating doctor's identifier (D2).</summary>
+        public string? HprId { get; set; }
         public string? Qualification { get; set; }
         public int? ExperienceYears { get; set; }
         public string? MedicalCouncil { get; set; }

@@ -178,6 +178,33 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             return digits.Length == 10 && digits[0] >= '6' ? digits : null;
         }
 
+        /// <summary>The most contact numbers kept for a doctor, and the most besides the reception number for a clinic.</summary>
+        public const int MaxContactPhones = 3;
+
+        /// <summary>
+        /// Team-only contact numbers as stored ("; " between them), or the problem with them. Blanks and repeats (+91 or not) are dropped; each
+        /// number needs 6 to 15 digits and only digits, spaces, +, -, / and brackets. Null when none are left.
+        /// </summary>
+        public static (string? Stored, string? Problem) ContactPhones(IEnumerable<string?>? numbers, string whose)
+        {
+            var list = new List<string>();
+            foreach (var raw in numbers ?? Enumerable.Empty<string?>())
+            {
+                var n = Regex.Replace((raw ?? "").Trim(), @"\s+", " ");
+                if (n.Length == 0) continue;
+                var digits = n.Count(char.IsDigit);
+                if (!Regex.IsMatch(n, @"^\+?[0-9 ()\-/]+$") || digits < 6 || digits > 15) return (null, $"Check {whose} number \"{n}\".");
+                static string Key(string v) => CleanMobile(v) ?? new string(v.Where(char.IsDigit).ToArray());
+                if (!list.Any(x => Key(x) == Key(n))) list.Add(n);
+            }
+            if (list.Count > MaxContactPhones) return (null, $"Keep up to {MaxContactPhones} of {whose} numbers.");
+            return (list.Count == 0 ? null : string.Join("; ", list), null);
+        }
+
+        /// <summary>Stored contact numbers back as a list.</summary>
+        public static List<string> SplitPhones(string? stored) =>
+            (stored ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
         // ---- Publishing and rechecks --------------------------------------------------------------------------------------------
         public static readonly TimeSpan RecheckAfter = TimeSpan.FromDays(90), UnpublishAfter = TimeSpan.FromDays(120);
 

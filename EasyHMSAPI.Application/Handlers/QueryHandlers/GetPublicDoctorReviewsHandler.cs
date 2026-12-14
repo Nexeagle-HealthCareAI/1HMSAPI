@@ -34,6 +34,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Comment = r.Comment,
                     HelpfulCount = r.HelpfulCount,
                     IsHospitalResponse = r.IsHospitalResponse,
+                    IsVisitVerified = r.IsVisitVerified,
                     CreatedAt = r.CreatedAt,
                 })
                 .ToListAsync(cancellationToken);

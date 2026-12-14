@@ -15,6 +15,7 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
         Task<List<SpecialtyCount>> SpecialtyCountsAsync(string? city, CancellationToken ct);
         Task<List<PartnerAlternative>> AlternativesAsync(Guid doctorId, CancellationToken ct);
         Task<Result> CreateRequestAsync(string mobile, CreateRequestBody body, CancellationToken ct);
+        Task<Result> CreateUnverifiedRequestAsync(CreateRequestBody body, CancellationToken ct);
         Task<List<RequestPublic>> MyRequestsAsync(string mobile, CancellationToken ct);
         Task<Result> CancelAsync(string mobile, Guid requestId, CancellationToken ct);
         Task<Result> ReportAsync(Guid doctorId, ReportBody body, CancellationToken ct);
@@ -124,10 +125,29 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
             return r;
         }
 
+        /// <summary>
+        /// A request from a patient who gave a name and mobile number without the WhatsApp code. The number may be wrong or made up,
+        /// so the request goes only to the team's call list (never straight to the clinic) and nothing is sent to the number until
+        /// the team has called the patient.
+        /// </summary>
+        public async Task<Result> CreateUnverifiedRequestAsync(CreateRequestBody body, CancellationToken ct)
+        {
+            if (!body.Consent) return Result.Bad("Please agree to share your details with the clinic.");
+            if (string.IsNullOrWhiteSpace(body.PatientName)) return Result.Bad("Please give the patient's name.");
+            var mobile = UnclaimedRules.CleanMobile(body.Mobile);
+            if (mobile == null) return Result.Bad("Please give a 10-digit mobile number we can call.");
+            // A number nobody has proved can't fill the team's call list: a few open requests at a time.
+            var open = await _db.AppointmentRequests.CountAsync(r => r.PatientMobile == mobile && !r.MobileVerified
+                && (r.Status == UnclaimedRules.New || r.Status == UnclaimedRules.Calling), ct);
+            if (open >= 3) return Result.Bad("We already have requests from this number. The Doctor Dekho team will call you soon.", 429);
+            var source = body.Source is "app" ? "app" : "web";
+            return await CreateAsync(mobile, body, source, null, null, UnclaimedRules.ActorPatient, mobile, ct, mobileVerified: false);
+        }
+
         /// <summary>Checks and saves a request, routes it (clinic link or staff call) and tells the patient. Used by the patient, by
         /// staff after a help call, and by a rebook or free follow-up.</summary>
         internal async Task<Result> CreateAsync(string mobile, CreateRequestBody body, string source, Guid? rebookOf, Guid? helpCallId,
-            string actorType, string? actorId, CancellationToken ct)
+            string actorType, string? actorId, CancellationToken ct, bool mobileVerified = true)
         {
             var now = Now();
             var clean = UnclaimedRules.CleanMobile(mobile);
@@ -162,13 +182,15 @@ namespace EasyHMSAPI.Application.Services.Unclaimed
                 PreferredDate = date, PreferredSlot = slot, Language = UnclaimedData.CleanLanguage(body.Language),
                 ConsentText = UnclaimedData.Cut(body.ConsentText, 1000) ?? DefaultConsentText, ConsentAt = now,
                 Status = UnclaimedRules.New, DueAt = UnclaimedRules.DueAt(now), Source = source, RebookOfRequestId = rebookOf, HelpCallId = helpCallId,
-                CreatedAt = now, UpdatedAt = now,
+                CreatedAt = now, UpdatedAt = now, MobileVerified = mobileVerified,
             };
             _db.AppointmentRequests.Add(r);
-            UnclaimedData.AddEvent(_db, r, actorType, actorId, UnclaimedRules.New, rebookOf != null ? "Follows an earlier request" : null, null, now);
+            UnclaimedData.AddEvent(_db, r, actorType, actorId, UnclaimedRules.New,
+                !mobileVerified ? "Number not verified: call the patient first" : rebookOf != null ? "Follows an earlier request" : null, null, now);
 
-            // Route: a WhatsApp link to an opted-in clinic in office hours, otherwise the staff call queue.
-            if (UnclaimedRules.Route(clinic, now) == UnclaimedRules.RouteLink)
+            // Route: a WhatsApp link to an opted-in clinic in office hours, otherwise the staff call queue. A request whose number
+            // isn't verified always goes to the staff call queue.
+            if (mobileVerified && UnclaimedRules.Route(clinic, now) == UnclaimedRules.RouteLink)
             {
                 var (token, hash) = UnclaimedRules.NewClinicToken();
                 var sent = await UnclaimedMessages.SendClinicRequestAsync(_whatsApp, clinic, doctor.FullName, r, token);

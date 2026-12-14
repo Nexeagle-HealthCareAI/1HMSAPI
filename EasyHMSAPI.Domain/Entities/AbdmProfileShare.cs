@@ -30,6 +30,11 @@ namespace EasyHMSAPI.Domain.Entities
         public string? HandledBy { get; set; }
         public string? RawPayload { get; set; }
         public DateTime ReceivedAt { get; set; }
+        // Filled at once when the share arrives: the patient registered or matched from it, and the
+        // counter token sent back to the ABHA app in on-share (SHARE_PATIENT_PROFILE_701, 702).
+        public string? PatientId { get; set; }
+        public string? TokenNumber { get; set; }
+        public DateTime? TokenExpiresAt { get; set; }
     }
 
     /// <summary>Maps a hospital to its Health Facility Registry (HFR) / HIP ID — the only facility

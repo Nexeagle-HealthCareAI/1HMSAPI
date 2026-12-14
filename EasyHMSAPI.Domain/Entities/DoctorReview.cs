@@ -27,6 +27,11 @@ namespace EasyHMSAPI.Domain.Entities
         // signal since that flow already collects a phone number for booking. Null for the
         // anonymous doctor-page quick-rate flow.
         public string? SubmittedMobileHash { get; set; }
+        // The Doctor Dekho appointment this rating came from (visit page after the doctor marked the visit complete), or null
+        // for the doctor-page and post-booking ratings. One rating per appointment (UX_DoctorReviews_ApptId).
+        public Guid? ApptId { get; set; }
+        // True when ApptId is a finished Doctor Dekho visit with this doctor (VisitReviewRules); shown as "Visited through Doctor Dekho".
+        public bool IsVisitVerified { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public Doctor Doctor { get; set; } = null!;
     }

@@ -12,6 +12,11 @@ namespace EasyHMSAPI.Application.ResponseModels.CommandResponseModels
         // What the on-share acknowledgement needs.
         public string? CallbackRequestId { get; set; }
         public string? AbhaAddress { get; set; }
+        public string? HipId { get; set; }
+        public string? CounterId { get; set; }
+        public string? TokenNumber { get; set; }
+        public int TokenValidSeconds { get; set; }
+        public string? PatientId { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

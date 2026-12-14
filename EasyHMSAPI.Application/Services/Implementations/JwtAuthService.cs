@@ -26,6 +26,9 @@ namespace EasyHMSAPI.Application.Services.Implementations
         {
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSecretKey));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+            // "iat" (issued at, Unix seconds) lets the server refuse tokens issued before a user's sessions were ended (TokenRevocationService).
+            if (!claims.Any(c => c.Type == JwtRegisteredClaimNames.Iat))
+                claims = new List<Claim>(claims) { new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64) };
             var token = new JwtSecurityToken(
                 issuer: _jwtIssuer,
                 audience: _jwtAudience,

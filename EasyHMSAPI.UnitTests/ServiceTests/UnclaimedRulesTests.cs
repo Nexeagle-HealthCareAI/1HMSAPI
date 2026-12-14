@@ -265,6 +265,61 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
         }
 
         [Test]
+        public void Contact_numbers_are_checked_and_kept_tidy()
+        {
+            Assert.That(UnclaimedRules.ContactPhones(null, "the doctor's"), Is.EqualTo(((string?)null, (string?)null)));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { " ", "" }, "the doctor's").Stored, Is.Null);
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "+91  98765 43210", "06454-222333", "(0612) 2233445" }, "the doctor's").Stored,
+                Is.EqualTo("+91 98765 43210; 06454-222333; (0612) 2233445"));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "98765 43210", "9876543210" }, "the doctor's").Stored, Is.EqualTo("98765 43210"));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "1", "2" }.Select(x => x + "23456789"), "the clinic's").Problem, Is.Null);
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "12345" }, "the clinic's").Problem, Is.EqualTo("Check the clinic's number \"12345\"."));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "98765 4321O" }, "the doctor's").Problem, Does.StartWith("Check"));
+            Assert.That(UnclaimedRules.ContactPhones(new[] { "9100000001", "9100000002", "9100000003", "9100000004" }, "the doctor's").Problem,
+                Is.EqualTo("Keep up to 3 of the doctor's numbers."));
+            Assert.That(UnclaimedRules.SplitPhones("98765 43210; 06454-222333"), Is.EqualTo(new List<string> { "98765 43210", "06454-222333" }));
+            Assert.That(UnclaimedRules.SplitPhones(null), Is.Empty);
+        }
+
+        [Test]
+        public void Import_specialty_spellings_are_matched_loosely()
+        {
+            MedicalSpeciality S(string name, string? facing, string? category) =>
+                new() { SpecialityId = Guid.NewGuid(), Name = name, PatientFacingName = facing, PatientFacingCategory = category, QualificationTypeCode = "PG" };
+            var derm = S("Dermatology, Venereology and Leprosy", "Dermatologist / Skin Doctor", "Dermatologist (Skin)");
+            var ortho = S("Orthopaedics", "Orthopaedic Surgeon / Bone Doctor", "Orthopaedic Surgeon (Bone)");
+            var paedOrtho = S("Paediatric Orthopaedics", "Paediatric Orthopaedic Surgeon", "Orthopaedic Surgeon (Bone)");
+            var gyn = S("Obstetrics and Gynecology", "Gynaecologist / Obstetrician", "Gynaecologist");
+            var eye = S("Ophthalmology", "Eye Specialist / Ophthalmologist", "Ophthalmologist (Eye)");
+            var anatomy = S("Anatomy", null, null);
+            var hand = S("Hand Surgery", "Hand Surgeon", "Orthopaedic Surgeon (Bone)");
+            var gynOnc = S("Gynecological Oncology", "Gynaecologic Oncologist", null);
+            var gm = S("General Medicine", "General Physician / Internist", "General Physician");
+            var fm = S("Family Medicine", "Family Physician / General Physician", "General Physician");
+            var gs = S("General Surgery", "General Surgeon", "General Surgeon");
+            var gastro = S("Medical Gastroenterology", "Gastroenterologist", "Gastroenterologist");
+            var all = new List<MedicalSpeciality> { anatomy, hand, gynOnc, paedOrtho, fm, derm, ortho, gyn, eye, gm, gs, gastro };
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Dermatologist"), Is.EqualTo(derm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "skin"), Is.EqualTo(derm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Orthopaedic"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Orthopedic surgeon"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Gynae"), Is.EqualTo(gyn));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Gynecologist"), Is.EqualTo(gyn));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Eye"), Is.EqualTo(eye));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "anatomy"), Is.EqualTo(anatomy));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Orthopaedic Surgeon"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Bone"), Is.EqualTo(ortho));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Hand surgeon"), Is.EqualTo(hand));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "General Physician"), Is.EqualTo(gm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Physician"), Is.EqualTo(gm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Family physician"), Is.EqualTo(fm));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Gastro"), Is.EqualTo(gastro));
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Surgeon"), Is.Null);
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, "Astrology"), Is.Null);
+            Assert.That(UnclaimedAdminService.MatchSpecialty(all, ""), Is.Null);
+        }
+
+        [Test]
         public void Import_file_headers_and_times_are_read_loosely()
         {
             var csv = "Doctor,Speciality,Clinic,Town,OPD days,From,To,Fee,Other\n\"Dr. N. Alam\",Urologist,\"Heart Care Centre, Kishanganj\",Kishanganj,Mon-Sat,0.4166666667,14:00:00,400,x\n,,,,,,,,\n";

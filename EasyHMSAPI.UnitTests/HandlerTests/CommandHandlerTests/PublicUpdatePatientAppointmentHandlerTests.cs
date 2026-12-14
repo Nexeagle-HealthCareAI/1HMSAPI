@@ -86,13 +86,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
                 {
                     AppointmentId = apptId,
                     Mobile = "9876543210",
-                    Patient = new PublicPatientUpdateFields { Age = 58 },
+                    Patient = new PublicPatientUpdateFields { Age = 33 },
                 },
                 CancellationToken.None);
 
             Assert.That(response.Success, Is.True);
             var updated = _context.PatientRegistrations.First(p => p.PatientId == patientId);
-            Assert.That(updated.Age, Is.EqualTo((short)58));
+            Assert.That(updated.Age, Is.EqualTo((short)33));
             // Untouched fields stay as seeded.
             Assert.That(updated.FullName, Is.EqualTo("Test Patient"));
             Assert.That(updated.Sex, Is.EqualTo("Female"));
@@ -109,14 +109,14 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
                 {
                     AppointmentId = apptId,
                     Mobile = "9876543210",
-                    Patient = new PublicPatientUpdateFields { FullName = "Aquib Khan", Age = 58, Gender = "male", Guardian = "Rajesh Khan" },
+                    Patient = new PublicPatientUpdateFields { FullName = "Test Pateint", Age = 32, Gender = "female", Guardian = "Rajesh Khan" },
                 },
                 CancellationToken.None);
 
             Assert.That(response.Success, Is.True);
-            Assert.That(response.Patient!.FullName, Is.EqualTo("Aquib Khan"));
-            Assert.That(response.Patient!.Age, Is.EqualTo((short)58));
-            Assert.That(response.Patient!.Gender, Is.EqualTo("male"));
+            Assert.That(response.Patient!.FullName, Is.EqualTo("Test Pateint"));
+            Assert.That(response.Patient!.Age, Is.EqualTo((short)32));
+            Assert.That(response.Patient!.Gender, Is.EqualTo("female"));
             Assert.That(response.Patient!.Guardian, Is.EqualTo("Rajesh Khan"));
         }
 
@@ -204,13 +204,37 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
                 {
                     AppointmentId = apptId,
                     Mobile = "9876543210",
-                    Patient = new PublicPatientUpdateFields { Age = 45 },
+                    Patient = new PublicPatientUpdateFields { Age = 33 },
                 },
                 CancellationToken.None);
 
             Assert.That(response.Success, Is.True);
             var updated = _context.PatientRegistrations.First(p => p.PatientId == patientId);
-            Assert.That(updated.Age, Is.EqualTo((short)45));
+            Assert.That(updated.Age, Is.EqualTo((short)33));
+        }
+
+        [Test]
+        public async Task Handle_MajorChange_IsRefused_AndNothingChanges()
+        {
+            // Anyone holding the appointment link and the mobile number must not be able to turn the record into another person.
+            var (apptId, patientId) = SeedActiveAppointment();
+
+            var response = await _handler.Handle(
+                new PublicUpdatePatientAppointmentRequestModel
+                {
+                    AppointmentId = apptId,
+                    Mobile = "9876543210",
+                    Patient = new PublicPatientUpdateFields { FullName = "Aquib Khan", Age = 58, Gender = "male" },
+                },
+                CancellationToken.None);
+
+            Assert.That(response.Success, Is.False);
+            Assert.That(response.Message, Does.Contain("staff"));
+            var updated = _context.PatientRegistrations.First(p => p.PatientId == patientId);
+            Assert.That(updated.FullName, Is.EqualTo("Test Patient"));
+            Assert.That(updated.Age, Is.EqualTo((short)30));
+            Assert.That(updated.Sex, Is.EqualTo("Female"));
+            Assert.That(_context.PatientDetailChangeLogs.Any(), Is.False);
         }
     }
 }

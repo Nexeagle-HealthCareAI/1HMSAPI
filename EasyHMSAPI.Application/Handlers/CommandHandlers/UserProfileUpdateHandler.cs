@@ -55,25 +55,26 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 }
 
 
+                // Mobile number and e-mail are sign-in identifiers: a changed value is not saved here. It goes through
+                // user/contact-change/request + confirm, which needs the code sent to the new value (ContactChangeRequestHandler).
+                // An unchanged value in a full-profile save is ignored.
                 if (!string.IsNullOrEmpty(request.MobileNumber) && request.MobileNumber != user.MobileNumber)
                 {
-                    var mobileTaken = await _context.Users.AnyAsync(u => u.UserID != user.UserID
-                        && u.MobileNumber == request.MobileNumber && u.UserStatusId != (int)UserStatusEnum.Revoked, cancellationToken);
-                    if (mobileTaken)
-                        return new UserProfileUpdateResponseModel { Success = false, Message = "This mobile number is already used by another account.", Errors = new List<string> { "Duplicate mobile number" } };
-
-                    user.MobileNumber = request.MobileNumber;
-                    updatedFields.Add("MobileNumber");
+                    return new UserProfileUpdateResponseModel
+                    {
+                        Success = false,
+                        Message = "To change your mobile number, verify the new number with a code first.",
+                        Errors = new List<string> { "Mobile number change needs verification" }
+                    };
                 }
                 if (!string.IsNullOrEmpty(request.Email) && !string.Equals(request.Email, user.Email, StringComparison.OrdinalIgnoreCase))
                 {
-                    var emailTaken = await _context.Users.AnyAsync(u => u.UserID != user.UserID
-                        && u.Email == request.Email && u.UserStatusId != (int)UserStatusEnum.Revoked, cancellationToken);
-                    if (emailTaken)
-                        return new UserProfileUpdateResponseModel { Success = false, Message = "This e-mail is already used by another account.", Errors = new List<string> { "Duplicate e-mail" } };
-
-                    user.Email = request.Email;
-                    updatedFields.Add("Email");
+                    return new UserProfileUpdateResponseModel
+                    {
+                        Success = false,
+                        Message = "To change your e-mail, verify the new address with a code first.",
+                        Errors = new List<string> { "E-mail change needs verification" }
+                    };
                 }
 
                 var userProfile = user.UserProfiles.FirstOrDefault();
