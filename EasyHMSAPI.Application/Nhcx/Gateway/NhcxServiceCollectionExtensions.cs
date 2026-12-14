@@ -71,6 +71,9 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxCancels>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxCancelCallback>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxEnquiryCallback>();
+            // Beneficiary verification (phase 6 part 3): ABDM's biometric service and the attempts.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxBioService, EasyHMSAPI.Application.Nhcx.Claims.NhcxBioHttpService>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxBiometrics>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

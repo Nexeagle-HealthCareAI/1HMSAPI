@@ -93,6 +93,13 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         public string SessionsUrl => Pick(Urls.Sessions, IsProduction
             ? "https://live.abdm.gov.in/api/hiecm/gateway/v3/sessions"
             : "https://dev.abdm.gov.in/api/hiecm/gateway/v3/sessions");
+        /// <summary>A18 hosts. Production publishes none: they stay empty until set from the onboarding letter.</summary>
+        public string BiometricUrl => Pick(Urls.Biometric, IsProduction ? null : "https://apisbx.abdm.gov.in/hcx/abha/biometric");
+        public string FaceUrl => Pick(Urls.Face, IsProduction ? null : "https://apisbx.abdm.gov.in/pmjay/sbxhcx/abdmproxy/abha/biometric");
+        public string FaceQrUrl => Pick(Urls.FaceQr, IsProduction ? null : "https://phrsbx.abdm.gov.in/face-auth");
+
+        /// <summary>The JWE header the beneficiary's user token travels under. NHA has not published it; correct from the onboarding letter.</summary>
+        public string BiometricTokenHeader { get; set; } = "x-hcx-user-token";
 
         private static string Pick(string? configured, string? fallback)
             => !string.IsNullOrWhiteSpace(configured) ? configured!.Trim() : (fallback ?? string.Empty);
@@ -148,5 +155,11 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         public string? Nhcx { get; set; }
         public string? Participant { get; set; }
         public string? Sessions { get; set; }
+        /// <summary>ABDM's biometric service, fingerprint and iris (A18). Production: from the onboarding letter.</summary>
+        public string? Biometric { get; set; }
+        /// <summary>ABDM's face authentication service (A18). Production: from the onboarding letter.</summary>
+        public string? Face { get; set; }
+        /// <summary>The page the patient's ABHA app opens from the QR code, face authentication.</summary>
+        public string? FaceQr { get; set; }
     }
 }

@@ -63,6 +63,22 @@ plain and usable by anyone, with no AI logo or imagery.
 - Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
   the policy-check wait re-reads the case every 4 seconds.
 
+## Phase 6 choices (part 3)
+
+- Beneficiary verification sits at the top of the Pre-authorisation tab. It is shown where the insurer needs proof of presence
+  (the government adapter, or a plan asking for the Aadhaar proof `ADN`), and elsewhere only once the desk has used it on a case.
+  All three methods are built: fingerprint and iris through the RD service on the desk machine (or a pasted PID block), and face
+  through a QR code the patient scans with the ABHA app.
+- The Aadhaar number for face verification is sealed in the page with the ABHA service's public key
+  (`GET claims/abha/certificate`, from the M1 encryption service), so the server never sees it in clear.
+- Tokens are kept in `NhcxBiometricAuth` and never leave the server. A held `Preauth` token rides on the eligibility checks
+  (once a patient is linked), the pre-authorisation, its enhancements and query answers, for any insurer, and the consent form is
+  then left out. A lapsed user token is refreshed before the send; if that fails the send goes out as before.
+- The user-token header is `Nhcx:BiometricTokenHeader`, default `x-hcx-user-token`, because NHA has not published the name. Correct
+  it from the onboarding letter. The production hosts (`Nhcx:Urls:Biometric`, `Face`, `FaceQr`) also come from that letter.
+- The Discharge stage card and the handover of the case's attempts to the patient on admission linking are ready in the API
+  (`NhcxBiometrics.OnAdmissionLinkedAsync`) and get wired into the Claim tab in phase 7.
+
 ## Phase 6 choices (part 2)
 
 - Withdrawing a pre-authorisation and asking where it stands sit on one card under the pre-authorisation, shown once it has been sent.
@@ -114,7 +130,7 @@ plain and usable by anyone, with no AI logo or imagery.
 | 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its daily refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | done | settings page shows the registry record and certificate verdicts | 19 more API tests (71 NHCX in all) and 3 screen tests pass; `create_nhcx_settings_2026_12.sql`; screens at `/claims/settings` and `/claims/settings/payers` |
 | 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | done in code; sandbox T3 run waits for NHCX on Dev | T3 policy search and eligibility passes against the sandbox | 23 more API tests (94 NHCX in all) and 4 screen tests pass; screens at `/claims`, `/claims/new`, `/claims/:id/validating`, `/claims/:id`, `/claims/discover` |
 | 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | done in code; sandbox T4 run waits for NHCX on Dev | T4 plan and authorisation requirements pass | 27 more API tests (121 NHCX in all), read against NHA's own example replies, and 3 screen tests pass; `create_nhcx_plan_lines_2026_12.sql`; the Pre-authorisation tab of `/claims/:id` |
-| 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | in progress: parts 1 and 2 of 3 done in code (A4, A6 cancel and status, C5, C7, C8, F7 to F10, F19, D17, D18, D25, D26, D28, D29, S4, S9); part 3 proof of presence (A18, S18, D31) to come | T5 to T9 pass | part 1: 15 more API tests (136 NHCX in all) and 2 screen tests pass; `create_nhcx_preauth_2026_12.sql`. Part 2: 8 more API tests (144 NHCX) and 2 screen tests; no migration |
+| 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | done in code: A4, A6 cancel and status, A18, C5, C7, C8, F7 to F10, F19, D17, D18, D25, D26, D28, D29, D31, S4, S9, S18 | T5 to T9 pass | part 1: 15 more API tests (136 NHCX in all) and 2 screen tests pass; `create_nhcx_preauth_2026_12.sql`. Part 2: 8 more API tests (144 NHCX) and 2 screen tests; no migration. Part 3: 6 more API tests (150 NHCX) and 2 screen tests; `create_nhcx_biometric_auth_2026_12.sql` |
 | 7 | Payer communication: A7, C9, F11, F12, D23, S10 | pending | T7 query answered passes | |
 | 8 | Claim: A5, C6, D20, S11 | pending | T10 and T12 pass | |
 | 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | pending | T11 passes | |

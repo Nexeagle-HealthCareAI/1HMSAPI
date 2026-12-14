@@ -53,9 +53,27 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         private readonly ILogger _logger;
         private readonly Func<DateTimeOffset> _now;
 
-        public NhcxEligibility(AppDbContext db, NhcxGateway gateway, NhcxSettingsService settings, NhcxArchive archive,
-            ILogger<NhcxEligibility> logger)
+        private readonly INhcxBioService? _bio;
+
+        /// <summary>
+        /// A18: the beneficiary's user token for the stage, with the ABHA beside it, for any payer. The eligibility checks carry
+        /// it only once a patient is linked; the pre-authorisation and the claim carry it whenever one is held.
+        /// </summary>
+        public async Task<Dictionary<string, string>> BioHeadersAsync(NhcxClaim claim, string stage, bool eligibilityCheck, CancellationToken ct)
         {
+            if (eligibilityCheck && claim.PatientId == null) return new();
+            try { return await NhcxBiometrics.SendHeadersAsync(_db, _gateway.Options, _bio, claim, stage, _logger, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning("NHCX beneficiary token lookup failed for case {Claim}: {Why}", claim.ClaimNo, ex.GetType().Name);
+                return new();
+            }
+        }
+
+        public NhcxEligibility(AppDbContext db, NhcxGateway gateway, NhcxSettingsService settings, NhcxArchive archive,
+            ILogger<NhcxEligibility> logger, INhcxBioService? bio = null)
+        {
+            _bio = bio;
             _db = db;
             _gateway = gateway;
             _settings = settings;
@@ -269,6 +287,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             var headers = new Dictionary<string, string> { [NhcxProtocol.SenderCode] = senderCode };
             var abha = NhcxFhir.HyphenatedAbha(purpose == "discovery" && !string.IsNullOrWhiteSpace(extras?.AbhaNumber) ? extras!.AbhaNumber : claim.AbhaNumber);
             if (abha != null) headers["x-hcx-ben-abha-id"] = abha;
+            foreach (var (k, v) in await BioHeadersAsync(claim, NhcxBiometrics.Preauth, true, ct)) headers[k] = v;
             var workflow = string.Equals(_gateway.Options.EligibilityWorkflowId, "case", StringComparison.OrdinalIgnoreCase) ? claim.ClaimNo : "11";
 
             var (txnId, correlationId, failed) = await SendAsync("v1/coverageeligibility/check", bundle, recipient, workflow, headers, claim, ct);

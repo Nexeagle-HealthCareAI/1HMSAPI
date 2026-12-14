@@ -95,11 +95,14 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         }
 
         /// <summary>A4 requires_proof: the adapter requires it, or the plan's policy documents carry ADN.</summary>
-        public async Task<bool> RequiresProofAsync(NhcxClaim claim, CancellationToken ct)
+        public Task<bool> RequiresProofAsync(NhcxClaim claim, CancellationToken ct) => RequiresProofAsync(_db, _payers, claim, ct);
+
+        /// <summary>Proof of presence is required: the payer's adapter requires it, or the plan asks for the Aadhaar proof of identity (ADN).</summary>
+        public static async Task<bool> RequiresProofAsync(AppDbContext db, NhcxPayerConfigs payers, NhcxClaim claim, CancellationToken ct)
         {
-            var b = await _payers.ResolveAsync(claim.HospitalId, claim.PayerId, ct);
+            var b = await payers.ResolveAsync(claim.HospitalId, claim.PayerId, ct);
             if (string.Equals(b.ProofOfPresence, "required", StringComparison.OrdinalIgnoreCase)) return true;
-            var docs = await _db.NhcxClaimPlans.AsNoTracking().Where(p => p.ClaimId == claim.Id).Select(p => p.PolicyDocumentsJson).FirstOrDefaultAsync(ct);
+            var docs = await db.NhcxClaimPlans.AsNoTracking().Where(p => p.ClaimId == claim.Id).Select(p => p.PolicyDocumentsJson).FirstOrDefaultAsync(ct);
             return (NhcxPlans.Read<List<NhcxRequirement>>(docs) ?? new()).Any(d => string.Equals(d.Code, "ADN", StringComparison.OrdinalIgnoreCase));
         }
 
@@ -256,8 +259,10 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 urls.AddRange((NhcxPlans.Read<List<NhcxRequirement>>(plan.PolicyDocumentsJson) ?? new())
                     .Where(r => r.Form != null && Stage(r.Stage) == "pre").Select(r => r.Form!));
             }
+            // the consent stands in for the beneficiary's token: added when one is needed, left out once a token is held
+            var holdsToken = await NhcxBiometrics.HoldsTokenAsync(_db, claim, NhcxBiometrics.Preauth, ct);
             var consent = forms.FirstOrDefault(f => IsAuthConsent(f.Title));
-            if (consent != null) urls.Add(consent.Url);
+            if (consent != null && !holdsToken) urls.Add(consent.Url);
 
             var answers = await _db.NhcxClaimFormAnswers.AsNoTracking().Where(a => a.ClaimId == claim.Id).ToListAsync(ct);
             var list = new List<NhcxLegForm>();
@@ -266,6 +271,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 byUrl.TryGetValue(url, out var f);
                 var title = f?.Title ?? url;
                 if (IsDischargeConsent(title) || Conditional.IsMatch(title)) continue;
+                if (holdsToken && IsAuthConsent(title)) continue;
                 var mine = answers.Where(a => a.FormUrl == url && (a.Stage ?? "preauth") == "preauth" && a.Answer != null)
                     .GroupBy(a => a.LinkId).ToDictionary(g => g.Key, g => g.First().Answer!);
                 list.Add(new NhcxLegForm(f?.Id, url, title, f?.Kind, f?.Stage ?? "pre", f == null, IsAuthConsent(title),

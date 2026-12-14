@@ -26,11 +26,16 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly NhcxPreauthDraft _draft;
         private readonly NhcxPreauths _preauths;
         private readonly NhcxCancels _cancels;
+        private readonly NhcxBiometrics _bio;
+        private readonly EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService _abhaKey;
         private readonly ILogger<ClaimsController> _logger;
 
         public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
-            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, ILogger<ClaimsController> logger)
+            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, NhcxBiometrics bio,
+            EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService abhaKey, ILogger<ClaimsController> logger)
         {
+            _bio = bio;
+            _abhaKey = abhaKey;
             _cancels = cancels;
             _draft = draft;
             _preauths = preauths;
@@ -57,6 +62,8 @@ namespace EasyHMSAPI.Api.Controllers
         public sealed class LinesRequest { public List<NhcxLineUpdate> Lines { get; set; } = new(); }
 
         public sealed class SubmitRequest { public string? Reply { get; set; } }
+        public sealed class BioInitRequest { public string? Stage { get; set; } public string? Method { get; set; } }
+        public sealed class BioVerifyRequest { public string? Pid { get; set; } public string? AadhaarEncrypted { get; set; } public string? Mobile { get; set; } }
         public sealed class CancelRequest { public string? Reason { get; set; } public string? Note { get; set; } }
 
         public sealed class DismissRequest { public string? Code { get; set; } public bool Restore { get; set; } }
@@ -333,6 +340,41 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpPost("{id:guid}/preauth/status")]
         public Task<IActionResult> AskStatus([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _cancels.AskStatusAsync(claim, ct) }));
+
+        // ---------- A18 beneficiary verification (S18) ----------
+
+        [HttpGet("{id:guid}/biometric")]
+        public Task<IActionResult> Biometric([FromQuery] Guid hospitalId, Guid id, [FromQuery] string? stage, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _bio.ViewAsync(claim, stage, ct)));
+
+        [HttpPost("{id:guid}/biometric/init")]
+        public Task<IActionResult> BiometricInit([FromQuery] Guid hospitalId, Guid id, [FromBody] BioInitRequest? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim =>
+            {
+                var user = HttpContext != null ? await EasyHMSAPI.Api.Common.UserContextHelper.GetCurrentUserFullNameAsync(HttpContext, ct) : null;
+                return Ok(await _bio.InitAsync(claim, body?.Stage, body?.Method, user, ct));
+            });
+
+        [HttpPost("{id:guid}/biometric/{attemptId:int}/capture")]
+        public Task<IActionResult> BiometricCapture([FromQuery] Guid hospitalId, Guid id, int attemptId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _bio.CaptureAsync(claim, attemptId, ct)));
+
+        [HttpPost("{id:guid}/biometric/{attemptId:int}/verify")]
+        public Task<IActionResult> BiometricVerify([FromQuery] Guid hospitalId, Guid id, int attemptId, [FromBody] BioVerifyRequest? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _bio.VerifyAsync(claim, attemptId, body?.Pid, body?.AadhaarEncrypted, body?.Mobile, ct)));
+
+        [HttpPost("{id:guid}/biometric/{attemptId:int}/refresh")]
+        public Task<IActionResult> BiometricRefresh([FromQuery] Guid hospitalId, Guid id, int attemptId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _bio.RefreshAsync(claim, attemptId, ct)));
+
+        /// <summary>The ABHA service's public key, for the page to seal the Aadhaar number before it leaves the browser.</summary>
+        [HttpGet("abha/certificate")]
+        public Task<IActionResult> AbhaCertificate([FromQuery] Guid hospitalId, CancellationToken ct)
+            => Run(hospitalId, async () =>
+            {
+                var (spki, algorithm) = await _abhaKey.PublicKeyAsync(ct);
+                return Ok(new { PublicKey = spki, Algorithm = algorithm });
+            });
 
         private static async Task<NhcxUpload> ReadUpload(IFormFile f, CancellationToken ct)
         {

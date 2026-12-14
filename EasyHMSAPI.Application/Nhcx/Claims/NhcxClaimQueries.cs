@@ -54,9 +54,13 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         private readonly AppDbContext _db;
         private readonly int _pollSeconds;
 
-        public NhcxClaimQueries(AppDbContext db, EasyHMSAPI.Application.Nhcx.Gateway.NhcxOptions? options = null)
+        private readonly EasyHMSAPI.Application.Nhcx.Settings.NhcxPayerConfigs? _payers;
+
+        public NhcxClaimQueries(AppDbContext db, EasyHMSAPI.Application.Nhcx.Gateway.NhcxOptions? options = null,
+            EasyHMSAPI.Application.Nhcx.Settings.NhcxPayerConfigs? payers = null)
         {
             _db = db;
+            _payers = payers;
             _pollSeconds = Math.Max(15, options?.ResponsePollSeconds ?? 60);
         }
 
@@ -153,13 +157,19 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             {
                 try { items = JsonNode.Parse(c.BenefitItemsJson!); } catch (JsonException) { }
             }
+            // A18: a case that needs proof of presence asks for the beneficiary's authentication before its pre-authorisation
+            var beforePreauth = (c.Stage == "eligibility" && c.Status == "eligible")
+                || (c.Stage is "preauth" or "enhancement" && c.SubStage is "draft" or "refused");
+            var needsBeneficiary = _payers != null && beforePreauth && hasLines
+                && await NhcxPreauthDraft.RequiresProofAsync(_db, _payers, c, ct)
+                && !await NhcxBiometrics.HoldsTokenAsync(_db, c, NhcxBiometrics.Preauth, ct);
             var foundBy = string.IsNullOrEmpty(c.SearchIdType) ? null : $"{IdLabel(c.SearchIdType)} · {c.SearchIdValue}";
             return new NhcxCaseView(c.ExternalId, c.ClaimNo, c.Provisional, c.Status, c.Purpose, c.Stage, c.SubStage, c.BeneficiaryName,
                 c.MemberId, c.BeneficiaryMemberId, c.AbhaNumber, c.MobileNumber, c.PatientGender, c.PatientDob, c.PatientAddress, c.PatientPhoto,
                 c.Relationship, foundBy, c.PolicyCode, c.ProductId, c.ProductName, c.PayerId, c.PayerName, c.PlanName, c.PlanPeriodStart,
                 c.PlanPeriodEnd, c.Inforce, c.Outcome, c.Disposition, c.AuthRequired, c.AllowedAmount, c.UsedAmount,
                 c.AllowedAmount.HasValue ? c.AllowedAmount - (c.UsedAmount ?? 0) : null, c.CheckedAt, c.ErrorMessage,
-                people, mustChoose, items, NextActions(c, openQueries, hasPlan, hasLines, mustChoose), openQueries, patient, c.CreatedAt,
+                people, mustChoose, items, NextActions(c, openQueries, hasPlan, hasLines, mustChoose, needsBeneficiary), openQueries, patient, c.CreatedAt,
                 planRow, NhcxEligibility.InForce(c), _pollSeconds);
         }
 
@@ -176,7 +186,8 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         /// S6 next actions for what this phase can do: the payer's open queries first, then the eligibility stage's steps.
         /// Later legs are added with their phases.
         /// </summary>
-        public static IReadOnlyList<NhcxNextAction> NextActions(NhcxClaim c, int openQueries, bool hasPlan, bool hasLines, bool mustChoose)
+        public static IReadOnlyList<NhcxNextAction> NextActions(NhcxClaim c, int openQueries, bool hasPlan, bool hasLines, bool mustChoose,
+            bool needsBeneficiary = false)
         {
             var list = new List<NhcxNextAction>();
             if (openQueries > 0) list.Add(new($"Answer the payer ({openQueries})", "communication", true));
@@ -186,8 +197,10 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 if (c.Status is "draft" or "error" or "not-eligible") list.Add(new("Send the validation", "eligibility", list.Count == 0));
                 else if (c.Status == "eligible" && !hasPlan) list.Add(new("Get the package list", "preauth", list.Count == 0));
                 else if (c.Status == "eligible" && !hasLines) list.Add(new("Quote the treatment", "preauth", list.Count == 0));
+                else if (c.Status == "eligible" && needsBeneficiary) list.Add(new("Authenticate the beneficiary", "preauth", list.Count == 0));
                 else if (c.Status == "eligible") list.Add(new("Send the pre-authorisation", "preauth", list.Count == 0));
             }
+            else if (needsBeneficiary) list.Add(new("Authenticate the beneficiary", "preauth", list.Count == 0));
             return list;
         }
 

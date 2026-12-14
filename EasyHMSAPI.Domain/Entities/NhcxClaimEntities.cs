@@ -540,4 +540,30 @@ namespace EasyHMSAPI.Domain.Entities
         public string? ResponseJson { get; set; }
         public DateTimeOffset? AnsweredAt { get; set; }
     }
+
+    /// <summary>D31: one attempt to authenticate a beneficiary against their ABHA (fingerprint, iris or face), and its tokens.</summary>
+    public class NhcxBiometricAuth
+    {
+        [Key] public int Id { get; set; }
+        public Guid? PatientId { get; set; }
+        public int? ClaimId { get; set; }
+        public string PayerCode { get; set; } = string.Empty;
+        /// <summary>Preauth or Discharge.</summary>
+        public string Stage { get; set; } = "Preauth";
+        /// <summary>FINGERPRINT, IRIS or FACE_AUTH.</summary>
+        public string Method { get; set; } = "FINGERPRINT";
+        /// <summary>initiated, captured, verified, failed.</summary>
+        public string Status { get; set; } = "initiated";
+        public string? TxnId { get; set; }
+        public string? AbhaNumber { get; set; }
+        public string? UserToken { get; set; }
+        public DateTimeOffset? TokenExpiresAt { get; set; }
+        public string? RefreshToken { get; set; }
+        public DateTimeOffset? RefreshExpiresAt { get; set; }
+        public string? Message { get; set; }
+        public string? RequestedBy { get; set; }
+        public DateTimeOffset? VerifiedAt { get; set; }
+        public DateTimeOffset CreatedAt { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
+    }
 }

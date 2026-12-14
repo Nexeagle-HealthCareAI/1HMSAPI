@@ -135,7 +135,8 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
 
             await _lines.EnsureAuthRequirementsAsync(claim.Id, ct); // fire and forget: never raises, never waited on
             var behaviour = await _payers.ResolveAsync(claim.HospitalId, claim.PayerId, ct);
-            var (input, sender, carried) = await GatherAsync(claim, kind, answer, behaviour, holdsToken: false, ct);
+            var bio = await _eligibility.BioHeadersAsync(claim, NhcxBiometrics.Preauth, false, ct);
+            var (input, sender, carried) = await GatherAsync(claim, kind, answer, behaviour, holdsToken: bio.Count > 0, ct);
             var bundle = NhcxFhir.ClaimBundle(input);
             var workflow = NhcxPayerConfigs.WorkflowId(behaviour, kind);
             _eligibility.RequireGateway();
@@ -144,6 +145,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             var headers = new Dictionary<string, string> { [NhcxProtocol.SenderCode] = sender, ["x-hcx-use_case"] = UseCase[kind] };
             var abha = NhcxFhir.HyphenatedAbha(claim.AbhaNumber);
             if (abha != null) headers["x-hcx-ben-abha-id"] = abha;
+            foreach (var (k, v) in bio) headers[k] = v;
 
             var (txnId, correlationId, failed) = await _eligibility.SendAsync("v1/preauth/submit", bundle, recipient, workflow, headers, claim, ct);
 

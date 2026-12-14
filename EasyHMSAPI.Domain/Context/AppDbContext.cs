@@ -190,6 +190,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<NhcxClaimCareTeam> NhcxClaimCareTeams { get; set; }
         public DbSet<NhcxClaimFormAnswer> NhcxClaimFormAnswers { get; set; }
         public DbSet<NhcxClaimDocument> NhcxClaimDocuments { get; set; }
+        public DbSet<NhcxBiometricAuth> NhcxBiometricAuths { get; set; }
         public DbSet<NhcxClaimPreauth> NhcxClaimPreauths { get; set; }
         public DbSet<NhcxClaimPredetermination> NhcxClaimPredeterminations { get; set; }
         public DbSet<NhcxClaimSubmission> NhcxClaimSubmissions { get; set; }
@@ -1367,6 +1368,12 @@ namespace EasyHMSAPI.Domain.Context
             {
                 entity.ToTable("NhcxClaimFormAnswer");
                 entity.HasIndex(e => new { e.ClaimId, e.FormUrl, e.LinkId }).IsUnique();
+            });
+            modelBuilder.Entity<NhcxBiometricAuth>(entity =>
+            {
+                entity.ToTable("NhcxBiometricAuth");
+                entity.HasIndex(e => new { e.PatientId, e.PayerCode, e.Stage, e.CreatedAt });
+                entity.HasIndex(e => new { e.ClaimId, e.Stage, e.CreatedAt });
             });
             modelBuilder.Entity<NhcxClaimDocument>(entity =>
             {

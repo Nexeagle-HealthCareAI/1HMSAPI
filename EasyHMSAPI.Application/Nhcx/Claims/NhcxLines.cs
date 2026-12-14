@@ -324,6 +324,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             var headers = new Dictionary<string, string> { [NhcxProtocol.SenderCode] = view.EffectiveParticipantCode! };
             var abha = NhcxFhir.HyphenatedAbha(claim.AbhaNumber);
             if (abha != null) headers["x-hcx-ben-abha-id"] = abha;
+            foreach (var (k, v) in await _eligibility.BioHeadersAsync(claim, NhcxBiometrics.Preauth, true, ct)) headers[k] = v;
             var workflow = string.Equals(_gateway.Options.EligibilityWorkflowId, "case", StringComparison.OrdinalIgnoreCase) ? claim.ClaimNo : "11";
 
             var (txnId, correlationId, failed) = await _eligibility.SendAsync("v1/coverageeligibility/check", bundle, recipient, workflow, headers, claim, ct);
