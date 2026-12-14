@@ -192,7 +192,10 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
 
             // Same mobile and same e-mail as the member already has (an empty e-mail would clear it, which is a change).
             var request = Edit(admin, hospital, staff, "9000000080");
-            request.Email = (await _context.Users.AsNoTracking().FirstAsync(u => u.UserID == staff)).Email;
+            var member = await _context.Users.FirstAsync(u => u.UserID == staff);
+            member.Email = "staff-080@example.com";
+            await _context.SaveChangesAsync();
+            request.Email = "staff-080@example.com";
             var response = await Handler().Handle(request, CancellationToken.None);
 
             Assert.That(response.Success, Is.True, response.Message);
