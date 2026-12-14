@@ -9,11 +9,32 @@ are in `nhcx-plan/`; the screens are drawn on the "1HMS Claims (NHCX) screens" d
 
 ## Decisions
 
-The 18 desk questions of the skill (L1.A) are still open, so `nhcx-plan/plan.json` records the skill's defaults,
-each flagged. Two of them were proposed differently in chat and drawn that way on the design: withdraw an approved
-pre-authorisation after 72 hours with no admission, and check for payer replies every 60 seconds. Both wait for
-confirmation. Settled by the integrator: the claims settings live under Claims, not the 1HMS Settings rail; every
-screen is plain and usable by anyone, with no AI logo or imagery.
+The 18 desk questions of the skill (L1.A) were answered by the integrator on 14 Dec 2026 and are recorded in
+`nhcx-plan/plan.json` with his choice quoted. He took the recommended answer on all 18:
+
+| Question | Answer |
+|---|---|
+| Walk-in claims (`claim.registrationRequired`) | allowed: a claim may start on an ABHA, mobile or card number, and the patient is linked later |
+| Member id at the start (`claim.captureMemberId`) | offered beside ABHA and mobile |
+| Package list fetch (`plan.trigger`) | automatic once the validation answers in force, reusing a ready list of the same policy and payer |
+| Package list refresh (`plan.refresh`) | only by the desk ("Fetch again") |
+| Package list reuse (`plan.scope`) | once per payer and policy, shared by every case on it |
+| Package list fields (`plan.fields`) | everything in F5, with the extra detail under "More" |
+| Coverage benefits check (`preauth.benefitsFirst`) | offered, never blocking |
+| Authorisation requirements check (`preauth.authRequirementsFirst`) | offered, never blocking |
+| Pre-authorisation before admission (`preauth.admission`) | allowed; the admission is linked on the Claim tab, found by ABHA |
+| Auto-withdraw (`preauth.autoCancelHours`) | 72 hours after approval with no admission linked |
+| Additional documents (`documents.additional`) | allowed |
+| Aadhaar (`documents.aadhaar`) | sent only where the payer wants it |
+| Biometric check (`verification.biometric`) | only where the payer requires it |
+| Admission needed for a claim (`claim.admissionRequired`) | always |
+| Discharge intimation (`claim.dischargeIntimation`) | not sent |
+| Two-step discharge and claim (`claim.dischargeStep`) | follows each payer's setting |
+| Payer replies (`responses.check`) | the case checks every 60 seconds while something is with the payer; Refresh stays |
+| Payer letters (`payer.letters`) | all: the approval letter and every attachment on a reply or query |
+
+Also settled by the integrator: the claims settings live under Claims, not the 1HMS Settings rail; every screen is
+plain and usable by anyone, with no AI logo or imagery.
 
 ## Phase 3 choices
 
@@ -26,7 +47,7 @@ screen is plain and usable by anyone, with no AI logo or imagery.
 - Keys rotate only when `Nhcx:Participant:PrivateKey` is an `@file` reference; staged and previous keys live in
   `Nhcx:KeyStore:Dir` (else the active key file's folder), never in the database or the repository.
 - The rail's Claims entry opens the settings until the claims list arrives in phase 4.
-- The other desk choices drawn on the design (plan fetching, auto-withdraw, biometric, polling) wait for the 18 desk answers and
+- The other desk choices drawn on the design (plan fetching, auto-withdraw, biometric, polling), since answered (see Decisions),
   are added with the phases that use them.
 
 ## Phase 4 choices
