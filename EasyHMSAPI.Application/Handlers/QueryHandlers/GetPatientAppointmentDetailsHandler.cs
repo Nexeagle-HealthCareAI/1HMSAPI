@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Data.Constants;
@@ -122,27 +123,9 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 .ToDictionary(g => g.Key, g => g.First().EncounterId);
             var encIds = opdEncounters.Select(e => e.EncounterId).Distinct().ToList();
 
-            var consultByEncounter = encIds.Count == 0
-                ? new Dictionary<Guid, decimal>()
-                : await _context.BillingChargeEvent.AsNoTracking()
-                    .Where(c => encIds.Contains(c.EncounterId) && c.CategoryCode == "CONSULT")
-                    .GroupBy(c => c.EncounterId)
-                    .Select(g => new { EncounterId = g.Key, Amount = g.Sum(x => x.NetAmount) })
-                    .ToDictionaryAsync(x => x.EncounterId, x => x.Amount, cancellationToken);
-
-            var consultPayments = encIds.Count == 0
-                ? new List<PaymentProjection>()
-                : await _context.BillingPayment.AsNoTracking()
-                    .Where(p => encIds.Contains(p.EncounterId) && p.PaymentType == "PAYMENT")
-                    .Select(p => new PaymentProjection { EncounterId = p.EncounterId, Amount = p.Amount, ReceiptNo = p.ReceiptNo, PaidAt = p.PaidAt })
-                    .ToListAsync(cancellationToken);
-
-            var paidByEncounter = consultPayments
-                .GroupBy(p => p.EncounterId)
-                .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
-            var receiptByEncounter = consultPayments
-                .GroupBy(p => p.EncounterId)
-                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.PaidAt).Select(x => x.ReceiptNo).FirstOrDefault());
+            // Live (not voided) consultation lines, and money paid net of refunds: after a refund the badge must not say Paid.
+            var consultByEncounter = await ConsultBillingNetting.LiveConsultAmountsAsync(_context, encIds, cancellationToken);
+            var (paidByEncounter, receiptByEncounter) = await ConsultBillingNetting.NetPaidAsync(_context, encIds, cancellationToken);
 
             foreach (var a in appts)
             {
