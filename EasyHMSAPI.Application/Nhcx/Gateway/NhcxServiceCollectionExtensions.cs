@@ -54,6 +54,10 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxPayerConfigs>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxParticipantMaster>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxSettingsService>();
+            // Policy search, eligibility and the claim list (phase 4); C2 answers the eligibility check.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxEligibility>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxClaimQueries>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxCoverageCallback>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

@@ -1,0 +1,170 @@
+using EasyHMSAPI.Application.Nhcx.Claims;
+using EasyHMSAPI.Application.Nhcx.Settings;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using System.Diagnostics.CodeAnalysis;
+
+namespace EasyHMSAPI.Api.Controllers
+{
+    /// <summary>
+    /// The NHCX claims desk (NHA nhcx-full phase 4): the claim list (S5), the policy search and the opening of a case behind
+    /// the validation gate (S1, S2, S2.1), one case's overview (S6, S3) and the discovery page (S17). Every route takes the
+    /// hospitalId, which the hospital access filter checks against the user's memberships.
+    /// </summary>
+    [ExcludeFromCodeCoverage]
+    [ApiController]
+    [Authorize]
+    [Route("claims")]
+    public class ClaimsController : ControllerBase
+    {
+        private readonly NhcxEligibility _eligibility;
+        private readonly NhcxClaimQueries _queries;
+        private readonly NhcxParticipantMaster _participants;
+        private readonly ILogger<ClaimsController> _logger;
+
+        public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
+            ILogger<ClaimsController> logger)
+        {
+            _eligibility = eligibility;
+            _queries = queries;
+            _participants = participants;
+            _logger = logger;
+        }
+
+        public sealed class OpenRequest
+        {
+            public string? IdType { get; set; }
+            public string? IdValue { get; set; }
+            public string? Patient { get; set; }
+            public NhcxPolicy? Policy { get; set; }
+        }
+
+        public sealed class MemberRequest { public string? MemberId { get; set; } }
+
+        public sealed class DiscoverRequest
+        {
+            public string? Patient { get; set; }
+            public string? PayerCode { get; set; }
+            public string? PolicyNo { get; set; }
+            public string? MemberId { get; set; }
+            public string? Aadhaar { get; set; }
+            public string? Mobile { get; set; }
+            public string? Abha { get; set; }
+            public Guid? CaseId { get; set; }
+        }
+
+        // ---------- S5 ----------
+
+        [HttpGet]
+        public Task<IActionResult> List([FromQuery] Guid hospitalId, [FromQuery] string? tab, [FromQuery] string? status, [FromQuery] string? payer,
+            [FromQuery] string? search, [FromQuery] int page, [FromQuery] string? patient, CancellationToken ct)
+            => Run(hospitalId, async () => Ok(await _queries.ListAsync(hospitalId, tab, status, payer, search, page <= 0 ? 1 : page, patient, ct)));
+
+        // ---------- S1, S2 ----------
+
+        [HttpGet("patient")]
+        public Task<IActionResult> Patient([FromQuery] Guid hospitalId, [FromQuery] string? uhid, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var p = await _queries.PatientAsync(hospitalId, uhid, ct);
+            return p == null ? NotFound(new { Success = false, Message = "That patient is not registered in this hospital." }) : Ok(p);
+        });
+
+        [HttpGet("policies")]
+        public Task<IActionResult> Policies([FromQuery] Guid hospitalId, [FromQuery] string? idType, [FromQuery] string? idValue, CancellationToken ct)
+            => Run(hospitalId, async () => Ok(await _eligibility.SearchPoliciesAsync(idType, idValue, ct)));
+
+        [HttpPost]
+        public Task<IActionResult> Open([FromQuery] Guid hospitalId, [FromBody] OpenRequest body, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var (claim, check) = await _eligibility.OpenCaseAsync(hospitalId, body.Policy, body.IdType, body.IdValue, body.Patient, ct);
+            return Ok(new { Success = true, Id = claim.ExternalId, Sent = check.Sent, check.Message });
+        });
+
+        // ---------- S6, S2.1, S3 ----------
+
+        [HttpGet("{id:guid}")]
+        public Task<IActionResult> Get([FromQuery] Guid hospitalId, Guid id, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var claim = await _queries.FindAsync(hospitalId, id, ct);
+            if (claim == null) return NotFound(new { Success = false, Message = "Claim not found." });
+            return Ok(await _queries.ViewAsync(claim, ct));
+        });
+
+        [HttpPost("{id:guid}/validate")]
+        public Task<IActionResult> Validate([FromQuery] Guid hospitalId, Guid id, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var claim = await _queries.FindAsync(hospitalId, id, ct);
+            if (claim == null) return NotFound(new { Success = false, Message = "Claim not found." });
+            if (claim.Provisional && claim.Purpose != "discovery")
+            {
+                var check = await _eligibility.OpenAndValidateAsync(claim, ct);
+                return check.Sent ? Ok(new { Success = true, check.Message }) : StatusCode(502, new { Success = false, check.Message });
+            }
+            if (claim.Purpose == "discovery") await _eligibility.RunCheckAsync(claim, "validation", claim.PolicyCode, claim.MemberId, null, null, ct);
+            else await _eligibility.ResendAsync(claim, ct);
+            return Ok(new { Success = true, Message = "Eligibility request queued to the payer." });
+        });
+
+        [HttpPost("{id:guid}/member")]
+        public Task<IActionResult> Member([FromQuery] Guid hospitalId, Guid id, [FromBody] MemberRequest body, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var claim = await _queries.FindAsync(hospitalId, id, ct);
+            if (claim == null) return NotFound(new { Success = false, Message = "Claim not found." });
+            return Ok(new { Success = true, Message = await _eligibility.ChooseMemberAsync(claim, body.MemberId, ct) });
+        });
+
+        // ---------- S17 ----------
+
+        [HttpPost("discover")]
+        public Task<IActionResult> Discover([FromQuery] Guid hospitalId, [FromBody] DiscoverRequest body, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var claim = await _eligibility.DiscoverAsync(hospitalId, body.Patient, body.PayerCode, body.PolicyNo, body.MemberId,
+                body.Aadhaar, body.Mobile, body.Abha, body.CaseId, ct);
+            return Ok(new { Success = true, Id = claim.ExternalId, Message = "Eligibility request queued to the payer." });
+        });
+
+        [HttpPost("{id:guid}/cover")]
+        public Task<IActionResult> Cover([FromQuery] Guid hospitalId, Guid id, [FromBody] MemberRequest body, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var claim = await _queries.FindAsync(hospitalId, id, ct);
+            if (claim == null) return NotFound(new { Success = false, Message = "Claim not found." });
+            var check = await _eligibility.UseCoverAsync(claim, body.MemberId, ct);
+            return Ok(new { Success = true, Id = claim.ExternalId, check.Sent, check.Message });
+        });
+
+        [HttpGet("discoveries")]
+        public Task<IActionResult> Discoveries([FromQuery] Guid hospitalId, [FromQuery] string? patient, CancellationToken ct)
+            => Run(hospitalId, async () => Ok(await _queries.DiscoveriesAsync(hospitalId, patient, ct)));
+
+        [HttpGet("payers")]
+        public Task<IActionResult> Payers([FromQuery] Guid hospitalId, [FromQuery] string? search, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            await _participants.EnsureFreshAsync(DateTimeOffset.UtcNow, ct);
+            var payers = await _participants.SummaryAsync("PAYER", null, search, DateTimeOffset.UtcNow, ct);
+            var tpas = await _participants.SummaryAsync("TPA", null, search, DateTimeOffset.UtcNow, ct);
+            return Ok(payers.Rows.Concat(tpas.Rows).OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Take(50));
+        });
+
+        [HttpGet("payers/check")]
+        public Task<IActionResult> InNetwork([FromQuery] Guid hospitalId, [FromQuery] string? code, CancellationToken ct) => Run(hospitalId, async () =>
+        {
+            var (on, at) = await _queries.InNetworkAsync(hospitalId, code, ct);
+            return Ok(new { OnNetwork = on, PlanFetchedAt = at });
+        });
+
+        // ---------- helpers ----------
+
+        private async Task<IActionResult> Run(Guid hospitalId, Func<Task<IActionResult>> action)
+        {
+            if (hospitalId == Guid.Empty) return BadRequest(new { Success = false, Message = "HospitalId is required." });
+            try { return await action(); }
+            catch (NhcxSettingsException ex) { return StatusCode(ex.Status, new { Success = false, ex.Message }); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Claims request failed for hospital {HospitalId}", hospitalId);
+                return StatusCode(500, new { Success = false, Message = "Something went wrong on the claims desk." });
+            }
+        }
+    }
+}

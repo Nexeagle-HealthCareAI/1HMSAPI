@@ -5,7 +5,7 @@ insurer's package master, pre-authorisation, queries, claim, reprocess and payme
 Built with NHA's `nhcx-full` skill, version 1.17.2 (NHCX package commit 66fba99, checksums verified). Plan files
 are in `nhcx-plan/`; the screens are drawn on the "1HMS Claims (NHCX) screens" design canvas.
 
-**Where it stands (11 Dec 2026):** phases 1 to 3 done on `feature/nhcx`, 3 of 11 phases (27 %).
+**Where it stands (11 Dec 2026):** phases 1 to 4 done on `feature/nhcx`, 4 of 11 phases (36 %).
 
 ## Decisions
 
@@ -29,6 +29,19 @@ screen is plain and usable by anyone, with no AI logo or imagery.
 - The other desk choices drawn on the design (plan fetching, auto-withdraw, biometric, polling) wait for the 18 desk answers and
   are added with the phases that use them.
 
+## Phase 4 choices
+
+- A case is keyed in URLs by its `ExternalId` (a GUID), never its row number.
+- The patient on a case is the patient register's `RegistrationId`; the desk picks the patient by UHID, and the ABHA number
+  comes from the registration, else a linked ABHA account.
+- The claim list and the claim dashboard are one page for now (the list with its quick tabs); the dashboard tiles and charts
+  come later.
+- The case page shows only the Overview tab; each later tab appears with its phase, and no next action points at a tab that
+  is not built yet.
+- After a validation in force, the insurance plan fetch (A3) is added in phase 5; the case notes where it goes.
+- Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
+  the policy-check wait re-reads the case every 4 seconds.
+
 ## Phases
 
 | # | Phase | Status | Exit condition | Evidence |
@@ -36,7 +49,7 @@ screen is plain and usable by anyone, with no AI logo or imagery.
 | 1 | Foundation: the in-process gateway (G1 to G10), settings, inbound door wired to a stub C1 that answers `unmatched` | done | gateway sends and receives in dry-run tests; inbound door answers 202 | 35 NHCX unit tests pass; `create_nhcx_ledger_2026_12.sql` |
 | 2 | Data: claim and leg tables (D9, D10, D13, D18 to D21, D23, D24, D29, D30), D1 to D3 field changes, the real C1 dispatch and the message archive | done | C1 routes a delivered reply to its leg by correlation id | 17 more NHCX unit tests (52 in all) pass; `create_nhcx_claims_2026_12.sql`; C2 to C10 answer `unmatched` until their phase builds them |
 | 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its daily refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | done | settings page shows the registry record and certificate verdicts | 19 more API tests (71 NHCX in all) and 3 screen tests pass; `create_nhcx_settings_2026_12.sql`; screens at `/claims/settings` and `/claims/settings/payers` |
-| 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | pending | T3 policy search and eligibility passes against the sandbox | |
+| 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | done in code; sandbox T3 run waits for NHCX on Dev | T3 policy search and eligibility passes against the sandbox | 23 more API tests (94 NHCX in all) and 4 screen tests pass; screens at `/claims`, `/claims/new`, `/claims/:id/validating`, `/claims/:id`, `/claims/discover` |
 | 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | pending | T4 plan and authorisation requirements pass | |
 | 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | pending | T5 to T9 pass | |
 | 7 | Payer communication: A7, C9, F11, F12, D23, S10 | pending | T7 query answered passes | |

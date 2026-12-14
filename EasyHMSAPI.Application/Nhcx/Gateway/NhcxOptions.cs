@@ -45,6 +45,12 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         /// <summary>Per-environment workflow id overrides (D33), kind to id, applied over every payer's merged ids.</summary>
         public Dictionary<string, string> WorkflowOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>The payer a check goes to when the case names none (A2); blank leaves it required.</summary>
+        public string? DefaultPayerCode { get; set; }
+
+        /// <summary>The eligibility check's x-hcx-workflow_id: "11" (NHA's sample, the default) or "case" for the case number (A2).</summary>
+        public string EligibilityWorkflowId { get; set; } = "11";
+
         public int WindowYears => ParticipantWindowYears is > 0 ? ParticipantWindowYears.Value : (IsProduction ? 1 : 10);
 
         /// <summary>X-CM-ID on the session call; sbx in the sandbox, abdm in production.</summary>
