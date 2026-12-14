@@ -49,6 +49,25 @@ namespace EasyHMSAPI.Application.Services
         public const string PastMessage = "That time has already passed. Please choose a time from now onwards.";
         public const string NoFreeTimeTodayMessage = "No free time is left today for this doctor. Please choose another day.";
 
+        public const string FeeBecameFreeCode = "FEE_BECAME_FREE";
+        public const string FeeNowAppliesCode = "FEE_NOW_APPLIES";
+        public const string FeeBecameFreeMessage = "This date is inside the free follow-up period, so this is now a free follow-up. Please do not collect a fee for it. If a fee was already collected, it stays on this visit; to refund it, cancel this visit and book again.";
+        public const string FeeNowAppliesMessage = "This date is after the free follow-up period, so a consultation fee now applies. Use the Bill button to collect it.";
+
+        /// <summary>
+        /// A date move can change the visit between a free follow-up and a fee visit. The money already collected is never touched by a move
+        /// (decision D-33), so the screen is told, in plain words. Moving between New and Old/Fee changes nothing for the patient.
+        /// </summary>
+        public static AppointmentChangeWarning? FeeTypeChangeWarning(string? previousType, string? newType)
+        {
+            if (string.IsNullOrWhiteSpace(previousType) || string.IsNullOrWhiteSpace(newType)) return null;
+            var wasFree = string.Equals(previousType, AppConstants.AppointmentType_OldNoFee, StringComparison.OrdinalIgnoreCase);
+            var isFree = string.Equals(newType, AppConstants.AppointmentType_OldNoFee, StringComparison.OrdinalIgnoreCase);
+            if (!wasFree && isFree) return new AppointmentChangeWarning { Code = FeeBecameFreeCode, Message = FeeBecameFreeMessage };
+            if (wasFree && !isFree) return new AppointmentChangeWarning { Code = FeeNowAppliesCode, Message = FeeNowAppliesMessage };
+            return null;
+        }
+
         public static string DoctorOffMessage(DateTime day)
             => $"The doctor is on leave on {day:dd MMM yyyy}. Please choose another day, or another doctor.";
     }

@@ -78,6 +78,52 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             await _context.SaveChangesAsync();
         }
 
+        // The doctor gives 5 free follow-up days. A visit on day 2; a second visit of the same patient on day 12 is a fee visit (outside the window).
+        private async Task<((User user, Doctor doctor, Guid hospitalId, Guid apptId) first, (User user, Doctor doctor, Guid hospitalId, Guid apptId) second)> TwoVisitsAsync(int secondDay)
+        {
+            var first = await BookAsync(Day(2).AddHours(10));
+            _context.DoctorFees.Add(new DoctorFee { DoctorFeeId = Guid.NewGuid(), HospitalId = first.hospitalId, DoctorId = first.doctor.DoctorID, FeeType = "OPD_CONSULT", Amount = 600, FreeFollowUpDays = 5, IsActive = true });
+            await _context.SaveChangesAsync();
+            var second = await BookAsync(Day(secondDay).AddHours(10), user: first.user, doctor: first.doctor, hospital: first.hospitalId);
+            return (first, second);
+        }
+
+        [Test]
+        public async Task MovingAFeeVisitIntoTheFreeWindow_SaysItIsNowFree_AndDoesNotTouchTheMoney()
+        {
+            var (_, second) = await TwoVisitsAsync(12);
+            Assert.That((await _context.Appointments.AsNoTracking().SingleAsync(a => a.ApptId == second.apptId)).AppointmentType, Is.EqualTo(AppConstants.AppointmentType_OldFee));
+
+            var response = await MoveAsync(second, Day(4));
+
+            Assert.That((await _context.Appointments.AsNoTracking().SingleAsync(a => a.ApptId == second.apptId)).AppointmentType, Is.EqualTo(AppConstants.AppointmentType_OldNoFee));
+            Assert.That(response.Warnings.Select(w => w.Code), Does.Contain("FEE_BECAME_FREE"));
+            Assert.That(response.Warnings.Single(w => w.Code == "FEE_BECAME_FREE").Message, Does.Contain("cancel this visit and book again"));
+            Assert.That(response.BillRefunded, Is.False);
+        }
+
+        [Test]
+        public async Task MovingAFreeVisitOutOfTheWindow_SaysAFeeNowApplies()
+        {
+            var (_, second) = await TwoVisitsAsync(4);
+            Assert.That((await _context.Appointments.AsNoTracking().SingleAsync(a => a.ApptId == second.apptId)).AppointmentType, Is.EqualTo(AppConstants.AppointmentType_OldNoFee));
+
+            var response = await MoveAsync(second, Day(12));
+
+            Assert.That((await _context.Appointments.AsNoTracking().SingleAsync(a => a.ApptId == second.apptId)).AppointmentType, Is.EqualTo(AppConstants.AppointmentType_OldFee));
+            Assert.That(response.Warnings.Select(w => w.Code), Does.Contain("FEE_NOW_APPLIES"));
+            Assert.That(response.Warnings.Single(w => w.Code == "FEE_NOW_APPLIES").Message, Does.Contain("Bill button"));
+        }
+
+        [Test]
+        public async Task MovingAFeeVisitToAnotherFeeDay_GivesNoFeeNote()
+        {
+            var (_, second) = await TwoVisitsAsync(12);
+            var response = await MoveAsync(second, Day(14));
+            Assert.That(response.Warnings.Select(w => w.Code), Does.Not.Contain("FEE_BECAME_FREE"));
+            Assert.That(response.Warnings.Select(w => w.Code), Does.Not.Contain("FEE_NOW_APPLIES"));
+        }
+
         [TestCase("UNDER_CONSULT")]
         [TestCase("LAB_REQUIRED")]
         [TestCase("AWAITING_RECONSULT")]
