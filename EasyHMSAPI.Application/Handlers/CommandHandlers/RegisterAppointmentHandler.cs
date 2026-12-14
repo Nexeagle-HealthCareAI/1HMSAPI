@@ -85,6 +85,14 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         .FirstOrDefaultAsync(cancellationToken)
                     : null;
 
+                // The fee type before this update, so a date move that turns a fee visit into a free follow-up (or the other way round) can tell the screen.
+                var previousAppointmentType = request.AppointmentId is not null
+                    ? await _context.Appointments
+                        .Where(x => x.ApptId == request.AppointmentId)
+                        .Select(x => x.AppointmentType)
+                        .FirstOrDefaultAsync(cancellationToken)
+                    : null;
+
                 var (appointment, isNewAppointment, moveWarnings) = await CreateOrUpdateAppointment(request, patient, status, cancellationToken);
 
                 (bool billRefunded, decimal refundAmount, string? refundReceiptNo) refundResult = (false, 0m, null);
@@ -105,6 +113,11 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 if(patient is not null)
                 {
                     typeResult = await SetAppointmentType(appointment, patient, request, isNewAppointment, cancellationToken);
+                    if (!isNewAppointment && previousApptDate.HasValue && previousApptDate.Value.Date != appointment.ApptDate.Date)
+                    {
+                        var feeNote = AppointmentMoveRules.FeeTypeChangeWarning(previousAppointmentType, appointment.AppointmentType);
+                        if (feeNote != null) moveWarnings.Add(feeNote);
+                    }
                 }
                 else
                 {

@@ -51,6 +51,29 @@ namespace EasyHMSAPI.UnitTests.ServiceTests
             Assert.That(AppointmentMoveRules.HasEnded(new DateTime(2026, 12, 13, 23, 0, 0), 0, now), Is.True);   // yesterday, default 15 minutes
         }
 
+        [TestCase("New", "Old/No-Fee", "FEE_BECAME_FREE")]
+        [TestCase("Old/Fee", "Old/No-Fee", "FEE_BECAME_FREE")]
+        [TestCase("Old/No-Fee", "Old/Fee", "FEE_NOW_APPLIES")]
+        [TestCase("Old/No-Fee", "New", "FEE_NOW_APPLIES")]
+        public void FeeTypeChangeWarning_FeeToFreeAndFreeToFee_GiveANote(string before, string after, string code)
+            => Assert.That(AppointmentMoveRules.FeeTypeChangeWarning(before, after)!.Code, Is.EqualTo(code));
+
+        [TestCase("New", "Old/Fee")]
+        [TestCase("Old/Fee", "New")]
+        [TestCase("Old/No-Fee", "Old/No-Fee")]
+        [TestCase("Old/Fee", "Old/Fee")]
+        [TestCase(null, "Old/Fee")]
+        [TestCase("Old/Fee", null)]
+        public void FeeTypeChangeWarning_NoChangeOfKind_GivesNoNote(string? before, string? after)
+            => Assert.That(AppointmentMoveRules.FeeTypeChangeWarning(before, after), Is.Null);
+
+        [Test]
+        public void FeeTypeChangeMessages_AreInPlainEnglish_AndNameTheNextStep()
+        {
+            Assert.That(AppointmentMoveRules.FeeBecameFreeMessage, Does.Contain("cancel this visit and book again"));
+            Assert.That(AppointmentMoveRules.FeeNowAppliesMessage, Does.Contain("Bill button"));
+        }
+
         [Test]
         public void DoctorOffMessage_NamesTheDay()
             => Assert.That(AppointmentMoveRules.DoctorOffMessage(new DateTime(2026, 12, 15)), Does.Contain("15 Dec 2026"));
