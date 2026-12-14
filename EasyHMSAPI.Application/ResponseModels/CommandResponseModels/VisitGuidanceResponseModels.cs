@@ -68,6 +68,9 @@ namespace EasyHMSAPI.Application.ResponseModels.CommandResponseModels
         public bool CanCheckIn { get; set; }
         public PublicVisitToken? Token { get; set; }
         public string? FollowUpDate { get; set; }
+        /// <summary>Stars already given from this visit, or null. CanRate: the visit is over and can still be rated here.</summary>
+        public int? RatedStars { get; set; }
+        public bool CanRate { get; set; }
         public string? Language { get; set; }
         /// <summary>How the patient is getting there and, once they set off, their expected arrival (Vita "takes you there").</summary>
         public PublicJourney? Journey { get; set; }

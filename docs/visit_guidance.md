@@ -58,7 +58,12 @@ Buttons (same in every template except `visit_after_*`, which has only the secon
 ## Endpoints
 - `GET/PUT /hospitals/{hospitalId}/visit-guide` (1HMS portal; members read, `admin_panel` admins save).
 - `GET /public/appointments/{id}/visit`: where and when, guide, map link, fee, `canCheckIn`, `token` (number, position, expected wait),
-  `followUpDate`. Check-in itself is the existing `POST /public/tokens` (appointment id + the patient's location, geofenced).
+  `followUpDate`, `ratedStars` and `canRate`. Check-in itself is the existing `POST /public/tokens` (appointment id + the patient's location, geofenced).
+- Rating after the visit: the visit page posts `POST /public/doctors/{doctorId}/reviews` with `appointmentId`. VisitReviewRules allows it only for a
+  Doctor Dekho booking with this doctor that the doctor marked COMPLETED in the last 60 days, once per appointment (UX_DoctorReviews_ApptId), and
+  the one-rating-per-doctor guard uses the patient's own number. Such ratings are `IsVisitVerified` and Doctor Dekho shows them as "Visited through
+  Doctor Dekho". After rating (or on seeing an earlier one) every patient is asked the same way to review Doctor Dekho on Google, with the link from
+  the CMS Business profile; the stars never decide who is asked.
 
 ## Journey: getting the patient there (Vita "takes you there")
 Table `AppointmentJourneys` (one row per appointment). No live location is sent or kept: only the travel mode, the leave time, the

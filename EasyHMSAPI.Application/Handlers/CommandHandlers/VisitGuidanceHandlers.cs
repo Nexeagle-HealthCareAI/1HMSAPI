@@ -107,6 +107,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             var cancelled = a.CurrentStatusCode == AppConstants.AppointmentStatus_Cancelled;
             var completed = a.CurrentStatusCode == AppConstants.AppointmentStatus_Completed;
             var hasToken = await _db.AppointmentTokens.AsNoTracking().AnyAsync(t => t.ApptId == a.ApptId, ct);
+            var rated = await _db.DoctorReviews.AsNoTracking().Where(x => x.ApptId == a.ApptId).Select(x => (int?)x.Rating).FirstOrDefaultAsync(ct);
 
             PublicVisitToken? token = null;
             if (hasToken)
@@ -147,6 +148,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 CanCheckIn = a.ApptDate.Date == todayIst && !cancelled && !completed && !hasToken && c.Latitude != null && c.Longitude != null,
                 Token = token,
                 FollowUpDate = c.FollowUpDate?.ToString("yyyy-MM-dd"),
+                RatedStars = rated,
+                CanRate = VisitReviewRules.WhyNot(a, a.DoctorId, DateTime.UtcNow, rated != null) == null,
                 Language = a.PatientLanguage,
                 Journey = Journeys.ToPublic(await _db.AppointmentJourneys.AsNoTracking().FirstOrDefaultAsync(j => j.ApptId == a.ApptId, ct),
                                             DateTime.UtcNow),

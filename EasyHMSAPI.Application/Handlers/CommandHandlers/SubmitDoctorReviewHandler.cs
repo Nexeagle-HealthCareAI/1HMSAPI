@@ -21,6 +21,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
     /// verification, since that number is never OTP-checked (see SubmittedMobileHash on the
     /// entity). The primary defense against accidental double-rating is client-side
     /// (localStorage), this is only a server-side backstop for that one flow.
+    /// With AppointmentId (the Doctor Dekho visit page, reached from the after-visit WhatsApp message) the rating must come from a
+    /// finished Doctor Dekho visit with this doctor (VisitReviewRules), is rated once per appointment, uses the patient's own number
+    /// for the one-per-doctor guard, and is marked IsVisitVerified.
     /// </summary>
     public class SubmitDoctorReviewHandler : IRequestHandler<SubmitDoctorReviewRequestModel, SubmitDoctorReviewResponseModel>
     {
@@ -42,7 +45,22 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (hospitalId == null)
                 return new SubmitDoctorReviewResponseModel { Success = false, Message = "Doctor not found." };
 
-            var mobileHash = NormalizeAndHashMobile(request.PatientMobile);
+            var mobile = request.PatientMobile;
+            Guid? apptId = null;
+            if (request.AppointmentId is Guid visitId)
+            {
+                var appt = await _context.Appointments.AsNoTracking().FirstOrDefaultAsync(a => a.ApptId == visitId, cancellationToken);
+                var rated = await _context.DoctorReviews.AnyAsync(r => r.ApptId == visitId, cancellationToken);
+                var whyNot = VisitReviewRules.WhyNot(appt, request.DoctorId, DateTime.UtcNow, rated);
+                if (whyNot != null)
+                    return new SubmitDoctorReviewResponseModel { Success = false, Message = whyNot };
+                mobile = await _context.PatientRegistrations.AsNoTracking()
+                    .Where(p => p.PatientId == appt!.PatientId && p.HospitalId == appt.HospitalId)
+                    .Select(p => p.Mobile).FirstOrDefaultAsync(cancellationToken);
+                apptId = visitId;
+            }
+
+            var mobileHash = NormalizeAndHashMobile(mobile);
             if (mobileHash != null)
             {
                 var alreadyRated = await _context.DoctorReviews
@@ -63,6 +81,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 IsHidden = false,
                 SubmittedIp = request.IpAddress,
                 SubmittedMobileHash = mobileHash,
+                ApptId = apptId,
+                IsVisitVerified = apptId != null,
                 CreatedAt = DateTime.UtcNow,
             };
             _context.DoctorReviews.Add(review);
@@ -75,11 +95,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         // regardless of whether a country code was typed.
         private static string? NormalizeAndHashMobile(string? mobile)
         {
-            if (string.IsNullOrWhiteSpace(mobile)) return null;
-            var digits = new string(mobile.Where(char.IsDigit).ToArray());
-            if (digits.Length == 0) return null;
-            var normalized = digits.Length > 10 ? digits[^10..] : digits;
-            return ApiKeyHasher.Hash(normalized);
+            var normalized = VisitReviewRules.NormalizeMobile(mobile);
+            return normalized == null ? null : ApiKeyHasher.Hash(normalized);
         }
     }
 }
