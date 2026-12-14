@@ -148,7 +148,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         [Test]
         public async Task Mobile_Change_OfATesterNumber_SendsNoNotice()
         {
-            var tester = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["StaffAuth:TesterMobiles"] = "9000000001" }).Build();
+            var tester = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["StaffAuth:TesterMobiles"] = "9000000001", ["ASPNETCORE_ENVIRONMENT"] = "Development" }).Build();
             var confirmHandler = new ContactChangeConfirmHandler(_context, _masking.Object, _whatsApp.Object, tester);
             var requestHandler = new ContactChangeRequestHandler(_context, _whatsApp.Object, _email.Object, tester, _masking.Object);
             var user = SeedUser("9000000001", "a@example.com", withPassword: true, admin: false);

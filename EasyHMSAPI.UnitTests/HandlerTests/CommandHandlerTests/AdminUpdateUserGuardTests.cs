@@ -190,8 +190,10 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var admin = SeedMember(hospital, adminRole);
             var staff = SeedMember(hospital, _roleReceptionist, mobile: "9000000080");
 
-            // Same mobile as the member already has.
-            var response = await Handler().Handle(Edit(admin, hospital, staff, "9000000080"), CancellationToken.None);
+            // Same mobile and same e-mail as the member already has (an empty e-mail would clear it, which is a change).
+            var request = Edit(admin, hospital, staff, "9000000080");
+            request.Email = (await _context.Users.AsNoTracking().FirstAsync(u => u.UserID == staff)).Email;
+            var response = await Handler().Handle(request, CancellationToken.None);
 
             Assert.That(response.Success, Is.True, response.Message);
             Assert.That(await _context.UserContactChangeLogs.AnyAsync(), Is.False);
