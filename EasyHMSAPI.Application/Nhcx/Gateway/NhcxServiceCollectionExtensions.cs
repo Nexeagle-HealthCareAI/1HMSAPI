@@ -54,6 +54,26 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxPayerConfigs>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxParticipantMaster>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Settings.NhcxSettingsService>();
+            // Policy search, eligibility and the claim list (phase 4); C2 answers the eligibility check.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxEligibility>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxClaimQueries>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxCoverageCallback>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPlans>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxLines>();
+            services.AddSingleton<EasyHMSAPI.Application.Nhcx.Claims.INhcxFollowUps, EasyHMSAPI.Application.Nhcx.Claims.NhcxFollowUps>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxPlanCallback>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxAuthCallback>();
+            // The pre-authorisation (phase 6): its draft, forms and documents, the send and C5.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauthDraft>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauths>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxPreauthCallback>();
+            // Withdrawing it and asking where it stands (phase 6 part 2): C7 and C8.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxCancels>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxCancelCallback>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxEnquiryCallback>();
+            // Beneficiary verification (phase 6 part 3): ABDM's biometric service and the attempts.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxBioService, EasyHMSAPI.Application.Nhcx.Claims.NhcxBioHttpService>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxBiometrics>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

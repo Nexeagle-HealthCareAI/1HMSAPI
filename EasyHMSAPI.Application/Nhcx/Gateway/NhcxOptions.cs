@@ -45,6 +45,30 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         /// <summary>Per-environment workflow id overrides (D33), kind to id, applied over every payer's merged ids.</summary>
         public Dictionary<string, string> WorkflowOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>The payer a check goes to when the case names none (A2); blank leaves it required.</summary>
+        public string? DefaultPayerCode { get; set; }
+
+        /// <summary>The eligibility check's x-hcx-workflow_id: "11" (NHA's sample, the default) or "case" for the case number (A2).</summary>
+        public string EligibilityWorkflowId { get; set; } = "11";
+
+        /// <summary>The insurance plan request's x-hcx-workflow_id (A3): "1" by default; a legacy "case" reads as "1".</summary>
+        public string PlanWorkflowId { get; set; } = "1";
+
+        /// <summary>
+        /// When a validation opens a case in force (A3 plan_on_case_created): "automatic" fetches the package master by itself
+        /// (the integrator's answer to plan.trigger), "manual" waits for the desk's "Fetch insurance plan".
+        /// </summary>
+        public string PlanTrigger { get; set; } = "automatic";
+
+        /// <summary>
+        /// While a pre-authorisation is approved and no admission is linked, the hours after which it is withdrawn (integrator's
+        /// answer to preauth.autoCancelHours, used from phase 6). 0 never withdraws.
+        /// </summary>
+        public int PreauthAutoCancelHours { get; set; } = 72;
+
+        /// <summary>How often, in seconds, an open case re-reads itself while something is with the payer (responses.check).</summary>
+        public int ResponsePollSeconds { get; set; } = 60;
+
         public int WindowYears => ParticipantWindowYears is > 0 ? ParticipantWindowYears.Value : (IsProduction ? 1 : 10);
 
         /// <summary>X-CM-ID on the session call; sbx in the sandbox, abdm in production.</summary>
@@ -69,6 +93,13 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         public string SessionsUrl => Pick(Urls.Sessions, IsProduction
             ? "https://live.abdm.gov.in/api/hiecm/gateway/v3/sessions"
             : "https://dev.abdm.gov.in/api/hiecm/gateway/v3/sessions");
+        /// <summary>A18 hosts. Production publishes none: they stay empty until set from the onboarding letter.</summary>
+        public string BiometricUrl => Pick(Urls.Biometric, IsProduction ? null : "https://apisbx.abdm.gov.in/hcx/abha/biometric");
+        public string FaceUrl => Pick(Urls.Face, IsProduction ? null : "https://apisbx.abdm.gov.in/pmjay/sbxhcx/abdmproxy/abha/biometric");
+        public string FaceQrUrl => Pick(Urls.FaceQr, IsProduction ? null : "https://phrsbx.abdm.gov.in/face-auth");
+
+        /// <summary>The JWE header the beneficiary's user token travels under. NHA has not published it; correct from the onboarding letter.</summary>
+        public string BiometricTokenHeader { get; set; } = "x-hcx-user-token";
 
         private static string Pick(string? configured, string? fallback)
             => !string.IsNullOrWhiteSpace(configured) ? configured!.Trim() : (fallback ?? string.Empty);
@@ -124,5 +155,11 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         public string? Nhcx { get; set; }
         public string? Participant { get; set; }
         public string? Sessions { get; set; }
+        /// <summary>ABDM's biometric service, fingerprint and iris (A18). Production: from the onboarding letter.</summary>
+        public string? Biometric { get; set; }
+        /// <summary>ABDM's face authentication service (A18). Production: from the onboarding letter.</summary>
+        public string? Face { get; set; }
+        /// <summary>The page the patient's ABHA app opens from the QR code, face authentication.</summary>
+        public string? FaceQr { get; set; }
     }
 }

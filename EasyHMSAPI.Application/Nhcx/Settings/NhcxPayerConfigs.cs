@@ -168,6 +168,13 @@ namespace EasyHMSAPI.Application.Nhcx.Settings
             return merged;
         }
 
+        /// <summary>The payer's adapter: gov or pvt (its own row's base, else what the participant master says).</summary>
+        public async Task<string> KindAsync(Guid hospitalId, string? payerId, CancellationToken ct)
+        {
+            var row = await RowForPayerAsync(hospitalId, payerId, ct);
+            return row?.Base ?? await KindOfPayerAsync(payerId, ct);
+        }
+
         /// <summary>The workflow id of one send kind, or the refusal "No workflow id is defined for '&lt;kind&gt;'."</summary>
         public static string WorkflowId(NhcxPayerBehaviour resolved, string kind)
             => resolved.WorkflowIds != null && resolved.WorkflowIds.TryGetValue(kind, out var id) && !string.IsNullOrWhiteSpace(id)

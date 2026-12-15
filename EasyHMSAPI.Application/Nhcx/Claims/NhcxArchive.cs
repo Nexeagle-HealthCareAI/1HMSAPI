@@ -56,6 +56,29 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             }
         }
 
+        /// <summary>Writes an outbound envelope with its outcome ("accepted", "rejected", "failed: ...") beside its case.</summary>
+        public void Outbound(JsonObject envelope, string path, string? correlationId, string? claimNo, string outcome)
+        {
+            if (_dir == null) return;
+            try
+            {
+                var folder = Path.Combine(_dir, Safe(claimNo) ?? "unmatched");
+                var kind = path.Trim('/').Replace("v1/", string.Empty).Replace('/', '-');
+                lock (Gate)
+                {
+                    Directory.CreateDirectory(folder);
+                    var n = Directory.EnumerateFiles(folder, "*.json").Count() + 1;
+                    var file = $"{n:000}-{kind}-out.json";
+                    File.WriteAllText(Path.Combine(folder, file), envelope.ToJsonString(), Encoding.UTF8);
+                    var h = envelope["jwe_headers"] as JsonObject;
+                    var line = string.Join("  ", DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss"), n.ToString("000"), "OUT", kind,
+                        $"workflow={h?["x-hcx-workflow_id"]}", $"correlation={correlationId}", $"outcome={outcome}", $"file={file}");
+                    File.AppendAllText(Path.Combine(folder, "transactions.txt"), line + Environment.NewLine, Encoding.UTF8);
+                }
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "NHCX archive write failed"); }
+        }
+
         public void Note((string Folder, string File)? archived, string outcome)
         {
             if (archived == null) return;

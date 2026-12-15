@@ -1,54 +1,64 @@
 {
  "decisions": {
   "claim.registrationRequired": {
-   "value": "required",
-   "source": "default",
-   "flag": "unanswered"
+   "value": "optional: a walk-in may start a claim on ABHA, mobile or card number; the patient is linked later",
+   "source": "integrator",
+   "quote": "Allow walk-ins",
+   "answered": "2026-12-14"
   },
   "claim.captureMemberId": {
    "value": "yes",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Yes, offer it",
+   "answered": "2026-12-14"
   },
   "plan.trigger": {
    "value": "automatic on case creation, reuse a ready plan of the same policy",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Fetch automatically",
+   "answered": "2026-12-14"
   },
   "plan.refresh": {
    "value": "manual",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Only by the desk",
+   "answered": "2026-12-14"
   },
   "plan.scope": {
    "value": "once per payer and policy, reused",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Once, then reused",
+   "answered": "2026-12-14"
   },
   "plan.fields": {
    "value": "all of F5",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Everything the insurer sends",
+   "answered": "2026-12-14"
   },
   "preauth.benefitsFirst": {
    "value": "offered",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Offer it",
+   "answered": "2026-12-14"
   },
   "preauth.authRequirementsFirst": {
    "value": "offered",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Offer it",
+   "answered": "2026-12-14"
   },
   "preauth.admission": {
    "value": "before admission allowed; admission linked on the Claim tab, found by ABHA",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Allow before admission",
+   "answered": "2026-12-14"
   },
   "preauth.autoCancelHours": {
-   "value": 0,
-   "source": "default",
-   "flag": "unanswered; 72 was proposed in chat and drawn on the design, not yet confirmed"
+   "value": 72,
+   "source": "integrator",
+   "quote": "After 72 hours",
+   "answered": "2026-12-14"
   },
   "preauth.queryMode": {
    "value": "from the payer adapter",
@@ -56,43 +66,51 @@
   },
   "documents.additional": {
    "value": "yes",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Yes",
+   "answered": "2026-12-14"
   },
   "documents.aadhaar": {
    "value": "where the payer wants it",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Only where the insurer wants it",
+   "answered": "2026-12-14"
   },
   "verification.biometric": {
    "value": "where the payer requires it",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Only where the insurer requires it",
+   "answered": "2026-12-14"
   },
   "claim.admissionRequired": {
    "value": "yes",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Yes, always",
+   "answered": "2026-12-14"
   },
   "claim.dischargeIntimation": {
    "value": "no",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "No",
+   "answered": "2026-12-14"
   },
   "claim.dischargeStep": {
    "value": "where-payer-requires",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "Follow each insurer's setting",
+   "answered": "2026-12-14"
   },
   "responses.check": {
-   "value": "manual (Refresh button)",
-   "source": "default",
-   "flag": "unanswered; polling every 60 s was proposed in chat and drawn on the design, not yet confirmed"
+   "value": "poll every 60 s while something is out with the payer; the Refresh button stays",
+   "source": "integrator",
+   "quote": "Check by itself every 60 seconds",
+   "answered": "2026-12-14"
   },
   "payer.letters": {
    "value": "all",
-   "source": "default",
-   "flag": "unanswered"
+   "source": "integrator",
+   "quote": "All of them",
+   "answered": "2026-12-14"
   },
   "ui.settingsLocation": {
    "value": "Claims > Settings, not the 1HMS Settings rail item",

@@ -5,5 +5,10 @@ namespace EasyHMSAPI.Application.Services.Interfaces
     public interface IAbdmEncryptionService
     {
         Task<string> EncryptAsync(string plainText, CancellationToken cancellationToken);
+
+        /// <summary>The ABHA service's public key as base64 SubjectPublicKeyInfo, with ABDM's algorithm name, for a page that
+        /// seals a value itself so the server never sees it in clear (NHCX face verification seals the Aadhaar number).</summary>
+        Task<(string Spki, string Algorithm)> PublicKeyAsync(CancellationToken cancellationToken)
+            => throw new System.NotSupportedException("This encryption service cannot hand out its public key.");
     }
 }

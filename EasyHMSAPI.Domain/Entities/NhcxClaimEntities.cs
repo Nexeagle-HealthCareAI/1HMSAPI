@@ -129,7 +129,138 @@ namespace EasyHMSAPI.Domain.Entities
         public string? PlanType { get; set; }
         public decimal? SumInsured { get; set; }
         public string? PolicyDocumentsJson { get; set; }
+        /// <summary>The plan's period, aliases, owner and exclusions (JSON), kept on copies too.</summary>
+        public string? DetailsJson { get; set; }
         public string? ResponseJson { get; set; }
+    }
+
+    /// <summary>D11: one package (or cover benefit) under one category of the plan.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimPlanBenefit")]
+    public class NhcxClaimPlanBenefit
+    {
+        [Key] public int Id { get; set; }
+        public int PlanId { get; set; }
+        public int Seq { get; set; } = 1;
+        public string? CategoryCode { get; set; }
+        public string? CategoryDisplay { get; set; }
+        public string Code { get; set; } = string.Empty;
+        public string? Display { get; set; }
+        /// <summary>Procedure or Implant (quotable), Benefit (a cover benefit, never a line), or null.</summary>
+        public string? Kind { get; set; }
+        public decimal? Rate { get; set; }
+        public string? Currency { get; set; }
+        public string? CostType { get; set; }
+        public string? Requirement { get; set; }
+        public string? ConditionsJson { get; set; }
+        public string? ExtrasJson { get; set; }
+        public string? SupportingInfoJson { get; set; }
+    }
+
+    /// <summary>D12: one payer questionnaire shipped with the plan.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimPlanForm")]
+    public class NhcxClaimPlanForm
+    {
+        [Key] public int Id { get; set; }
+        public int PlanId { get; set; }
+        public string Url { get; set; } = string.Empty;
+        public string? FormId { get; set; }
+        public string? Title { get; set; }
+        public string? Kind { get; set; }
+        /// <summary>pre (the pre-authorisation) or post (the claim).</summary>
+        public string Stage { get; set; } = "pre";
+        public string ItemsJson { get; set; } = "[]";
+    }
+
+    /// <summary>D16: one line the pre-authorisation quotes (a procedure, an implant or a ward tier), or a custom line.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimLine")]
+    public class NhcxClaimLine
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public int Seq { get; set; } = 1;
+        /// <summary>Procedure, Implant or Stratification.</summary>
+        public string Kind { get; set; } = "Procedure";
+        public string Code { get; set; } = string.Empty;
+        public string? Display { get; set; }
+        public string? CategoryCode { get; set; }
+        public string? CategoryDisplay { get; set; }
+        public decimal UnitPrice { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public decimal Amount { get; set; }
+        public string? ParentCode { get; set; }
+        public int Cycle { get; set; } = 1;
+        public bool Custom { get; set; }
+    }
+
+    /// <summary>D25: one ICD-10 diagnosis the pre-authorisation quotes.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimDiagnosis")]
+    public class NhcxClaimDiagnosis
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public int Seq { get; set; } = 1;
+        public string Icd10Code { get; set; } = string.Empty;
+        public string? Icd10Display { get; set; }
+        public string? SnomedCode { get; set; }
+        public string? SnomedDisplay { get; set; }
+        /// <summary>provisional or final.</summary>
+        public string DxType { get; set; } = "provisional";
+    }
+
+    /// <summary>D26: one doctor on the pre-authorisation's care team.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimCareTeam")]
+    public class NhcxClaimCareTeam
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public int Seq { get; set; } = 1;
+        public Guid DoctorId { get; set; }
+        /// <summary>admitting, treating, surgeon, anaesthetist or nurse.</summary>
+        public string Role { get; set; } = "treating";
+    }
+
+    /// <summary>D17: one answer to one question of an insurer's form.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimFormAnswer")]
+    public class NhcxClaimFormAnswer
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public string FormUrl { get; set; } = string.Empty;
+        public string LinkId { get; set; } = string.Empty;
+        public string? Answer { get; set; }
+        /// <summary>preauth or claim; null reads as preauth.</summary>
+        public string? Stage { get; set; }
+    }
+
+    /// <summary>D28: one file attached to the case for the insurer.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimDocument")]
+    public class NhcxClaimDocument
+    {
+        [Key] public int Id { get; set; }
+        public int ClaimId { get; set; }
+        public string Filename { get; set; } = "document";
+        public string ContentType { get; set; } = "application/pdf";
+        public string? Label { get; set; }
+        public string? Code { get; set; }
+        public string? Category { get; set; }
+        /// <summary>preauth or claim.</summary>
+        public string Stage { get; set; } = "preauth";
+        public int Size { get; set; }
+        public byte[] Data { get; set; } = Array.Empty<byte>();
+        public DateTimeOffset UploadedAt { get; set; }
+        /// <summary>upload or record.</summary>
+        public string Source { get; set; } = "upload";
+        public string? RecordRef { get; set; }
+        public DateTimeOffset? SentAt { get; set; }
+        public string? SentKind { get; set; }
+        public string? SentCorrelationId { get; set; }
     }
 
     /// <summary>D13: the authorisation-requirements ruling on the quoted lines.</summary>
@@ -150,6 +281,41 @@ namespace EasyHMSAPI.Domain.Entities
         public bool? Inforce { get; set; }
         public string? ResponseJson { get; set; }
         public string? AskedCodes { get; set; }
+    }
+
+    /// <summary>D14: the payer's ruling on one quoted line.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimAuthItem")]
+    public class NhcxClaimAuthItem
+    {
+        [Key] public int Id { get; set; }
+        public int AuthId { get; set; }
+        public int Seq { get; set; } = 1;
+        public string Code { get; set; } = string.Empty;
+        public string? Display { get; set; }
+        public string? CategoryCode { get; set; }
+        public bool? AuthRequired { get; set; }
+        public bool? Excluded { get; set; }
+        public string? BenefitType { get; set; }
+        public decimal? AllowedAmount { get; set; }
+    }
+
+    /// <summary>D15: one document or form the ruling says the procedure set needs.</summary>
+    [ExcludeFromCodeCoverage]
+    [Table("NhcxClaimAuthRequirement")]
+    public class NhcxClaimAuthRequirement
+    {
+        [Key] public int Id { get; set; }
+        public int AuthId { get; set; }
+        public int Seq { get; set; } = 1;
+        /// <summary>document or form.</summary>
+        public string Kind { get; set; } = "document";
+        public string? Code { get; set; }
+        public string? Display { get; set; }
+        public string? FormUrl { get; set; }
+        public string? Stage { get; set; }
+        public string? ForCode { get; set; }
+        public bool AtPreauth { get; set; } = true;
     }
 
     /// <summary>D18: the pre-authorisation leg, one per case, with its cancellation.</summary>
@@ -373,5 +539,31 @@ namespace EasyHMSAPI.Domain.Entities
         public string? RequestJson { get; set; }
         public string? ResponseJson { get; set; }
         public DateTimeOffset? AnsweredAt { get; set; }
+    }
+
+    /// <summary>D31: one attempt to authenticate a beneficiary against their ABHA (fingerprint, iris or face), and its tokens.</summary>
+    public class NhcxBiometricAuth
+    {
+        [Key] public int Id { get; set; }
+        public Guid? PatientId { get; set; }
+        public int? ClaimId { get; set; }
+        public string PayerCode { get; set; } = string.Empty;
+        /// <summary>Preauth or Discharge.</summary>
+        public string Stage { get; set; } = "Preauth";
+        /// <summary>FINGERPRINT, IRIS or FACE_AUTH.</summary>
+        public string Method { get; set; } = "FINGERPRINT";
+        /// <summary>initiated, captured, verified, failed.</summary>
+        public string Status { get; set; } = "initiated";
+        public string? TxnId { get; set; }
+        public string? AbhaNumber { get; set; }
+        public string? UserToken { get; set; }
+        public DateTimeOffset? TokenExpiresAt { get; set; }
+        public string? RefreshToken { get; set; }
+        public DateTimeOffset? RefreshExpiresAt { get; set; }
+        public string? Message { get; set; }
+        public string? RequestedBy { get; set; }
+        public DateTimeOffset? VerifiedAt { get; set; }
+        public DateTimeOffset CreatedAt { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
     }
 }
