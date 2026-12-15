@@ -342,6 +342,10 @@ builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.Interfaces.IDrugL
 // unset by default (see appsettings.json), in which case every policy below behaves exactly as
 // before (falls back to RemoteIpAddress).
 var proxyForwardingSecret = builder.Configuration["Internal:ProxyForwardingSecret"];
+var botServiceKey = EasyHMSAPI.Api.Common.BotServiceTier.NormaliseKey(builder.Configuration["Internal:BotServiceKey"]);
+var botServicePermitPerMinute = builder.Configuration.GetValue<int?>("Internal:BotServicePermitPerMinute") is > 0 and var configuredBotPermit
+    ? configuredBotPermit
+    : EasyHMSAPI.Api.Common.BotServiceTier.DefaultPermitPerMinute;
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -369,16 +373,12 @@ builder.Services.AddRateLimiter(options =>
 
      // Public (Nexeagle) endpoints — external, unauthenticated-by-JWT surface, tighter than
      // the general per-IP policy above since a leaked/scraped API key is a higher abuse risk.
+     // The WhatsApp bot calls from one address, so it gets its own bucket when it sends the shared key
+     // (X-Bot-Service-Key = Internal:BotServiceKey). No key configured, or no/wrong key sent: the per-IP
+     // bucket below applies exactly as before.
      options.AddPolicy("PublicBookingPolicy", context =>
-         RateLimitPartition.GetFixedWindowLimiter(
-         partitionKey: EasyHMSAPI.Api.Common.TrustedProxyIpResolver.Resolve(context, proxyForwardingSecret),
-         factory: key => new FixedWindowRateLimiterOptions
-         {
-             PermitLimit = 20,
-             Window = TimeSpan.FromMinutes(1),
-             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-             QueueLimit = 0
-         })
+         EasyHMSAPI.Api.Common.BotServiceTier.PublicBookingPartition(
+             context, botServiceKey, botServicePermitPerMinute, proxyForwardingSecret, ipPermitPerMinute: 20)
      );
 
      // Emergency takeover alerts (Vita): each one sends WhatsApp messages to up to five hospitals, so far tighter than booking. A real
