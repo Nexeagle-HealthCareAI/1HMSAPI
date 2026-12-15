@@ -132,6 +132,25 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task Email_Change_TellsTheAccountsMobile_WithWhatChanged()
+        {
+            var user = SeedUser("9000000001", "a@example.com", withPassword: true, admin: false);
+            IReadOnlyList<KeyValuePair<string, string>>? args = null;
+            string? to = null;
+            _whatsApp.Setup(w => w.SendNamedTemplateTrackedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<KeyValuePair<string, string>>>()))
+                .Callback<string, string, IReadOnlyList<KeyValuePair<string, string>>>((m, t, p) => { to = m; args = p; })
+                .ReturnsAsync(WhatsAppSendResult.Refused);
+
+            await _request.Handle(new ContactChangeRequestRequestModel { CallerUserId = user.UserID, Channel = "email", NewValue = "new@example.com" }, CancellationToken.None);
+            var confirm = await _confirm.Handle(new ContactChangeConfirmRequestModel { CallerUserId = user.UserID, Channel = "email", Otp = _sent["new@example.com"] }, CancellationToken.None);
+
+            Assert.That(confirm.Success, Is.True, confirm.Message);
+            Assert.That(to, Is.EqualTo("9000000001"), "an e-mail change is told to the account's mobile number");
+            Assert.That(args!.Single(a => a.Key == ContactChangeConfirmHandler.NoticeWhatParam).Value, Is.EqualTo("e-mail"));
+            Assert.That(args!.Single(a => a.Key == ContactChangeConfirmHandler.NoticeNewValueParam).Value, Is.EqualTo("new@example.com"));
+        }
+
+        [Test]
         public async Task Mobile_Change_StillSaves_WhenTheNoticeFails()
         {
             var user = SeedUser("9000000001", "a@example.com", withPassword: true, admin: false);
