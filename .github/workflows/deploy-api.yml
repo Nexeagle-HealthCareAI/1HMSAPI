@@ -114,6 +114,11 @@
 #                           EASYHMS_TRUSTED_PROXY_SECRET in the NexEagleWebsite repo's secrets —
 #                           if unset here (or mismatched), rate limiting just falls back to its
 #                           previous per-connection-IP behavior; nothing breaks either way.
+#     DEV_BOT_SERVICE_KEY / PROD_BOT_SERVICE_KEY Internal:BotServiceKey — shared key the WhatsApp bot sends as
+#                           X-Bot-Service-Key so /public/* counts it in its own, much higher rate-limit bucket
+#                           (Internal:BotServicePermitPerMinute, default 12000) instead of the 20/min per-IP one.
+#                           Same value goes in the bot's HMS_BOT_SERVICE_KEY. Unset here: the bot stays on the
+#                           per-IP bucket, nothing else changes.
 # ═══════════════════════════════════════════════════════════════════════════════
 
 name: EasyHMS API — CI/CD
@@ -293,6 +298,7 @@ jobs:
           CMS_BASE_URL:    ${{ vars.CMS_BASE_URL || 'http://151.185.45.77:5002' }}
           PROXY_SECRET:    ${{ secrets.INTERNAL_PROXY_SECRET }}
           MCP_SERVICE_KEYS: ${{ secrets.DEV_MCP_SERVICE_KEYS }}
+          BOT_SERVICE_KEY: ${{ secrets.DEV_BOT_SERVICE_KEY }}
           HEALTH_ARTICLES_KEY: ${{ secrets.INTERNAL_HEALTH_ARTICLES_KEY }}
           HEALTHWIKI_BASE_URL: ${{ vars.DEV_DOCTORDEKHO_URL || 'https://doctordekho-dev.nexeagle.com' }}
           HEALTHWIKI_IMAGE_BUCKET: ${{ vars.DEV_HEALTHWIKI_BUCKET || 'nexeagle-healthwiki-dev' }}
@@ -305,7 +311,7 @@ jobs:
           password: ${{ secrets.DEV_SSH_PASSWORD }}
           port: 22
           command_timeout: 10m
-          envs: IMAGE,GHCR_TOKEN,ACTOR,DB_CONN,JWT_SECRET,JWT_ISSUER,JWT_AUDIENCE,OTP_PEPPER,SMTP_PW,TWILIO_SID,TWILIO_TOKEN,TWILIO_PHONE,WHATSAPP_TOKEN,WHATSAPP_ENABLED,WHATSAPP_API_URL,OPENAI_KEY,DEEPGRAM_KEY,GROQ_KEY,VAPID_PUBLIC,VAPID_PRIVATE,ABDM_CLIENT_ID,ABDM_CLIENT_SECRET,ABDM_PUBLIC_BASE_URL,ABDM_CALLBACK_SECRET,INVITATION_URL,STORAGE_PROVIDER,S3_SERVICE_URL,S3_ACCESS_KEY,S3_SECRET_KEY,S3_BUCKET,S3_PREFIX,CMS_SERVICE_KEY,CMS_BASE_URL,PROXY_SECRET,HEALTH_ARTICLES_KEY,HEALTHWIKI_BASE_URL,HEALTHWIKI_IMAGE_BUCKET,HEALTHWIKI_S3_ACCESS_KEY,HEALTHWIKI_S3_SECRET_KEY,WHATSAPP_BOT_BASE_URL,MCP_SERVICE_KEYS
+          envs: IMAGE,GHCR_TOKEN,ACTOR,DB_CONN,JWT_SECRET,JWT_ISSUER,JWT_AUDIENCE,OTP_PEPPER,SMTP_PW,TWILIO_SID,TWILIO_TOKEN,TWILIO_PHONE,WHATSAPP_TOKEN,WHATSAPP_ENABLED,WHATSAPP_API_URL,OPENAI_KEY,DEEPGRAM_KEY,GROQ_KEY,VAPID_PUBLIC,VAPID_PRIVATE,ABDM_CLIENT_ID,ABDM_CLIENT_SECRET,ABDM_PUBLIC_BASE_URL,ABDM_CALLBACK_SECRET,INVITATION_URL,STORAGE_PROVIDER,S3_SERVICE_URL,S3_ACCESS_KEY,S3_SECRET_KEY,S3_BUCKET,S3_PREFIX,CMS_SERVICE_KEY,CMS_BASE_URL,PROXY_SECRET,HEALTH_ARTICLES_KEY,HEALTHWIKI_BASE_URL,HEALTHWIKI_IMAGE_BUCKET,HEALTHWIKI_S3_ACCESS_KEY,HEALTHWIKI_S3_SECRET_KEY,WHATSAPP_BOT_BASE_URL,MCP_SERVICE_KEYS,BOT_SERVICE_KEY
           script: |
             set -e
             : "${DB_CONN:?DEV_DB_CONNECTION is empty}"
@@ -350,6 +356,7 @@ jobs:
             add 'Cms__BaseUrl'                           "$CMS_BASE_URL"
             add 'Internal__ProxyForwardingSecret'        "$PROXY_SECRET"
             add 'Internal__HealthArticlesKey'            "$HEALTH_ARTICLES_KEY"
+            add 'Internal__BotServiceKey'                "$BOT_SERVICE_KEY"
             add 'Mcp__ServiceKeys'                       "$MCP_SERVICE_KEYS"
             add 'HealthWiki__ContributorBaseUrl'         "$HEALTHWIKI_BASE_URL"
             # Dev only: the sign-in code is also shown on the Doctor Dekho page (and only works while ASPNETCORE_ENVIRONMENT is Development).
@@ -471,6 +478,7 @@ jobs:
           CMS_BASE_URL:    ${{ vars.CMS_BASE_URL || 'http://151.185.45.67:5002' }}
           PROXY_SECRET:    ${{ secrets.INTERNAL_PROXY_SECRET }}
           MCP_SERVICE_KEYS: ${{ secrets.PROD_MCP_SERVICE_KEYS }}
+          BOT_SERVICE_KEY: ${{ secrets.PROD_BOT_SERVICE_KEY }}
           HEALTH_ARTICLES_KEY: ${{ secrets.INTERNAL_HEALTH_ARTICLES_KEY }}
           HEALTHWIKI_BASE_URL: ${{ vars.PROD_DOCTORDEKHO_URL || 'https://doctordekho.nexeagle.com' }}
           HEALTHWIKI_IMAGE_BUCKET: ${{ vars.PROD_HEALTHWIKI_BUCKET || 'nexeagle-healthwiki-prod' }}
@@ -523,6 +531,7 @@ jobs:
           add 'Cms__BaseUrl'                           "$CMS_BASE_URL"
           add 'Internal__ProxyForwardingSecret'        "$PROXY_SECRET"
           add 'Internal__HealthArticlesKey'            "$HEALTH_ARTICLES_KEY"
+          add 'Internal__BotServiceKey'                "$BOT_SERVICE_KEY"
           add 'Mcp__ServiceKeys'                       "$MCP_SERVICE_KEYS"
           add 'HealthWiki__ContributorBaseUrl'         "$HEALTHWIKI_BASE_URL"
           add 'HealthWiki__ImageBucket'                "$HEALTHWIKI_IMAGE_BUCKET"
