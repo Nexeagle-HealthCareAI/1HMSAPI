@@ -1,11 +1,14 @@
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
+using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Application.Services.Interfaces;
 using EasyHMSAPI.Data.Enums;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 {
@@ -19,13 +22,28 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
     {
         public const int MaxFailedAttempts = 5;
 
+        // Meta WhatsApp template "change_mobile_number": "Hello {name}, the {what} on your 1HMS account was changed to {new value} on {date}.
+        // If this was not you, please contact your hospital administrator immediately." The parameter names must match the template exactly.
+        public const string NoticeTemplate = "change_mobile_number";
+        public const string NoticeNameParam = "user_name";
+        public const string NoticeWhatParam = "what";
+        public const string NoticeNewValueParam = "new_value";
+        public const string NoticeDateParam = "changed_on";
+
         private readonly AppDbContext _context;
         private readonly IMaskingService _masking;
+        private readonly IWhatsAppMessagingService? _whatsApp;
+        private readonly IConfiguration? _configuration;
+        private readonly ILogger<ContactChangeConfirmHandler>? _logger;
 
-        public ContactChangeConfirmHandler(AppDbContext context, IMaskingService masking)
+        public ContactChangeConfirmHandler(AppDbContext context, IMaskingService masking,
+            IWhatsAppMessagingService? whatsApp = null, IConfiguration? configuration = null, ILogger<ContactChangeConfirmHandler>? logger = null)
         {
             _context = context;
             _masking = masking;
+            _whatsApp = whatsApp;
+            _configuration = configuration;
+            _logger = logger;
         }
 
         public async Task<ContactChangeConfirmResponseModel> Handle(ContactChangeConfirmRequestModel request, CancellationToken cancellationToken)
@@ -101,12 +119,41 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 return Fail("INVALID_OTP", "The code is incorrect.");
             }
 
+            await NotifyOldNumberAsync(user.UserID, channel, old, newValue, now, cancellationToken);
+
             return new ContactChangeConfirmResponseModel
             {
                 Success = true,
                 Message = channel == "mobile" ? "Mobile number updated." : "E-mail updated.",
                 NewValue = newValue,
             };
+        }
+
+        // Tells the person on the number the account had before (for an e-mail change, the account's mobile number) that the
+        // change happened, so a takeover is noticed. Best effort: a failed send never undoes or blocks the saved change.
+        private async Task NotifyOldNumberAsync(Guid userId, string channel, string? oldValue, string newValue, DateTime now, CancellationToken ct)
+        {
+            if (_whatsApp == null) return;
+            try
+            {
+                var to = channel == "mobile" ? oldValue : (await _context.Users.AsNoTracking().Where(u => u.UserID == userId).Select(u => u.MobileNumber).FirstOrDefaultAsync(ct));
+                if (string.IsNullOrWhiteSpace(to)) return;
+                if (_configuration != null && TesterAccounts.IsTester(_configuration, to)) return; // tester numbers send nothing
+
+                var name = await _context.UserProfiles.AsNoTracking().Where(p => p.UserID == userId).Select(p => p.FullName).FirstOrDefaultAsync(ct);
+                var ist = now.AddMinutes(330).ToString("d MMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " IST";
+                await _whatsApp.SendNamedTemplateTrackedAsync(to, NoticeTemplate, new[]
+                {
+                    new KeyValuePair<string, string>(NoticeNameParam, string.IsNullOrWhiteSpace(name) ? "there" : name!),
+                    new KeyValuePair<string, string>(NoticeWhatParam, channel == "mobile" ? "mobile number" : "e-mail"),
+                    new KeyValuePair<string, string>(NoticeNewValueParam, newValue),
+                    new KeyValuePair<string, string>(NoticeDateParam, ist),
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Could not send the contact-change notice for user {UserId}", userId);
+            }
         }
 
         private bool Matches(string? stored, string? otp)

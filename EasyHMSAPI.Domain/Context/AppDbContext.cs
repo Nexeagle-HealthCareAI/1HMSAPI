@@ -182,6 +182,16 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<NhcxClaim> NhcxClaims { get; set; }
         public DbSet<NhcxClaimPlan> NhcxClaimPlans { get; set; }
         public DbSet<NhcxClaimAuth> NhcxClaimAuths { get; set; }
+        public DbSet<NhcxClaimPlanBenefit> NhcxClaimPlanBenefits { get; set; }
+        public DbSet<NhcxClaimPlanForm> NhcxClaimPlanForms { get; set; }
+        public DbSet<NhcxClaimAuthItem> NhcxClaimAuthItems { get; set; }
+        public DbSet<NhcxClaimAuthRequirement> NhcxClaimAuthRequirements { get; set; }
+        public DbSet<NhcxClaimLine> NhcxClaimLines { get; set; }
+        public DbSet<NhcxClaimDiagnosis> NhcxClaimDiagnoses { get; set; }
+        public DbSet<NhcxClaimCareTeam> NhcxClaimCareTeams { get; set; }
+        public DbSet<NhcxClaimFormAnswer> NhcxClaimFormAnswers { get; set; }
+        public DbSet<NhcxClaimDocument> NhcxClaimDocuments { get; set; }
+        public DbSet<NhcxBiometricAuth> NhcxBiometricAuths { get; set; }
         public DbSet<NhcxClaimPreauth> NhcxClaimPreauths { get; set; }
         public DbSet<NhcxClaimPredetermination> NhcxClaimPredeterminations { get; set; }
         public DbSet<NhcxClaimSubmission> NhcxClaimSubmissions { get; set; }
@@ -1330,6 +1340,54 @@ namespace EasyHMSAPI.Domain.Context
                 entity.ToTable("NhcxClaimAuth");
                 entity.HasIndex(e => e.ClaimId).IsUnique();
                 entity.HasIndex(e => e.CorrelationId);
+            });
+            modelBuilder.Entity<NhcxClaimPlanBenefit>(entity =>
+            {
+                entity.ToTable("NhcxClaimPlanBenefit");
+                entity.HasIndex(e => new { e.PlanId, e.Seq });
+                entity.Property(e => e.Rate).HasColumnType("decimal(18,2)");
+            });
+            modelBuilder.Entity<NhcxClaimPlanForm>(entity =>
+            {
+                entity.ToTable("NhcxClaimPlanForm");
+                entity.HasIndex(e => new { e.PlanId, e.Url }).IsUnique();
+            });
+            modelBuilder.Entity<NhcxClaimAuthItem>(entity =>
+            {
+                entity.ToTable("NhcxClaimAuthItem");
+                entity.HasIndex(e => new { e.AuthId, e.Seq });
+                entity.Property(e => e.AllowedAmount).HasColumnType("decimal(18,2)");
+            });
+            modelBuilder.Entity<NhcxClaimAuthRequirement>(entity =>
+            {
+                entity.ToTable("NhcxClaimAuthRequirement");
+                entity.HasIndex(e => new { e.AuthId, e.Seq });
+            });
+            modelBuilder.Entity<NhcxClaimDiagnosis>(entity => { entity.ToTable("NhcxClaimDiagnosis"); entity.HasIndex(e => new { e.ClaimId, e.Seq }); });
+            modelBuilder.Entity<NhcxClaimCareTeam>(entity => { entity.ToTable("NhcxClaimCareTeam"); entity.HasIndex(e => new { e.ClaimId, e.Seq }); });
+            modelBuilder.Entity<NhcxClaimFormAnswer>(entity =>
+            {
+                entity.ToTable("NhcxClaimFormAnswer");
+                entity.HasIndex(e => new { e.ClaimId, e.FormUrl, e.LinkId }).IsUnique();
+            });
+            modelBuilder.Entity<NhcxBiometricAuth>(entity =>
+            {
+                entity.ToTable("NhcxBiometricAuth");
+                entity.HasIndex(e => new { e.PatientId, e.PayerCode, e.Stage, e.CreatedAt });
+                entity.HasIndex(e => new { e.ClaimId, e.Stage, e.CreatedAt });
+            });
+            modelBuilder.Entity<NhcxClaimDocument>(entity =>
+            {
+                entity.ToTable("NhcxClaimDocument");
+                entity.HasIndex(e => new { e.ClaimId, e.Id });
+                entity.HasIndex(e => e.SentCorrelationId);
+            });
+            modelBuilder.Entity<NhcxClaimLine>(entity =>
+            {
+                entity.ToTable("NhcxClaimLine");
+                entity.HasIndex(e => new { e.ClaimId, e.Seq });
+                foreach (var p in new[] { nameof(NhcxClaimLine.UnitPrice), nameof(NhcxClaimLine.Quantity), nameof(NhcxClaimLine.Amount) })
+                    entity.Property(p).HasColumnType("decimal(18,2)");
             });
             modelBuilder.Entity<NhcxClaimPreauth>(entity =>
             {

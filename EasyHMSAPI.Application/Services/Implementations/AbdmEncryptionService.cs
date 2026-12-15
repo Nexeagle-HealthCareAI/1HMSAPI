@@ -66,6 +66,13 @@ namespace EasyHMSAPI.Application.Services.Implementations
             }
         }
 
+        public async Task<(string Spki, string Algorithm)> PublicKeyAsync(CancellationToken cancellationToken)
+        {
+            var key = await GetPublicKeyAsync(forceRefresh: false, cancellationToken);
+            using var rsa = ImportRsaPublicKey(key.Pem);
+            return (Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo()), key.Algorithm);
+        }
+
         private static string Encrypt(string plainText, AbdmPublicKey key)
         {
             using var rsa = ImportRsaPublicKey(key.Pem);

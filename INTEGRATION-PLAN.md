@@ -5,15 +5,36 @@ insurer's package master, pre-authorisation, queries, claim, reprocess and payme
 Built with NHA's `nhcx-full` skill, version 1.17.2 (NHCX package commit 66fba99, checksums verified). Plan files
 are in `nhcx-plan/`; the screens are drawn on the "1HMS Claims (NHCX) screens" design canvas.
 
-**Where it stands (11 Dec 2026):** phases 1 to 3 done on `feature/nhcx`, 3 of 11 phases (27 %).
+**Where it stands (14 Dec 2026):** phases 1 to 5 done on `feature/nhcx`, 5 of 11 phases (45 %).
 
 ## Decisions
 
-The 18 desk questions of the skill (L1.A) are still open, so `nhcx-plan/plan.json` records the skill's defaults,
-each flagged. Two of them were proposed differently in chat and drawn that way on the design: withdraw an approved
-pre-authorisation after 72 hours with no admission, and check for payer replies every 60 seconds. Both wait for
-confirmation. Settled by the integrator: the claims settings live under Claims, not the 1HMS Settings rail; every
-screen is plain and usable by anyone, with no AI logo or imagery.
+The 18 desk questions of the skill (L1.A) were answered by the integrator on 14 Dec 2026 and are recorded in
+`nhcx-plan/plan.json` with his choice quoted. He took the recommended answer on all 18:
+
+| Question | Answer |
+|---|---|
+| Walk-in claims (`claim.registrationRequired`) | allowed: a claim may start on an ABHA, mobile or card number, and the patient is linked later |
+| Member id at the start (`claim.captureMemberId`) | offered beside ABHA and mobile |
+| Package list fetch (`plan.trigger`) | automatic once the validation answers in force, reusing a ready list of the same policy and payer |
+| Package list refresh (`plan.refresh`) | only by the desk ("Fetch again") |
+| Package list reuse (`plan.scope`) | once per payer and policy, shared by every case on it |
+| Package list fields (`plan.fields`) | everything in F5, with the extra detail under "More" |
+| Coverage benefits check (`preauth.benefitsFirst`) | offered, never blocking |
+| Authorisation requirements check (`preauth.authRequirementsFirst`) | offered, never blocking |
+| Pre-authorisation before admission (`preauth.admission`) | allowed; the admission is linked on the Claim tab, found by ABHA |
+| Auto-withdraw (`preauth.autoCancelHours`) | 72 hours after approval with no admission linked |
+| Additional documents (`documents.additional`) | allowed |
+| Aadhaar (`documents.aadhaar`) | sent only where the payer wants it |
+| Biometric check (`verification.biometric`) | only where the payer requires it |
+| Admission needed for a claim (`claim.admissionRequired`) | always |
+| Discharge intimation (`claim.dischargeIntimation`) | not sent |
+| Two-step discharge and claim (`claim.dischargeStep`) | follows each payer's setting |
+| Payer replies (`responses.check`) | the case checks every 60 seconds while something is with the payer; Refresh stays |
+| Payer letters (`payer.letters`) | all: the approval letter and every attachment on a reply or query |
+
+Also settled by the integrator: the claims settings live under Claims, not the 1HMS Settings rail; every screen is
+plain and usable by anyone, with no AI logo or imagery.
 
 ## Phase 3 choices
 
@@ -26,8 +47,79 @@ screen is plain and usable by anyone, with no AI logo or imagery.
 - Keys rotate only when `Nhcx:Participant:PrivateKey` is an `@file` reference; staged and previous keys live in
   `Nhcx:KeyStore:Dir` (else the active key file's folder), never in the database or the repository.
 - The rail's Claims entry opens the settings until the claims list arrives in phase 4.
-- The other desk choices drawn on the design (plan fetching, auto-withdraw, biometric, polling) wait for the 18 desk answers and
+- The other desk choices drawn on the design (plan fetching, auto-withdraw, biometric, polling), since answered (see Decisions),
   are added with the phases that use them.
+
+## Phase 4 choices
+
+- A case is keyed in URLs by its `ExternalId` (a GUID), never its row number.
+- The patient on a case is the patient register's `RegistrationId`; the desk picks the patient by UHID, and the ABHA number
+  comes from the registration, else a linked ABHA account.
+- The claim list and the claim dashboard are one page for now (the list with its quick tabs); the dashboard tiles and charts
+  come later.
+- The case page shows only the Overview tab; each later tab appears with its phase, and no next action points at a tab that
+  is not built yet.
+- After a validation in force, the insurance plan fetch (A3) is added in phase 5; the case notes where it goes.
+- Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
+  the policy-check wait re-reads the case every 4 seconds.
+
+## Phase 6 choices (part 3)
+
+- Beneficiary verification sits at the top of the Pre-authorisation tab. It is shown where the insurer needs proof of presence
+  (the government adapter, or a plan asking for the Aadhaar proof `ADN`), and elsewhere only once the desk has used it on a case.
+  All three methods are built: fingerprint and iris through the RD service on the desk machine (or a pasted PID block), and face
+  through a QR code the patient scans with the ABHA app.
+- The Aadhaar number for face verification is sealed in the page with the ABHA service's public key
+  (`GET claims/abha/certificate`, from the M1 encryption service), so the server never sees it in clear.
+- Tokens are kept in `NhcxBiometricAuth` and never leave the server. A held `Preauth` token rides on the eligibility checks
+  (once a patient is linked), the pre-authorisation, its enhancements and query answers, for any insurer, and the consent form is
+  then left out. A lapsed user token is refreshed before the send; if that fails the send goes out as before.
+- The user-token header is `Nhcx:BiometricTokenHeader`, default `x-hcx-user-token`, because NHA has not published the name. Correct
+  it from the onboarding letter. The production hosts (`Nhcx:Urls:Biometric`, `Face`, `FaceQr`) also come from that letter.
+- The Discharge stage card and the handover of the case's attempts to the patient on admission linking are ready in the API
+  (`NhcxBiometrics.OnAdmissionLinkedAsync`) and get wired into the Claim tab in phase 7.
+
+## Phase 6 choices (part 2)
+
+- Withdrawing a pre-authorisation and asking where it stands sit on one card under the pre-authorisation, shown once it has been sent.
+  No database change was needed: the cancel columns on `NhcxClaimPreauth` and the `NhcxClaimEnquiry` table came with phase 2.
+- An accepted withdrawal, whether it comes back as a Task (C7) or as a ClaimResponse adjudicated cancelled (C5), gives the case a
+  fresh claim number. The withdrawn number stays on the leg and the insurer's reference moves to `CancelledPreauthRef`.
+- The automatic withdrawal runs every 15 minutes in `NhcxPreauthWithdrawBackgroundService`. It sends reason `other` with the note
+  "Patient not admitted within 72 hours of the approval." and tries each case once; a refusal or failed send is left for the desk.
+  The card warns the desk of the deadline while no admission is linked. `Nhcx:PreauthAutoCancelHours` = 0 turns it off.
+- "Ask where it stands" is offered only while the pre-authorisation waits for a payer that answers a status Task (the private
+  default). PMJAY answers none, so its claim search (`v1/search/submit`) comes with the claim in phase 7, where it belongs.
+
+## Phase 6 choices (part 1)
+
+- Diagnoses are picked from the 1HMS ICD-10 list (`LookupMaster`, type `ICD10`). 1HMS holds no ICD-10 to SNOMED CT map, so each
+  diagnosis goes out as ICD-10 alone, which F8 allows; a map can be added later without changing the screens.
+- The care team names 1HMS doctors (`Doctors.DoctorID`); a doctor's HPR ID is sent when set, else the doctor's 1HMS id, and the
+  degree is read off the written qualification as F16 says.
+- Files are stored with the case in `NhcxClaimDocument.Data` (at most 10 MB each), not in MinIO, so what the insurer was sent can
+  never change underneath the case.
+- "From records" (attaching an ABDM health record as FHIR instead of a scan) is left for later: 1HMS's M2 record builders exist, but
+  wiring them in is a piece of its own. The desk uploads files meanwhile.
+- D27 (custom line items) is retired by the spec and not created.
+
+## Phase 5 choices
+
+- The package master is held per case (D10), with the newest ready copy of the same policy, facility and payer reused instead of
+  asking again (`plan.scope`). A copy keeps no ResponseJson; the source row holds the audit copy.
+- The plan is fetched by itself once a validation opens a case in force, and when the desk chooses the patient on a family card
+  (`plan.trigger`, `Nhcx:PlanTrigger` = automatic). From the callback it runs beside the answer in its own scope
+  (`INhcxFollowUps`), never inside it, and never raises.
+- Every field the payer sends is stored (`plan.fields`): the plan's period, aliases, owner and exclusions go to a new
+  `NhcxClaimPlan.DetailsJson`, shown under the plan's "More" section on the tab.
+- The D11 and D16 uniqueness rules include the package name, too long for an index key in SQL Server, so the API enforces them
+  before writing and the indexes serve the reads.
+- The case page re-reads itself every 60 seconds while the validation or the plan is with the payer (`responses.check`,
+  `Nhcx:ResponsePollSeconds`); the two check cards use the payer's `check_poll_seconds` and stop after 10 minutes. Ledger polling
+  (A10 to A13) is still to come, so for now an answer arrives through the callback.
+- `Nhcx:PreauthAutoCancelHours` (72) is in place for phase 6, which withdraws an approved pre-authorisation with no admission.
+- The screens say "insurer" and plain words throughout ("package list", "Ward / ICU", "Approval and documents needed",
+  "What the policy covers"); the server's refusals keep the spec's wording.
 
 ## Phases
 
@@ -36,9 +128,9 @@ screen is plain and usable by anyone, with no AI logo or imagery.
 | 1 | Foundation: the in-process gateway (G1 to G10), settings, inbound door wired to a stub C1 that answers `unmatched` | done | gateway sends and receives in dry-run tests; inbound door answers 202 | 35 NHCX unit tests pass; `create_nhcx_ledger_2026_12.sql` |
 | 2 | Data: claim and leg tables (D9, D10, D13, D18 to D21, D23, D24, D29, D30), D1 to D3 field changes, the real C1 dispatch and the message archive | done | C1 routes a delivered reply to its leg by correlation id | 17 more NHCX unit tests (52 in all) pass; `create_nhcx_claims_2026_12.sql`; C2 to C10 answer `unmatched` until their phase builds them |
 | 3 | Claims settings and participant master: S19 and S20 under Claims, D32 and its daily refresh, D33 payer configuration, key slots and rotation, registry fetch and update, G11 startup checks | done | settings page shows the registry record and certificate verdicts | 19 more API tests (71 NHCX in all) and 3 screen tests pass; `create_nhcx_settings_2026_12.sql`; screens at `/claims/settings` and `/claims/settings/payers` |
-| 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | pending | T3 policy search and eligibility passes against the sandbox | |
-| 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | pending | T4 plan and authorisation requirements pass | |
-| 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | pending | T5 to T9 pass | |
+| 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | done in code; sandbox T3 run waits for NHCX on Dev | T3 policy search and eligibility passes against the sandbox | 23 more API tests (94 NHCX in all) and 4 screen tests pass; screens at `/claims`, `/claims/new`, `/claims/:id/validating`, `/claims/:id`, `/claims/discover` |
+| 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | done in code; sandbox T4 run waits for NHCX on Dev | T4 plan and authorisation requirements pass | 27 more API tests (121 NHCX in all), read against NHA's own example replies, and 3 screen tests pass; `create_nhcx_plan_lines_2026_12.sql`; the Pre-authorisation tab of `/claims/:id` |
+| 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | done in code: A4, A6 cancel and status, A18, C5, C7, C8, F7 to F10, F19, D17, D18, D25, D26, D28, D29, D31, S4, S9, S18 | T5 to T9 pass | part 1: 15 more API tests (136 NHCX in all) and 2 screen tests pass; `create_nhcx_preauth_2026_12.sql`. Part 2: 8 more API tests (144 NHCX) and 2 screen tests; no migration. Part 3: 6 more API tests (150 NHCX) and 2 screen tests; `create_nhcx_biometric_auth_2026_12.sql` |
 | 7 | Payer communication: A7, C9, F11, F12, D23, S10 | pending | T7 query answered passes | |
 | 8 | Claim: A5, C6, D20, S11 | pending | T10 and T12 pass | |
 | 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | pending | T11 passes | |
