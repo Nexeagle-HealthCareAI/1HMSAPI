@@ -2,6 +2,7 @@ using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Application.Services.Interfaces;
+using EasyHMSAPI.Application.Services.Models;
 using EasyHMSAPI.Data.Enums;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
@@ -11,6 +12,7 @@ using Moq;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -53,7 +55,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             _config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
 
             _request = new ContactChangeRequestHandler(_context, _whatsApp.Object, _email.Object, _config, _masking.Object);
-            _confirm = new ContactChangeConfirmHandler(_context, _masking.Object);
+            _confirm = new ContactChangeConfirmHandler(_context, _masking.Object, _whatsApp.Object, _config);
         }
 
         [TearDown]
@@ -104,6 +106,77 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(log.NewValue, Is.EqualTo("9111111111"));
             Assert.That(log.ChangedBy, Is.EqualTo(user.UserID));
             Assert.That(await _context.PendingContactChanges.AnyAsync(), Is.False, "the request is single use");
+        }
+
+        [Test]
+        public async Task Mobile_Change_TellsTheOldNumber_WithTheNameAndNewNumber()
+        {
+            var user = SeedUser("9000000001", "a@example.com", withPassword: true, admin: false);
+            _context.UserProfiles.Add(new UserProfile { UserProfileID = Guid.NewGuid(), UserID = user.UserID, FullName = "Aquib" });
+            await _context.SaveChangesAsync();
+            IReadOnlyList<KeyValuePair<string, string>>? args = null;
+            string? to = null, template = null;
+            _whatsApp.Setup(w => w.SendNamedTemplateTrackedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<KeyValuePair<string, string>>>()))
+                .Callback<string, string, IReadOnlyList<KeyValuePair<string, string>>>((m, t, p) => { to = m; template = t; args = p; })
+                .ReturnsAsync(WhatsAppSendResult.Refused);
+
+            await _request.Handle(new ContactChangeRequestRequestModel { CallerUserId = user.UserID, Channel = "mobile", NewValue = "9111111111" }, CancellationToken.None);
+            var confirm = await _confirm.Handle(new ContactChangeConfirmRequestModel { CallerUserId = user.UserID, Channel = "mobile", Otp = _sent["9111111111"] }, CancellationToken.None);
+
+            Assert.That(confirm.Success, Is.True, confirm.Message);
+            Assert.That(to, Is.EqualTo("9000000001"), "the notice goes to the number the account had before");
+            Assert.That(template, Is.EqualTo(ContactChangeConfirmHandler.NoticeTemplate));
+            Assert.That(args!.Single(a => a.Key == ContactChangeConfirmHandler.NoticeNameParam).Value, Is.EqualTo("Aquib"));
+            Assert.That(args!.Single(a => a.Key == ContactChangeConfirmHandler.NoticeWhatParam).Value, Is.EqualTo("mobile number"));
+            Assert.That(args!.Single(a => a.Key == ContactChangeConfirmHandler.NoticeNewValueParam).Value, Is.EqualTo("9111111111"));
+        }
+
+        [Test]
+        public async Task Email_Change_TellsTheAccountsMobile_WithWhatChanged()
+        {
+            var user = SeedUser("9000000001", "a@example.com", withPassword: true, admin: false);
+            IReadOnlyList<KeyValuePair<string, string>>? args = null;
+            string? to = null;
+            _whatsApp.Setup(w => w.SendNamedTemplateTrackedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<KeyValuePair<string, string>>>()))
+                .Callback<string, string, IReadOnlyList<KeyValuePair<string, string>>>((m, t, p) => { to = m; args = p; })
+                .ReturnsAsync(WhatsAppSendResult.Refused);
+
+            await _request.Handle(new ContactChangeRequestRequestModel { CallerUserId = user.UserID, Channel = "email", NewValue = "new@example.com" }, CancellationToken.None);
+            var confirm = await _confirm.Handle(new ContactChangeConfirmRequestModel { CallerUserId = user.UserID, Channel = "email", Otp = _sent["new@example.com"] }, CancellationToken.None);
+
+            Assert.That(confirm.Success, Is.True, confirm.Message);
+            Assert.That(to, Is.EqualTo("9000000001"), "an e-mail change is told to the account's mobile number");
+            Assert.That(args!.Single(a => a.Key == ContactChangeConfirmHandler.NoticeWhatParam).Value, Is.EqualTo("e-mail"));
+            Assert.That(args!.Single(a => a.Key == ContactChangeConfirmHandler.NoticeNewValueParam).Value, Is.EqualTo("new@example.com"));
+        }
+
+        [Test]
+        public async Task Mobile_Change_StillSaves_WhenTheNoticeFails()
+        {
+            var user = SeedUser("9000000001", "a@example.com", withPassword: true, admin: false);
+            _whatsApp.Setup(w => w.SendNamedTemplateTrackedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<KeyValuePair<string, string>>>()))
+                .ThrowsAsync(new InvalidOperationException("meta down"));
+
+            await _request.Handle(new ContactChangeRequestRequestModel { CallerUserId = user.UserID, Channel = "mobile", NewValue = "9111111111" }, CancellationToken.None);
+            var confirm = await _confirm.Handle(new ContactChangeConfirmRequestModel { CallerUserId = user.UserID, Channel = "mobile", Otp = _sent["9111111111"] }, CancellationToken.None);
+
+            Assert.That(confirm.Success, Is.True, confirm.Message);
+            Assert.That(await MobileOf(user.UserID), Is.EqualTo("9111111111"));
+        }
+
+        [Test]
+        public async Task Mobile_Change_OfATesterNumber_SendsNoNotice()
+        {
+            var tester = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["StaffAuth:TesterMobiles"] = "9000000001", ["ASPNETCORE_ENVIRONMENT"] = "Development" }).Build();
+            var confirmHandler = new ContactChangeConfirmHandler(_context, _masking.Object, _whatsApp.Object, tester);
+            var requestHandler = new ContactChangeRequestHandler(_context, _whatsApp.Object, _email.Object, tester, _masking.Object);
+            var user = SeedUser("9000000001", "a@example.com", withPassword: true, admin: false);
+
+            var req = await requestHandler.Handle(new ContactChangeRequestRequestModel { CallerUserId = user.UserID, Channel = "mobile", NewValue = "9111111111" }, CancellationToken.None);
+            var code = req.DevCode ?? _sent["9111111111"];
+            await confirmHandler.Handle(new ContactChangeConfirmRequestModel { CallerUserId = user.UserID, Channel = "mobile", Otp = code }, CancellationToken.None);
+
+            _whatsApp.Verify(w => w.SendNamedTemplateTrackedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<KeyValuePair<string, string>>>()), Times.Never);
         }
 
         [Test]
