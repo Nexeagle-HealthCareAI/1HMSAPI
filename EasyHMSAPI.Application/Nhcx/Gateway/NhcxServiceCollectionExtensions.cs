@@ -74,6 +74,9 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             // Beneficiary verification (phase 6 part 3): ABDM's biometric service and the attempts.
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxBioService, EasyHMSAPI.Application.Nhcx.Claims.NhcxBioHttpService>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxBiometrics>();
+            // Payer communication (phase 7): C9 files the payer's message, A7 answers or acknowledges it.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxCommunications>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxCommunicationCallback>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

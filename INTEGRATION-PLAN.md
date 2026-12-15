@@ -63,6 +63,19 @@ plain and usable by anyone, with no AI logo or imagery.
 - Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
   the policy-check wait re-reads the case every 4 seconds.
 
+## Phase 7 choices
+
+- The insurer's questions, notices and notes are on the case's Messages tab, one card per leg, newest first, with open questions
+  unfolded. A notice is acknowledged the moment it arrives; the tab only offers to send it again after a failure.
+- A reply can carry text, documents already on the case, new files (filed on the case at the queried leg's stage first) and notes
+  on individual items. The reply goes back on the insurer's own thread as `response.complete` on `v1/communication/on_request`,
+  under the configured reply workflow (`communication_preauth` 19, `communication_claim` 161), else the request's own workflow id.
+- Matching reads the insurer's own number first, then what the request points at. Where the request points at a Claim inside its
+  own bundle, that Claim's identifiers name the case too; NHA's generic example names the case only that way.
+- The generic reply also carries every entry the echoed request references, lifted from the insurer's own bundle, so no reference
+  in it dangles. PMJAY's reply follows its CommunicationOnRequestDocument shape and echoes no case resources.
+- "From records" is still postponed, as in phase 6.
+
 ## Phase 6 choices (part 3)
 
 - Beneficiary verification sits at the top of the Pre-authorisation tab. It is shown where the insurer needs proof of presence
@@ -131,7 +144,7 @@ plain and usable by anyone, with no AI logo or imagery.
 | 4 | Policy and eligibility: A1, A2, C2, F2, F3, F15 to F18, S1, S2, S3, S5, S6 shell, S17 | done in code; sandbox T3 run waits for NHCX on Dev | T3 policy search and eligibility passes against the sandbox | 23 more API tests (94 NHCX in all) and 4 screen tests pass; screens at `/claims`, `/claims/new`, `/claims/:id/validating`, `/claims/:id`, `/claims/discover` |
 | 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | done in code; sandbox T4 run waits for NHCX on Dev | T4 plan and authorisation requirements pass | 27 more API tests (121 NHCX in all), read against NHA's own example replies, and 3 screen tests pass; `create_nhcx_plan_lines_2026_12.sql`; the Pre-authorisation tab of `/claims/:id` |
 | 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | done in code: A4, A6 cancel and status, A18, C5, C7, C8, F7 to F10, F19, D17, D18, D25, D26, D28, D29, D31, S4, S9, S18 | T5 to T9 pass | part 1: 15 more API tests (136 NHCX in all) and 2 screen tests pass; `create_nhcx_preauth_2026_12.sql`. Part 2: 8 more API tests (144 NHCX) and 2 screen tests; no migration. Part 3: 6 more API tests (150 NHCX) and 2 screen tests; `create_nhcx_biometric_auth_2026_12.sql` |
-| 7 | Payer communication: A7, C9, F11, F12, D23, S10 | pending | T7 query answered passes | |
+| 7 | Payer communication: A7, C9, F11, F12, D23, S10 | done in code: A7 reply and acknowledgement, C9, F11, F12 (generic and PMJAY shapes), S10 as the Messages tab; 13 more API tests (163 NHCX) and 3 screen tests; no migration (D23 came with phase 2) | T7 query answered passes | |
 | 8 | Claim: A5, C6, D20, S11 | pending | T10 and T12 pass | |
 | 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | pending | T11 passes | |
 | 10 | Patient and practitioner field changes: HPR id and qualification on doctors (D2), ABHA lookups (S13 to S16) | pending | doctors carry an HPR id for the care team | |

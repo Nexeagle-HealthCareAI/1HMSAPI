@@ -27,14 +27,16 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly NhcxPreauths _preauths;
         private readonly NhcxCancels _cancels;
         private readonly NhcxBiometrics _bio;
+        private readonly NhcxCommunications _communications;
         private readonly EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService _abhaKey;
         private readonly ILogger<ClaimsController> _logger;
 
         public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
-            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, NhcxBiometrics bio,
+            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, NhcxBiometrics bio, NhcxCommunications communications,
             EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService abhaKey, ILogger<ClaimsController> logger)
         {
             _bio = bio;
+            _communications = communications;
             _abhaKey = abhaKey;
             _cancels = cancels;
             _draft = draft;
@@ -340,6 +342,43 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpPost("{id:guid}/preauth/status")]
         public Task<IActionResult> AskStatus([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _cancels.AskStatusAsync(claim, ct) }));
+
+        // ---------- A7 payer communication (S10) ----------
+
+        [HttpGet("{id:guid}/communication")]
+        public Task<IActionResult> Communication([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _communications.ViewAsync(claim, ct)));
+
+        /// <summary>Multipart: text, document_ids (repeated), files with files_code and files_label, req_CODE per named document, note_SEQ per line.</summary>
+        [HttpPost("{id:guid}/queries/{queryId:int}/reply")]
+        [RequestSizeLimit(60_000_000)]
+        public Task<IActionResult> Reply([FromQuery] Guid hospitalId, Guid id, int queryId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim =>
+            {
+                var input = new NhcxReplyInput();
+                if (Request.HasFormContentType)
+                {
+                    var form = await Request.ReadFormAsync(ct);
+                    input.Text = form["text"].ToString();
+                    input.FilesCode = form["files_code"].ToString();
+                    input.FilesLabel = form["files_label"].ToString();
+                    foreach (var v in form["document_ids"]) if (int.TryParse(v, out var d)) input.DocumentIds.Add(d);
+                    foreach (var (key, value) in form)
+                        if (key.StartsWith("note_", StringComparison.Ordinal) && int.TryParse(key[5..], out var seq)) input.Notes[seq] = value.ToString();
+                    foreach (var f in form.Files)
+                    {
+                        if (f.Length == 0 && string.IsNullOrEmpty(f.FileName)) continue;
+                        var upload = await ReadUpload(f, ct);
+                        if (f.Name.StartsWith("req_", StringComparison.Ordinal)) input.Named[f.Name[4..]] = upload;
+                        else if (f.Name == "files") input.Files.Add(upload);
+                    }
+                }
+                return Ok(new { Success = true, Message = await _communications.ReplyAsync(claim, queryId, input, ct) });
+            });
+
+        [HttpPost("{id:guid}/queries/{queryId:int}/acknowledge")]
+        public Task<IActionResult> Acknowledge([FromQuery] Guid hospitalId, Guid id, int queryId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _communications.AcknowledgeAsync(queryId, claim, ct) }));
 
         // ---------- A18 beneficiary verification (S18) ----------
 

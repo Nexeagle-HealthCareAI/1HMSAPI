@@ -444,7 +444,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             if (f.Data.Length > MaxFileBytes) throw new NhcxSettingsException("A document may be at most 10 MB.");
         }
 
-        private NhcxClaimDocument NewDocument(NhcxClaim claim, NhcxUpload f, string? label, string? code, string? category, string stage) => new()
+        public NhcxClaimDocument NewDocument(NhcxClaim claim, NhcxUpload f, string? label, string? code, string? category, string stage) => new()
         {
             ClaimId = claim.Id,
             Filename = string.IsNullOrWhiteSpace(f.Filename) ? "document" : f.Filename.Length > 255 ? f.Filename[..255] : f.Filename,
