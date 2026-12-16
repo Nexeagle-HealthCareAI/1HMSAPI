@@ -37,10 +37,15 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             _context.Dispose();
         }
 
-        private Doctor AddDoctor(string name = "Dr. Meera Nair", string licence = "48213", string? council = "Delhi Medical Council", int? year = 2010)
+        // verified = the CMS has marked the doctor's registration as verified on 1HMS (the only thing that makes them VERIFIED in the Health Wiki).
+        private Doctor AddDoctor(string name = "Dr. Meera Nair", string licence = "48213", string? council = "Delhi Medical Council", int? year = 2010, bool verified = true)
         {
             var userId = Guid.NewGuid();
-            var d = new Doctor { DoctorID = Guid.NewGuid(), UserID = userId, LicenseNumber = licence, Qualification = "MBBS, MD", MedicalCouncil = council, RegistrationYear = year };
+            var d = new Doctor
+            {
+                DoctorID = Guid.NewGuid(), UserID = userId, LicenseNumber = licence, Qualification = "MBBS, MD", MedicalCouncil = council, RegistrationYear = year,
+                IsRegistrationVerified = verified, RegistrationVerifiedAt = verified ? DateTime.UtcNow : null,
+            };
             _context.Doctors.Add(d);
             _context.UserProfiles.Add(new UserProfile { UserProfileID = Guid.NewGuid(), UserID = userId, FullName = name });
             _context.SaveChanges();
@@ -113,21 +118,61 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         // ------------------------------------------------------------------------------------------ hospital doctor as contributor
 
         [Test]
-        public async Task FirstVisit_MakesAVerifiedContributor_FromTheDoctorsProfile()
+        public async Task FirstVisit_MakesAVerifiedContributor_FromTheDoctorsProfile_WhenTheyAreVerifiedOn1Hms()
         {
             var d = AddDoctor();
             var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
 
             Assert.That(c, Is.Not.Null);
             Assert.That(c!.Type, Is.EqualTo("HOSPITAL_DOCTOR"));
-            Assert.That(c.Status, Is.EqualTo("VERIFIED"), "a 1HMS doctor is verified without waiting for the NMC register check");
-            Assert.That(c.VerifiedBy, Is.EqualTo("1HMS doctor (auto)"));
+            Assert.That(c.Status, Is.EqualTo("VERIFIED"), "verified on 1HMS, so verified here");
+            Assert.That(c.VerifiedBy, Is.EqualTo("CMS (NMC register check)"));
             Assert.That(c.DoctorId, Is.EqualTo(d.DoctorID));
             Assert.That(c.FullName, Is.EqualTo("Dr. Meera Nair"));
             Assert.That(c.RegistrationNumber, Is.EqualTo("48213"));
             Assert.That(c.RegistrationCouncil, Is.EqualTo("Delhi Medical Council"));
             Assert.That(c.Mobile, Is.Null, "no mobile is copied");
             Assert.That(_context.HealthWikiAudits.Any(a => a.Action == "JOINED"), Is.True);
+        }
+
+        [Test]
+        public async Task ADoctorNotVerifiedOn1Hms_StaysPending_EvenWithARegistrationNumberAndCouncil()
+        {
+            var d = AddDoctor(verified: false);
+
+            var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
+
+            Assert.That(c!.RegistrationNumber, Is.EqualTo("48213"));
+            Assert.That(c.Status, Is.EqualTo("PENDING"), "the only rule is that 1HMS has verified them");
+        }
+
+        [Test]
+        public async Task ADoctorVerifiedOn1Hms_IsVerified_WithNoRegistrationNumberOrCouncilOnFile()
+        {
+            var d = AddDoctor(licence: "PENDING", council: null, year: null);
+
+            var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
+
+            Assert.That(c!.RegistrationNumber, Is.Null);
+            Assert.That(c.RegistrationCouncil, Is.Null);
+            Assert.That(c.Status, Is.EqualTo("VERIFIED"));
+        }
+
+        [Test]
+        public async Task WhenA1HmsDoctorGetsVerified_TheirHealthWikiRowFollowsOnTheNextLook_AndAVerifiedRowIsNeverTakenBack()
+        {
+            var d = AddDoctor(verified: false);
+            var c = (await _staff.EnsureContributorAsync(d.UserID, Ct))!;
+            Assert.That(c.Status, Is.EqualTo("PENDING"));
+
+            await SetNmcVerified(d);
+            await _staff.SyncHospitalDoctorsAsync(null, Ct);
+            Assert.That(_context.HealthWikiContributors.Single().Status, Is.EqualTo("VERIFIED"));
+            Assert.That(_context.HealthWikiAudits.Any(a => a.Action == "VERIFIED"), Is.True);
+
+            await SetNmcVerified(d, verified: false);
+            await _staff.SyncHospitalDoctorsAsync(null, Ct);
+            Assert.That(_context.HealthWikiContributors.Single().Status, Is.EqualTo("VERIFIED"), "someone already verified here stays verified");
         }
 
         [Test]
@@ -146,15 +191,14 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
-        public async Task APlaceholderLicence_IsNotARegistrationNumber_EvenIfTheCmsMarkedTheDoctor()
+        public async Task APlaceholderLicence_IsNotCopiedAsARegistrationNumber()
         {
-            var d = AddDoctor(licence: "PENDING", council: null, year: null);
-            await SetNmcVerified(d);
+            var d = AddDoctor(licence: "PENDING", council: null, year: null, verified: false);
 
             var c = await _staff.EnsureContributorAsync(d.UserID, Ct);
 
             Assert.That(c!.RegistrationNumber, Is.Null);
-            Assert.That(c.Status, Is.EqualTo("PENDING"), "the database needs a registration number and council before a doctor can be VERIFIED");
+            Assert.That(c.Status, Is.EqualTo("PENDING"), "not verified on 1HMS");
         }
 
         [Test]
@@ -175,16 +219,16 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
-        public async Task EveryDoctor_IsInTheCmsList_WithoutOpeningTheHealthWiki_AndVerifiedWhenTheyHaveARegistration()
+        public async Task EveryDoctor_IsInTheCmsList_WithoutOpeningTheHealthWiki_AndVerifiedWhenVerifiedOn1Hms()
         {
-            var d1 = AddDoctor("Dr. One", "111"); var d2 = AddDoctor("Dr. Two", "PENDING", null, null);
+            var d1 = AddDoctor("Dr. One", "111"); var d2 = AddDoctor("Dr. Two", "PENDING", null, null, verified: false);
 
             var list = await new GetContributorsAdminHandler(_context, _staff).Handle(new GetContributorsAdminRequestModel(), Ct);
             var again = await new GetContributorsAdminHandler(_context, _staff).Handle(new GetContributorsAdminRequestModel(), Ct);
 
             Assert.That(list.Contributors.Select(x => x.FullName), Is.EquivalentTo(new[] { "Dr. One", "Dr. Two" }));
             Assert.That(list.Contributors.Single(x => x.FullName == "Dr. One").Status, Is.EqualTo("VERIFIED"));
-            Assert.That(list.Contributors.Single(x => x.FullName == "Dr. Two").Status, Is.EqualTo("PENDING"), "no registration number yet");
+            Assert.That(list.Contributors.Single(x => x.FullName == "Dr. Two").Status, Is.EqualTo("PENDING"), "not verified on 1HMS yet");
             Assert.That(_context.HealthWikiContributors.All(x => x.Type == "HOSPITAL_DOCTOR" && (x.EnrolmentSource == "INVITED" || x.EnrolmentSource == "SELF_ENROLLED")), Is.True, "values the database allows");
             Assert.That(again.Contributors.Count, Is.EqualTo(2), "no duplicates on the next listing");
         }
@@ -210,6 +254,20 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var ok = await verify.Handle(new VerifyContributorRequestModel { ContributorId = c.ContributorId }, Ct);
             Assert.That(ok.Success, Is.True, ok.Message);
             Assert.That(ok.Contributor!.Status, Is.EqualTo("VERIFIED"));
+        }
+
+        [Test]
+        public async Task TheCmsVerifyButton_ForAHospitalDoctorNotVerifiedOn1Hms_SaysSo()
+        {
+            var d = AddDoctor(verified: false);
+            var c = (await _staff.EnsureContributorAsync(d.UserID, Ct))!;
+            var verify = new VerifyContributorHandler(_context, _staff, new RecordingNotifier());
+
+            var res = await verify.Handle(new VerifyContributorRequestModel { ContributorId = c.ContributorId }, Ct);
+
+            Assert.That(res.Success, Is.False);
+            Assert.That(res.StatusCode, Is.EqualTo(409));
+            Assert.That(res.Message, Does.Contain("not verified on 1HMS"));
         }
 
         [Test]

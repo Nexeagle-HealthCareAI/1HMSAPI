@@ -287,7 +287,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         public async Task WhenAHospitalDoctorApproves_TheirArticleGoesLive_AndTheAuthorAndTheyAreTold()
         {
             var userId = Guid.NewGuid(); var doctorId = Guid.NewGuid();
-            _context.Doctors.Add(new Doctor { DoctorID = doctorId, UserID = userId, LicenseNumber = "L-48213", MedicalCouncil = "Delhi Medical Council", RegistrationYear = 2010 });
+            _context.Doctors.Add(new Doctor { DoctorID = doctorId, UserID = userId, LicenseNumber = "L-48213", MedicalCouncil = "Delhi Medical Council", RegistrationYear = 2010, IsRegistrationVerified = true });
             _context.UserProfiles.Add(new UserProfile { UserProfileID = Guid.NewGuid(), UserID = userId, FullName = "Dr. Hospital" });
             await _context.SaveChangesAsync();
             var hospitalDoctor = (await _staff.EnsureContributorAsync(userId, Ct))!;
@@ -296,7 +296,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             await Cms(new SaveHealthArticleRequestModel { Slug = slug, ReviewerContributorId = hospitalDoctor.ContributorId, Status = "IN_REVIEW" });
             _n.Calls.Clear();
 
-            await _reviews.ReviewAsync(hospitalDoctor.ContributorId, slug, "APPROVE", null, true, Ct); // a 1HMS doctor is verified, so no waiting for the NMC check
+            await _reviews.ReviewAsync(hospitalDoctor.ContributorId, slug, "APPROVE", null, true, Ct); // a doctor verified on 1HMS is verified here, so no waiting
 
             Assert.That(_n.Of("N8").Select(t => t.Person), Is.EquivalentTo(new Guid?[] { author.ContributorId, hospitalDoctor.ContributorId }));
         }
