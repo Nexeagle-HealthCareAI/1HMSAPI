@@ -180,7 +180,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 : NhcxFhir.GenericReply(message, Parse(asked.RequestJson), await LegBundleAsync(claim, asked.Stage, ct), claim.ClaimNo, asked.ClaimRef,
                     asked.Id, behaviour.PayerSystem ?? NhcxFhir.Base, asked.ReasonCode, text, files, notes, facility, payer, asked.Stage, now);
 
-            var configured = NhcxPayerConfigs.WorkflowId(behaviour, asked.Stage == "claim" ? "communication_claim" : "communication_preauth");
+            var configured = NhcxPayerConfigs.WorkflowIdOrNull(behaviour, asked.Stage == "claim" ? "communication_claim" : "communication_preauth");
             var workflow = !string.IsNullOrWhiteSpace(configured) ? configured : await FallbackWorkflowAsync(asked, claim, ct);
             asked.ReplyText = text.Length == 0 ? null : text;
             asked.ReplyDocumentsJson = JsonSerializer.Serialize(documentIds);

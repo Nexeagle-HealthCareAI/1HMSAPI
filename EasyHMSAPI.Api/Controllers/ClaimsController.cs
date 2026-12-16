@@ -29,16 +29,18 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly NhcxBiometrics _bio;
         private readonly NhcxCommunications _communications;
         private readonly NhcxClaimLeg _claimLeg;
+        private readonly NhcxPayments _payments;
         private readonly EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService _abhaKey;
         private readonly ILogger<ClaimsController> _logger;
 
         public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
-            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, NhcxBiometrics bio, NhcxCommunications communications, NhcxClaimLeg claimLeg,
+            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, NhcxBiometrics bio, NhcxCommunications communications, NhcxClaimLeg claimLeg, NhcxPayments payments,
             EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService abhaKey, ILogger<ClaimsController> logger)
         {
             _bio = bio;
             _communications = communications;
             _claimLeg = claimLeg;
+            _payments = payments;
             _abhaKey = abhaKey;
             _cancels = cancels;
             _draft = draft;
@@ -325,6 +327,24 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpPost("{id:guid}/{leg:regex(^(preauth|claim)$)}/documents/dismiss")]
         public Task<IActionResult> Dismiss([FromQuery] Guid hospitalId, Guid id, string leg, [FromBody] DismissRequest body, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _draft.DismissAsync(claim, body.Code, body.Restore, ct, leg) }));
+
+        // ---------- A8 payments (S12) ----------
+
+        [HttpGet("{id:guid}/payments")]
+        public Task<IActionResult> Payments([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _payments.ViewAsync(claim, ct)));
+
+        [HttpPost("{id:guid}/payments/{paymentId:int}/acknowledge")]
+        public Task<IActionResult> AcknowledgePayment([FromQuery] Guid hospitalId, Guid id, int paymentId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _payments.AcknowledgeAsync(claim, paymentId, ct) }));
+
+        [HttpPost("{id:guid}/payments/{paymentId:int}/post")]
+        public Task<IActionResult> PostPayment([FromQuery] Guid hospitalId, Guid id, int paymentId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim =>
+            {
+                var user = HttpContext != null ? await EasyHMSAPI.Api.Common.UserContextHelper.GetCurrentUserFullNameAsync(HttpContext, ct) : null;
+                return Ok(new { Success = true, Message = await _payments.PostToBillAsync(claim, paymentId, user, ct) });
+            });
 
         // ---------- A5 the claim (S11) ----------
 

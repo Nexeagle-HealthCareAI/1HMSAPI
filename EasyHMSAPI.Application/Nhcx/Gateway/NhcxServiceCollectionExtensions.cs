@@ -80,6 +80,9 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             // The claim (phase 8): the claim leg and C6.
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxClaimLeg>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxClaimCallback>();
+            // Payments (phase 9): C10 records the notice, posts it to the bill and acknowledges it (A8).
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxPayments>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxPaymentCallback>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

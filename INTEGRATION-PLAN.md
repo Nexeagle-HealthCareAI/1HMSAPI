@@ -63,6 +63,19 @@ plain and usable by anyone, with no AI logo or imagery.
 - Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
   the policy-check wait re-reads the case every 4 seconds.
 
+## Phase 9 choices
+
+- A notice that reports money that moved is posted to the stay's bill through 1HMS's own payment handler (`AddPaymentEventRequestModel`,
+  the same path as the billing screen), as a `PAYMENT` with mode `INSURANCE` and the UTR as its transaction id, on the linked
+  admission's encounter, else the patient's newest open encounter. The handler's own rules apply: it refuses an amount above
+  what is due, and that refusal shows on the notice as "Not posted to the bill" with its reason.
+- Never money twice: a row already posted keeps its receipt. "Post to bill again" only refreshes the UTR on it; if the amount
+  changed, it is refused with a note to correct the receipt on the billing screen. This is stricter than D21, which would edit
+  the posted record; editing an allocated receipt from here risked the bill's allocations.
+- A `paid` notice with no UTR (the initiation) is recorded and acknowledged but not posted; the clearing notice completes the
+  same row. The workflow-id lookup gained a lenient form, so an adapter with no `payment_ack` echoes the notice's own workflow;
+  the same fix lets a phase 7 reply fall back to the request's workflow when an insurer row defines no reply workflow.
+
 ## Phase 8 choices
 
 - The Claim tab opens once the pre-authorisation is approved, part-approved or queried. Top to bottom: the Discharge stage proof of
@@ -163,7 +176,7 @@ plain and usable by anyone, with no AI logo or imagery.
 | 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | done in code: A4, A6 cancel and status, A18, C5, C7, C8, F7 to F10, F19, D17, D18, D25, D26, D28, D29, D31, S4, S9, S18 | T5 to T9 pass | part 1: 15 more API tests (136 NHCX in all) and 2 screen tests pass; `create_nhcx_preauth_2026_12.sql`. Part 2: 8 more API tests (144 NHCX) and 2 screen tests; no migration. Part 3: 6 more API tests (150 NHCX) and 2 screen tests; `create_nhcx_biometric_auth_2026_12.sql` |
 | 7 | Payer communication: A7, C9, F11, F12, D23, S10 | done in code: A7 reply and acknowledgement, C9, F11, F12 (generic and PMJAY shapes), S10 as the Messages tab; 13 more API tests (163 NHCX) and 3 screen tests; no migration (D23 came with phase 2) | T7 query answered passes | |
 | 8 | Claim: A5, C6, D20, S11 | done in code: A5 (discharge, claim and both query answers), C6 with the discharge verdicts 261/262/263, D20, S11 as the Claim tab with the admission link, discharge, claim documents and forms, the Discharge stage proof of presence; 4 more API tests (167 NHCX) and 3 screen tests; no migration (D20 came with phase 2) | T10 and T12 pass | |
-| 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | pending | T11 passes | |
+| 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | done in code: C10 (record, update the same payment, post to the bill, acknowledge), A8, F13, F14, D22 (new table), S12 as the Payments tab; 10 more API tests (177 NHCX) and 2 screen tests; `create_nhcx_payment_detail_2026_12.sql` | T11 passes | |
 | 10 | Patient and practitioner field changes: HPR id and qualification on doctors (D2), ABHA lookups (S13 to S16) | pending | doctors carry an HPR id for the care team | |
 | 11 | Navigation: the Claims entry in the side rail, Claims settings inside it | pending | the desk reaches every claims screen from the rail | |
 
