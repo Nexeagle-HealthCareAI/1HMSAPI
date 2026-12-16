@@ -88,6 +88,12 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         // ================= guards =================
 
         /// <summary>A4 ensure_preauth_open: every write to the pre-authorisation leg and every send calls this first.</summary>
+        /// <summary>The guard for a write to a leg: the pre-authorisation's lock (A4), nothing for the claim leg (D20).</summary>
+        public Task EnsureLegOpenAsync(NhcxClaim claim, string leg, CancellationToken ct)
+            => leg == "claim" ? Task.CompletedTask : EnsureOpenAsync(claim, ct);
+
+        public static string Leg(string? leg) => leg == "claim" ? "claim" : "preauth";
+
         public async Task EnsureOpenAsync(NhcxClaim claim, CancellationToken ct)
         {
             var status = await _db.NhcxClaimSubmissions.AsNoTracking().Where(s => s.ClaimId == claim.Id).Select(s => s.Status).FirstOrDefaultAsync(ct);
@@ -238,30 +244,34 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         /// the quoted packages' pre-stage forms and the policy's own pre-stage forms. Either way the scheme's Authentication
         /// Consent form when the plan carries one; never the Discharge Consent, nor a LAMA, DAMA or Death form. By title.
         /// </summary>
-        public async Task<IReadOnlyList<NhcxLegForm>> LegFormsAsync(NhcxClaim claim, CancellationToken ct)
+        public async Task<IReadOnlyList<NhcxLegForm>> LegFormsAsync(NhcxClaim claim, CancellationToken ct, string leg = "preauth")
         {
+            leg = Leg(leg);
             var plan = await _db.NhcxClaimPlans.AsNoTracking().FirstOrDefaultAsync(p => p.ClaimId == claim.Id && p.Status == "ready", ct);
             if (plan == null) return Array.Empty<NhcxLegForm>();
             var forms = await _db.NhcxClaimPlanForms.AsNoTracking().Where(f => f.PlanId == plan.Id).ToListAsync(ct);
             var byUrl = forms.GroupBy(f => f.Url).ToDictionary(g => g.Key, g => g.First());
             var urls = new List<string>();
+            var word = leg == "claim" ? "post" : "pre";
             var ruling = await RulingAsync(claim, ct);
             if (ruling != null)
             {
-                urls.AddRange(await _db.NhcxClaimAuthRequirements.AsNoTracking().Where(r => r.AuthId == ruling.Id && r.Kind == "form" && r.FormUrl != null)
-                    .Select(r => r.FormUrl!).ToListAsync(ct));
+                var ruled = await _db.NhcxClaimAuthRequirements.AsNoTracking().Where(r => r.AuthId == ruling.Id && r.Kind == "form" && r.FormUrl != null).ToListAsync(ct);
+                urls.AddRange(ruled.Where(r => leg == "preauth" || Stage(r.Stage) == "post").Select(r => r.FormUrl!));
             }
             else
             {
                 foreach (var b in await QuotedBenefitsAsync(claim, plan.Id, ct))
                     urls.AddRange((NhcxPlans.Read<List<NhcxRequirement>>(b.SupportingInfoJson) ?? new())
-                        .Where(r => r.Form != null && Stage(r.Stage) == "pre").Select(r => r.Form!));
+                        .Where(r => r.Form != null && Stage(r.Stage) == word).Select(r => r.Form!));
                 urls.AddRange((NhcxPlans.Read<List<NhcxRequirement>>(plan.PolicyDocumentsJson) ?? new())
-                    .Where(r => r.Form != null && Stage(r.Stage) == "pre").Select(r => r.Form!));
+                    .Where(r => r.Form != null && Stage(r.Stage) == word).Select(r => r.Form!));
             }
             // the consent stands in for the beneficiary's token: added when one is needed, left out once a token is held
-            var holdsToken = await NhcxBiometrics.HoldsTokenAsync(_db, claim, NhcxBiometrics.Preauth, ct);
-            var consent = forms.FirstOrDefault(f => IsAuthConsent(f.Title));
+            // the pre-authorisation's Authentication Consent and the claim's Discharge Consent, each for its own stage's token
+            var holdsToken = await NhcxBiometrics.HoldsTokenAsync(_db, claim, leg == "claim" ? NhcxBiometrics.Discharge : NhcxBiometrics.Preauth, ct);
+            bool IsLegConsent(string? title) => leg == "claim" ? IsDischargeConsent(title) : IsAuthConsent(title);
+            var consent = forms.FirstOrDefault(f => IsLegConsent(f.Title));
             if (consent != null && !holdsToken) urls.Add(consent.Url);
 
             var answers = await _db.NhcxClaimFormAnswers.AsNoTracking().Where(a => a.ClaimId == claim.Id).ToListAsync(ct);
@@ -270,11 +280,12 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             {
                 byUrl.TryGetValue(url, out var f);
                 var title = f?.Title ?? url;
-                if (IsDischargeConsent(title) || Conditional.IsMatch(title)) continue;
-                if (holdsToken && IsAuthConsent(title)) continue;
-                var mine = answers.Where(a => a.FormUrl == url && (a.Stage ?? "preauth") == "preauth" && a.Answer != null)
+                if (Conditional.IsMatch(title)) continue;
+                if (leg == "preauth" ? IsDischargeConsent(title) : IsAuthConsent(title)) continue;
+                if (holdsToken && IsLegConsent(title)) continue;
+                var mine = answers.Where(a => a.FormUrl == url && (a.Stage ?? "preauth") == leg && a.Answer != null)
                     .GroupBy(a => a.LinkId).ToDictionary(g => g.Key, g => g.First().Answer!);
-                list.Add(new NhcxLegForm(f?.Id, url, title, f?.Kind, f?.Stage ?? "pre", f == null, IsAuthConsent(title),
+                list.Add(new NhcxLegForm(f?.Id, url, title, f?.Kind, f?.Stage ?? word, f == null, IsLegConsent(title),
                     NhcxPlans.Read<List<NhcxFormItem>>(f?.ItemsJson) ?? new(), mine));
             }
             return list.OrderBy(f => f.Title, StringComparer.OrdinalIgnoreCase).ToList();
@@ -286,11 +297,12 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
 
         /// <summary>D17: a form's answers saved together; blank clears; a file becomes a document at the leg's stage.</summary>
         public async Task<string> SaveAnswersAsync(NhcxClaim claim, string? formUrl, IReadOnlyDictionary<string, string?> answers,
-            IReadOnlyDictionary<string, NhcxUpload> files, CancellationToken ct)
+            IReadOnlyDictionary<string, NhcxUpload> files, CancellationToken ct, string leg = "preauth")
         {
-            await EnsureOpenAsync(claim, ct);
-            var form = (await LegFormsAsync(claim, ct)).FirstOrDefault(f => f.Url == formUrl && !f.Missing)
-                       ?? throw new NhcxSettingsException("That form is not one this pre-authorisation asks for.");
+            leg = Leg(leg);
+            await EnsureLegOpenAsync(claim, leg, ct);
+            var form = (await LegFormsAsync(claim, ct, leg)).FirstOrDefault(f => f.Url == formUrl && !f.Missing)
+                       ?? throw new NhcxSettingsException(leg == "claim" ? "That form is not one this claim asks for." : "That form is not one this pre-authorisation asks for.");
             foreach (var (_, file) in files) CheckFile(file);
             var rows = await _db.NhcxClaimFormAnswers.Where(a => a.ClaimId == claim.Id && a.FormUrl == form.Url).ToListAsync(ct);
             var attached = 0;
@@ -299,7 +311,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 string? value;
                 if (files.TryGetValue(q.LinkId!, out var file))
                 {
-                    var doc = NewDocument(claim, file, q.Text.Length > 0 ? q.Text : form.Title, null, null, "preauth");
+                    var doc = NewDocument(claim, file, q.Text.Length > 0 ? q.Text : form.Title, null, null, leg);
                     _db.NhcxClaimDocuments.Add(doc);
                     await _db.SaveChangesAsync(ct);
                     value = doc.Id.ToString(CultureInfo.InvariantCulture);
@@ -310,8 +322,8 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 value = value?.Trim();
                 var row = rows.FirstOrDefault(r => r.LinkId == q.LinkId);
                 if (string.IsNullOrEmpty(value)) { if (row != null) _db.NhcxClaimFormAnswers.Remove(row); continue; }
-                if (row == null) _db.NhcxClaimFormAnswers.Add(new NhcxClaimFormAnswer { ClaimId = claim.Id, FormUrl = form.Url, LinkId = q.LinkId!, Answer = value, Stage = "preauth" });
-                else { row.Answer = value; row.Stage = "preauth"; }
+                if (row == null) _db.NhcxClaimFormAnswers.Add(new NhcxClaimFormAnswer { ClaimId = claim.Id, FormUrl = form.Url, LinkId = q.LinkId!, Answer = value, Stage = leg });
+                else { row.Answer = value; row.Stage = leg; }
             }
             await _db.SaveChangesAsync(ct);
             return attached > 0 ? $"Answers saved. {attached} file(s) attached." : "Answers saved.";
@@ -320,25 +332,37 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         // ================= D28 documents =================
 
         /// <summary>The documents the payer named for the pre-authorisation: the ruling's, else the quoted packages' pre-stage ones.</summary>
-        public async Task<IReadOnlyList<NhcxNamedDocument>> NamedDocumentsAsync(NhcxClaim claim, CancellationToken ct)
+        public async Task<IReadOnlyList<NhcxNamedDocument>> NamedDocumentsAsync(NhcxClaim claim, CancellationToken ct, string leg = "preauth")
         {
+            leg = Leg(leg);
+            var word = leg == "claim" ? "post" : "pre";
             var plan = await _db.NhcxClaimPlans.AsNoTracking().FirstOrDefaultAsync(p => p.ClaimId == claim.Id && p.Status == "ready", ct);
             if (plan == null) return Array.Empty<NhcxNamedDocument>();
             var named = new List<(string Code, string? Display, string? For, string Stage)>();
             var ruling = await RulingAsync(claim, ct);
             if (ruling != null)
                 named.AddRange((await _db.NhcxClaimAuthRequirements.AsNoTracking()
-                        .Where(r => r.AuthId == ruling.Id && r.Kind == "document" && r.AtPreauth && r.Code != null).OrderBy(r => r.Seq).ToListAsync(ct))
-                    .Select(r => (r.Code!, r.Display, r.ForCode, "pre")));
+                        .Where(r => r.AuthId == ruling.Id && r.Kind == "document" && r.Code != null).OrderBy(r => r.Seq).ToListAsync(ct))
+                    .Where(r => leg == "preauth" ? r.AtPreauth : Stage(r.Stage) == "post" || !r.AtPreauth)
+                    .Select(r => (r.Code!, r.Display, r.ForCode, word)));
             else
                 foreach (var b in await QuotedBenefitsAsync(claim, plan.Id, ct))
                     named.AddRange((NhcxPlans.Read<List<NhcxRequirement>>(b.SupportingInfoJson) ?? new())
-                        .Where(r => r.Form == null && r.Code != null && !r.Code.Equals("STG", StringComparison.OrdinalIgnoreCase) && Stage(r.Stage) == "pre")
-                        .Select(r => (r.Code!, r.Display, (string?)b.Code, "pre")));
+                        .Where(r => r.Form == null && r.Code != null && !r.Code.Equals("STG", StringComparison.OrdinalIgnoreCase) && Stage(r.Stage) == word)
+                        .Select(r => (r.Code!, r.Display, (string?)b.Code, word)));
+            if (leg == "claim")
+                named.AddRange((NhcxPlans.Read<List<NhcxRequirement>>(plan.PolicyDocumentsJson) ?? new())
+                    .Where(r => r.Form == null && r.Code != null && Stage(r.Stage) == "post").Select(r => (r.Code!, r.Display, (string?)null, word)));
+            if (leg == "claim")
+            {
+                named.RemoveAll(n => n.Code.Equals("HDS", StringComparison.OrdinalIgnoreCase));
+                named.Insert(0, ("HDS", "Hospital discharge summary", null, "post"));
+            }
             var dismissed = Dismissed(claim);
-            var docs = await DocumentRowsAsync(claim, "preauth", ct);
+            dismissed.Remove("claim:HDS");
+            var docs = await DocumentRowsAsync(claim, leg, ct);
             return named.GroupBy(n => n.Code, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
-                .Where(n => !dismissed.Contains("preauth:" + n.Code))
+                .Where(n => !dismissed.Contains(leg + ":" + n.Code))
                 .Select(n => new NhcxNamedDocument(n.Code, n.Display, n.For, n.Stage, docs.Where(d => d.Code == n.Code).OrderByDescending(d => d.Id).FirstOrDefault()))
                 .ToList();
         }
@@ -349,9 +373,11 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 .ToListAsync(ct);
 
         /// <summary>Free uploads under a common code (S9 upload row). All or nothing.</summary>
-        public async Task<string> AttachAsync(NhcxClaim claim, IReadOnlyList<NhcxUpload> files, string? code, string? label, CancellationToken ct)
+        public async Task<string> AttachAsync(NhcxClaim claim, IReadOnlyList<NhcxUpload> files, string? code, string? label, CancellationToken ct,
+            string leg = "preauth")
         {
-            await EnsureOpenAsync(claim, ct);
+            leg = Leg(leg);
+            await EnsureLegOpenAsync(claim, leg, ct);
             if (files.Count == 0) throw new NhcxSettingsException("Choose a PDF or image to attach.");
             var c = string.IsNullOrWhiteSpace(code) ? "CD" : code.Trim().ToUpperInvariant();
             if (!NhcxFhir.CommonDocumentCodes.ContainsKey(c)) throw new NhcxSettingsException("Choose what the file is filed as.");
@@ -364,23 +390,26 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 }
             }
             foreach (var f in files)
-                _db.NhcxClaimDocuments.Add(NewDocument(claim, f, string.IsNullOrWhiteSpace(label) ? NhcxFhir.CommonDocumentCodes[c] : label.Trim(), c, null, "preauth"));
+                _db.NhcxClaimDocuments.Add(NewDocument(claim, f, string.IsNullOrWhiteSpace(label) ? NhcxFhir.CommonDocumentCodes[c] : label.Trim(), c, null, leg));
             await _db.SaveChangesAsync(ct);
             return $"{files.Count} document(s) attached.";
         }
 
         /// <summary>Files against the payer's named documents: one kept per code, a new one replaces the old.</summary>
-        public async Task<string> AttachNamedAsync(NhcxClaim claim, IReadOnlyDictionary<string, NhcxUpload> byCode, CancellationToken ct)
+        public async Task<string> AttachNamedAsync(NhcxClaim claim, IReadOnlyDictionary<string, NhcxUpload> byCode, CancellationToken ct,
+            string leg = "preauth")
         {
-            await EnsureOpenAsync(claim, ct);
+            leg = Leg(leg);
+            await EnsureLegOpenAsync(claim, leg, ct);
             if (byCode.Count == 0) throw new NhcxSettingsException("Choose a PDF for at least one of them.");
-            var named = (await NamedDocumentsAsync(claim, ct)).ToDictionary(n => n.Code, StringComparer.OrdinalIgnoreCase);
+            var named = (await NamedDocumentsAsync(claim, ct, leg)).ToDictionary(n => n.Code, StringComparer.OrdinalIgnoreCase);
             var done = 0;
             foreach (var (code, file) in byCode)
             {
                 try
                 {
-                    if (!named.TryGetValue(code, out var req)) throw new NhcxSettingsException("That is not a document this pre-authorisation was asked for.");
+                    if (!named.TryGetValue(code, out var req))
+                        throw new NhcxSettingsException(leg == "claim" ? "That is not a document this claim was asked for." : "That is not a document this pre-authorisation was asked for.");
                     CheckFile(file);
                 }
                 catch (NhcxSettingsException ex) when (done > 0) { throw new NhcxSettingsException($"{ex.Message} ({done} attached before the failure.)"); }
@@ -389,8 +418,8 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             foreach (var (code, file) in byCode)
             {
                 var req = named[code];
-                _db.NhcxClaimDocuments.RemoveRange(_db.NhcxClaimDocuments.Where(d => d.ClaimId == claim.Id && d.Code == req.Code));
-                _db.NhcxClaimDocuments.Add(NewDocument(claim, file, req.Display ?? req.Code, req.Code, "INV", "preauth"));
+                _db.NhcxClaimDocuments.RemoveRange(_db.NhcxClaimDocuments.Where(d => d.ClaimId == claim.Id && d.Code == req.Code && d.Stage == leg));
+                _db.NhcxClaimDocuments.Add(NewDocument(claim, file, req.Display ?? req.Code, req.Code, req.Code.Equals("HDS", StringComparison.OrdinalIgnoreCase) ? "HDS" : "INV", leg));
             }
             await _db.SaveChangesAsync(ct);
             return $"{byCode.Count} document(s) attached.";
@@ -411,15 +440,18 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                ?? throw new NhcxSettingsException("That document is not on this claim.", 404);
 
         /// <summary>"Not needed": takes a plan-named document off the leg's list, or puts it back.</summary>
-        public async Task<string> DismissAsync(NhcxClaim claim, string? code, bool restore, CancellationToken ct)
+        public async Task<string> DismissAsync(NhcxClaim claim, string? code, bool restore, CancellationToken ct, string leg = "preauth")
         {
-            await EnsureOpenAsync(claim, ct);
-            var key = "preauth:" + (code ?? string.Empty).Trim();
+            leg = Leg(leg);
+            await EnsureLegOpenAsync(claim, leg, ct);
+            var key = leg + ":" + (code ?? string.Empty).Trim();
             var set = Dismissed(claim);
             if (restore) set.Remove(key);
             else
             {
-                var named = await NamedDocumentsAsync(claim, ct);
+                var named = await NamedDocumentsAsync(claim, ct, leg);
+                if (leg == "claim" && string.Equals(code?.Trim(), "HDS", StringComparison.OrdinalIgnoreCase))
+                    throw new NhcxSettingsException("The discharge summary is always wanted with the claim; it cannot be taken off the list.");
                 if (!named.Any(n => n.Code.Equals(code?.Trim(), StringComparison.OrdinalIgnoreCase)))
                     throw new NhcxSettingsException("That document is not one the plan names for this leg.");
                 set.Add(key);
@@ -444,7 +476,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             if (f.Data.Length > MaxFileBytes) throw new NhcxSettingsException("A document may be at most 10 MB.");
         }
 
-        private NhcxClaimDocument NewDocument(NhcxClaim claim, NhcxUpload f, string? label, string? code, string? category, string stage) => new()
+        public NhcxClaimDocument NewDocument(NhcxClaim claim, NhcxUpload f, string? label, string? code, string? category, string stage) => new()
         {
             ClaimId = claim.Id,
             Filename = string.IsNullOrWhiteSpace(f.Filename) ? "document" : f.Filename.Length > 255 ? f.Filename[..255] : f.Filename,

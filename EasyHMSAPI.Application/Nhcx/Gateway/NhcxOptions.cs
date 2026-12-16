@@ -101,6 +101,9 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
         /// <summary>The JWE header the beneficiary's user token travels under. NHA has not published it; correct from the onboarding letter.</summary>
         public string BiometricTokenHeader { get; set; } = "x-hcx-user-token";
 
+        /// <summary>claim.dischargeStep: where-payer-requires (the payer row decides), always or never.</summary>
+        public string ClaimDischargeStep { get; set; } = "where-payer-requires";
+
         private static string Pick(string? configured, string? fallback)
             => !string.IsNullOrWhiteSpace(configured) ? configured!.Trim() : (fallback ?? string.Empty);
     }

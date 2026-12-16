@@ -311,19 +311,21 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         /// when NHCX refused it. A send that failed before any id existed throws and writes nothing.
         /// </summary>
         public async Task<(string? TxnId, string? CorrelationId, string? Failed)> SendAsync(string path, JsonObject bundle, string recipient,
-            string workflow, IDictionary<string, string> headers, NhcxClaim claim, CancellationToken ct)
+            string workflow, IDictionary<string, string> headers, NhcxClaim claim, CancellationToken ct,
+            string status = NhcxProtocol.RequestInitiated, string? correlationId = null)
         {
             var jh = new JsonObject
             {
                 [NhcxProtocol.RecipientCode] = recipient,
                 [NhcxProtocol.WorkflowId] = workflow,
-                [NhcxProtocol.Status] = "request.initiated",
+                [NhcxProtocol.Status] = status,
             };
+            if (!string.IsNullOrWhiteSpace(correlationId)) jh[NhcxProtocol.CorrelationId] = correlationId;
             foreach (var (k, v) in headers) jh[k] = v;
             var envelope = new JsonObject { ["jwe_headers"] = jh, ["fhir"] = bundle };
             try
             {
-                var result = await _gateway.SendFhirAsync(path, bundle, recipient, workflow, status: "request.initiated",
+                var result = await _gateway.SendFhirAsync(path, bundle, recipient, workflow, correlationId: correlationId, status: status,
                     extraHeaders: headers, ct: ct);
                 _archive.Outbound(envelope, path, result.CorrelationId, claim.ClaimNo, result.Ok ? "accepted" : "rejected");
                 await RememberThreadAsync(claim, result.CorrelationId, ct);

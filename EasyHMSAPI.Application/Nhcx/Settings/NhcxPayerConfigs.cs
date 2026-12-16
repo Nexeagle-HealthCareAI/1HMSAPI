@@ -181,6 +181,10 @@ namespace EasyHMSAPI.Application.Nhcx.Settings
                 ? id
                 : throw new NhcxSettingsException($"No workflow id is defined for '{kind}'.");
 
+        /// <summary>The kind's workflow id, or null where the adapter defines none (generic payment_ack: echo the notice's own).</summary>
+        public static string? WorkflowIdOrNull(NhcxPayerBehaviour resolved, string kind)
+            => resolved.WorkflowIds != null && resolved.WorkflowIds.TryGetValue(kind, out var id) && !string.IsNullOrWhiteSpace(id) ? id : null;
+
         private async Task<NhcxPayerConfig?> RowForPayerAsync(Guid hospitalId, string? payerId, CancellationToken ct)
         {
             var digits = NumericPart(payerId);
