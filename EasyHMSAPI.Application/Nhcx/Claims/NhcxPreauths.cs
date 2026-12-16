@@ -205,8 +205,9 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
 
         /// <summary>A4 gather: the dossier, refusals in this order. Returns the bundle input, the sender code and the documents it carries.</summary>
         public async Task<(NhcxClaimInput Input, string Sender, List<NhcxClaimDocument> Carried)> GatherAsync(NhcxClaim claim, string kind, string? reply,
-            NhcxPayerBehaviour behaviour, bool holdsToken, CancellationToken ct)
+            NhcxPayerBehaviour behaviour, bool holdsToken, CancellationToken ct, string leg = "preauth")
         {
+            leg = NhcxPreauthDraft.Leg(leg);
             var view = await _settings.GetAsync(claim.HospitalId, false, ct);
             if (string.IsNullOrWhiteSpace(view.EffectiveHfrId) || string.IsNullOrWhiteSpace(view.EffectiveParticipantCode))
                 throw new NhcxSettingsException("Set the facility's HFR ID and NHCX participant code under Settings before submitting.");
@@ -244,7 +245,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             var forms = new List<NhcxFormIn>();
             var formDocIds = new HashSet<int>();
             var allDocs = await _db.NhcxClaimDocuments.Where(d => d.ClaimId == claim.Id).ToListAsync(ct);
-            foreach (var f in await _draft.LegFormsAsync(claim, ct))
+            foreach (var f in await _draft.LegFormsAsync(claim, ct, leg))
             {
                 if (f.Missing) continue;
                 if (f.Consent && (holdsToken || !requiresProof)) continue;
@@ -267,9 +268,12 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 forms.Add(new NhcxFormIn(f.Url, f.Title, f.Kind, answers));
             }
 
-            var carried = allDocs.Where(d => d.Stage == "preauth" && d.SentAt == null && !formDocIds.Contains(d.Id)).OrderBy(d => d.Id).ToList();
+            // the pre-authorisation carries what it has not sent yet; the claim carries its whole stage, and a query answer what is new
+            var answering = kind.EndsWith("_query_response", StringComparison.Ordinal);
+            var carried = allDocs.Where(d => d.Stage == leg && !formDocIds.Contains(d.Id) && (leg == "claim" && !answering || d.SentAt == null))
+                .OrderBy(d => d.Id).ToList();
             var known = new HashSet<string>(NhcxFhir.CommonDocumentCodes.Keys, StringComparer.OrdinalIgnoreCase);
-            foreach (var n in await _draft.NamedDocumentsAsync(claim, ct)) known.Add(n.Code);
+            foreach (var n in await _draft.NamedDocumentsAsync(claim, ct, leg)) known.Add(n.Code);
 
             PatientRegistration? reg = claim.PatientId == null ? null
                 : await _db.PatientRegistrations.AsNoTracking().FirstOrDefaultAsync(p => p.RegistrationId == claim.PatientId, ct);

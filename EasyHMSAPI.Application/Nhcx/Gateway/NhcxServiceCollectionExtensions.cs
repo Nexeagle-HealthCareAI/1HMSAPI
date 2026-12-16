@@ -77,6 +77,9 @@ namespace EasyHMSAPI.Application.Nhcx.Gateway
             // Payer communication (phase 7): C9 files the payer's message, A7 answers or acknowledges it.
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxCommunications>();
             services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxCommunicationCallback>();
+            // The claim (phase 8): the claim leg and C6.
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.NhcxClaimLeg>();
+            services.AddScoped<EasyHMSAPI.Application.Nhcx.Claims.INhcxLegCallback, EasyHMSAPI.Application.Nhcx.Claims.NhcxClaimCallback>();
             services.AddSingleton(sp =>
             {
                 var env = sp.GetRequiredService<IHostEnvironment>();

@@ -51,9 +51,14 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         public IReadOnlyList<NhcxFormIn> Forms { get; set; } = Array.Empty<NhcxFormIn>();
         public string? Reply { get; set; }
         public string? PreAuthRef { get; set; }
+        /// <summary>The claim leg's discharge (D20): mode, stage, dates and the summary that rides as HDS.</summary>
+        public NhcxDischargeIn? Discharge { get; set; }
     }
 
     /// <summary>The payer's ClaimResponse as C5 reads it (F9).</summary>
+    /// <summary>F8F discharge scalars, from D20 claim_submission.</summary>
+    public sealed record NhcxDischargeIn(string Mode, string? Stage, DateTime Date, DateTime? Surgery, DateTimeOffset? Death, NhcxDocIn? Summary);
+
     public sealed class NhcxClaimVerdict
     {
         public string? Outcome { get; set; }
@@ -88,6 +93,9 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             ["FCF"] = "Filled claim form", ["PAU"] = "Pre-authorisation approval letter", ["ODN"] = "Other document",
         };
 
+        /// <summary>F8: the discharge summary's code for a discharge other than normal, as recorded.</summary>
+        private static string DischargeType(string mode) => mode switch { "lama" => "LAMA", "dama" => "DAMA", "death" => "Death", _ => "(Normal)" };
+
         /// <summary>The anchor and bundle id of each send kind (F1, F8 variants).</summary>
         public static (string Anchor, string BundleId, string Use, string ProcedureStatus) ClaimVariant(string kind) => kind switch
         {
@@ -95,8 +103,8 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             "enhancement" => ("/preauth/enhancement", "preauth-enhancement-request-generic", "preauthorization", "preparation"),
             "preauth_query_response" or "enhancement_resubmit" or "preauth_resubmit"
                 => ("/preauth/queryupdate", "preauth-queryupdate-request-generic", "preauthorization", "preparation"),
-            "claim" => ("/claim/request", "claim-request-generic", "claim", "completed"),
-            "claim_query_response" => ("/claim/queryupdate", "claim-queryupdate-request-generic", "claim", "completed"),
+            "claim" or "discharge" => ("/claim/request", "claim-request-generic", "claim", "completed"),
+            "claim_query_response" or "discharge_query_response" => ("/claim/queryupdate", "claim-queryupdate-request-generic", "claim", "completed"),
             _ => throw new NhcxBundleException($"'{kind}' is not a claim send."),
         };
 
@@ -105,7 +113,9 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             var (anchor, bundleId, use, procStatus) = ClaimVariant(d.Kind);
             var created = Instant(d.Created);
             var start = AtIst(d.AdmissionDate);
-            var end = AtIst(d.EndDate ?? d.AdmissionDate);
+            var end = AtIst(d.Discharge?.Date ?? d.EndDate ?? d.AdmissionDate);
+            // the claim leg dates the procedure by the surgery, else the admission
+            var procedureDate = d.Discharge?.Surgery is { } surgery ? AtIst(surgery) : start;
 
             // ---- items: one per procedure or implant line; ward tiers ride on their procedure
             var main = d.Lines.Where(l => l.Kind != "Stratification").OrderBy(l => l.Kind, StringComparer.Ordinal).ThenBy(l => l.Seq).ToList();
@@ -208,7 +218,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                     {
                         ["coding"] = new JsonArray(Coding($"{Base}/procedure-type", type, char.ToUpperInvariant(type[0]) + type[1..])),
                     }),
-                    ["date"] = start,
+                    ["date"] = procedureDate,
                     ["procedureReference"] = new JsonObject { ["reference"] = $"{Base}/procedure/{n}", ["display"] = l.Display ?? l.Code },
                 });
             }
@@ -244,9 +254,18 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                     ["valueAttachment"] = Attachment(doc),
                 });
             }
+            var dis = use == "claim" ? d.Discharge : null;
+            if (dis?.Summary is { } summary)
+                Support(new JsonObject
+                {
+                    ["category"] = new JsonObject { ["coding"] = new JsonArray(Coding(SupportCategory, "HDS", "Hospital discharge summary")) },
+                    ["code"] = new JsonObject { ["coding"] = new JsonArray(Coding(DocumentCodeSystem, dis.Mode == "normal" ? "(Normal)" : DischargeType(dis.Mode), "Hospital Discharge Summary")) },
+                    ["valueAttachment"] = Attachment(summary),
+                });
+            const string Ons = "Period, start or end dates of aspects of the Condition. (e.g. admission, discharge etc)";
             Support(new JsonObject
             {
-                ["category"] = Codeable(SupportCategory, "ONS", "Period, start or end dates of aspects of the Condition. (e.g. admission, discharge etc)"),
+                ["category"] = Codeable(SupportCategory, "ONS", Ons),
                 ["code"] = Codeable(SupportCode, "ADDD", "Admission date -Discharge date"),
                 ["valueString"] = start,
             });
@@ -256,6 +275,32 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                 ["code"] = Codeable(SupportCode, "EDT", "EncounterDateTime"),
                 ["valueString"] = start,
             });
+            if (dis != null)
+            {
+                if (dis.Surgery is { } psp)
+                    Support(new JsonObject { ["category"] = Codeable(SupportCategory, "ONS", Ons), ["code"] = Codeable(SupportCode, "PSP", "PatientSurgeryPerformed(startdatetime-enddatetime)"), ["valueString"] = AtIst(psp) });
+                Support(new JsonObject
+                {
+                    ["category"] = Codeable(SupportCategory, "ONS", Ons),
+                    ["code"] = Codeable(SupportCode, "DSDE", "Discharge start-discharge end time"),
+                    ["valueString"] = dis.Death is { } dd ? Instant(dd) : AtIst(dis.Date),
+                });
+                if (dis.Mode == "death" && dis.Death is { } death)
+                    Support(new JsonObject { ["category"] = Codeable(SupportCategory, "ONS", Ons), ["code"] = Codeable(SupportCode, "DTM", "DischargetoMortuary"), ["valueString"] = Instant(death) });
+                var (disCode, disDisplay, disWords) = dis.Mode switch
+                {
+                    "lama" => ("LAMA", "Left against medical advice", "Left against medical advice"),
+                    "dama" => ("DAMA", "Discharged against medical advice", "Discharged against medical advice"),
+                    "death" => ("DTM", "Death", "Died in hospital"),
+                    _ => ("DTH", "DischargeToHome (Discharge disposition status)", "Discharged to home"),
+                };
+                Support(new JsonObject
+                {
+                    ["category"] = Codeable(SupportCategory, "DIS", "Discharge status and discharge to location detail"),
+                    ["code"] = Codeable(SupportCode, disCode, disDisplay),
+                    ["valueString"] = string.IsNullOrWhiteSpace(dis.Stage) ? disWords : dis.Stage,
+                });
+            }
             if (anchor.EndsWith("/queryupdate", StringComparison.Ordinal))
             {
                 if (string.IsNullOrWhiteSpace(d.Reply)) throw new NhcxBundleException("Write the reply to the payer's query before answering it.");
@@ -341,7 +386,7 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
                     ["status"] = procStatus,
                     ["code"] = new JsonObject { ["coding"] = new JsonArray(Coding("http://snomed.info/sct", "71388002", "Procedure (procedure)")), ["text"] = l.Display ?? l.Code },
                     ["subject"] = Ref("/patient"),
-                    ["performedDateTime"] = start,
+                    ["performedDateTime"] = procedureDate,
                 }));
             }
             for (var i = 0; i < answered.Count; i++)
@@ -630,9 +675,9 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
             var byWorkflow = (workflowId ?? string.Empty).Trim() switch
             {
                 "20" or "25" or "18" or "251" or "28" or "29" or "37" => "submitting",
-                "21" or "22" or "26" or "252" => "approved",
-                "23" or "231" or "291" or "253" => "rejected",
-                "24" or "241" or "27" or "254" => "queried",
+                "21" or "22" or "26" or "252" or "261" => "approved",
+                "23" or "231" or "291" or "253" or "262" => "rejected",
+                "24" or "241" or "27" or "254" or "263" => "queried",
                 _ => null,
             };
             if (byWorkflow != null) return byWorkflow == "approved" && verdict == "partial" ? "partial" : byWorkflow;

@@ -63,6 +63,23 @@ plain and usable by anyone, with no AI logo or imagery.
 - Polling the ledger when a case is opened (A10 to A13) waits for its phase; until then the case page has a Refresh button and
   the policy-check wait re-reads the case every 4 seconds.
 
+## Phase 8 choices
+
+- The Claim tab opens once the pre-authorisation is approved, part-approved or queried. Top to bottom: the Discharge stage proof of
+  presence (where needed), the claim card once something has been sent, the admission link, the discharge, the claim's documents
+  and forms, then the claim card while nothing has been sent.
+- Admission matching is by the ABHA number's digits among the facility's stays. The spec lists current stays only; this also lists
+  stays that ended in the last 30 days (marked "discharged"), because a claim is filed after the patient has left and an unlinked
+  case would otherwise be stuck. The link is always the desk's click; linking hands a pre-admission proof of presence to the patient.
+- The discharge stage follows the insurer row (`DischargeStep`, on for both defaults), with `Nhcx:ClaimDischargeStep`
+  (`where-payer-requires`, `always`, `never`) as the environment's override.
+- The documents and forms routes now take the leg (`{id}/preauth/...` or `{id}/claim/...`); the pre-authorisation's URLs are
+  unchanged. The claim's named documents always start with the discharge summary (`HDS`), which cannot be taken off the list. The
+  claim carries all of its own stage's documents; a query answer carries only what is new.
+- A LAMA or DAMA discharge before or during surgery claims the insurer's single procedure (`LM100` on both defaults) for the days
+  admitted, at the plan's rate. NHA still flags the per-day reading as one to confirm with the payer before go-live.
+- Not in this phase: "Ask where it stands" on the claim, reprocess and balance release (A6 claim kinds), and "From records".
+
 ## Phase 7 choices
 
 - The insurer's questions, notices and notes are on the case's Messages tab, one card per leg, newest first, with open questions
@@ -145,7 +162,7 @@ plain and usable by anyone, with no AI logo or imagery.
 | 5 | Insurance plan and line items: A3, C3, C4, F4 to F6, D10 to D16, S7, S8 | done in code; sandbox T4 run waits for NHCX on Dev | T4 plan and authorisation requirements pass | 27 more API tests (121 NHCX in all), read against NHA's own example replies, and 3 screen tests pass; `create_nhcx_plan_lines_2026_12.sql`; the Pre-authorisation tab of `/claims/:id` |
 | 6 | Pre-authorisation: A4, A6, C5, C7, C8, F7 to F10, F19, D17 to D19, D25 to D29, S4, S9, S18 | done in code: A4, A6 cancel and status, A18, C5, C7, C8, F7 to F10, F19, D17, D18, D25, D26, D28, D29, D31, S4, S9, S18 | T5 to T9 pass | part 1: 15 more API tests (136 NHCX in all) and 2 screen tests pass; `create_nhcx_preauth_2026_12.sql`. Part 2: 8 more API tests (144 NHCX) and 2 screen tests; no migration. Part 3: 6 more API tests (150 NHCX) and 2 screen tests; `create_nhcx_biometric_auth_2026_12.sql` |
 | 7 | Payer communication: A7, C9, F11, F12, D23, S10 | done in code: A7 reply and acknowledgement, C9, F11, F12 (generic and PMJAY shapes), S10 as the Messages tab; 13 more API tests (163 NHCX) and 3 screen tests; no migration (D23 came with phase 2) | T7 query answered passes | |
-| 8 | Claim: A5, C6, D20, S11 | pending | T10 and T12 pass | |
+| 8 | Claim: A5, C6, D20, S11 | done in code: A5 (discharge, claim and both query answers), C6 with the discharge verdicts 261/262/263, D20, S11 as the Claim tab with the admission link, discharge, claim documents and forms, the Discharge stage proof of presence; 4 more API tests (167 NHCX) and 3 screen tests; no migration (D20 came with phase 2) | T10 and T12 pass | |
 | 9 | Payment: A8, C10, F13, F14, D21, D22, S12 | pending | T11 passes | |
 | 10 | Patient and practitioner field changes: HPR id and qualification on doctors (D2), ABHA lookups (S13 to S16) | pending | doctors carry an HPR id for the care team | |
 | 11 | Navigation: the Claims entry in the side rail, Claims settings inside it | pending | the desk reaches every claims screen from the rail | |
