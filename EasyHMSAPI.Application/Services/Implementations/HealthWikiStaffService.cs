@@ -89,7 +89,7 @@ namespace EasyHMSAPI.Application.Services.Implementations
             await _context.SaveChangesAsync(ct);
         }
 
-        // Copies the doctor's profile onto the contributor row and makes the doctor VERIFIED (a REJECTED one is left alone).
+        // Copies the doctor's profile onto the contributor row and makes the doctor VERIFIED once 1HMS has verified them (a REJECTED one is left alone).
         // Articles that went live because their reviewer was just verified: their author and reviewer are told, after the change has saved.
         private async Task TellAsync(List<HealthArticle> wentLive, CancellationToken ct)
         {
@@ -106,7 +106,7 @@ namespace EasyHMSAPI.Application.Services.Implementations
                 : await _context.MedicalSpecialities.AsNoTracking().Where(m => m.SpecialityId == doctor.PrimaryMedicalSpecialityId)
                     .Select(m => m.PatientFacingName ?? m.Name).FirstOrDefaultAsync(ct);
 
-            // A placeholder licence ("PENDING") is not a registration number; leaving it empty keeps the doctor from being verified on it.
+            // A placeholder licence ("PENDING") is not a registration number; it is left empty on the contributor row.
             var number = DoctorProfileRules.IsPlaceholderLicence(doctor.LicenseNumber) ? null : doctor.LicenseNumber.Trim();
             var council = string.IsNullOrWhiteSpace(doctor.MedicalCouncil) ? null : doctor.MedicalCouncil.Trim();
 
@@ -117,26 +117,17 @@ namespace EasyHMSAPI.Application.Services.Implementations
             c.RegistrationCouncil = council;
             c.RegistrationYear = doctor.RegistrationYear;
 
-            // A 1HMS doctor is verified here without waiting for the NMC register check, but the database never allows a doctor to be VERIFIED
-            // without a registration number and council (CK_HWContributor_DoctorReg), so one who has none yet stays PENDING until they are filled in.
-            var hasRegistration = number != null && council != null;
-            if (hasRegistration && c.Status != HealthWikiContributor.StatusVerified)
+            // The one rule: a 1HMS doctor is VERIFIED here exactly when 1HMS has verified them (Doctors.IsRegistrationVerified, set in the CMS doctor
+            // list after the NMC register check). Whether a registration number or council is on file is not part of the rule. Someone already
+            // VERIFIED stays VERIFIED; nothing here takes a verification away.
+            if (doctor.IsRegistrationVerified && c.Status != HealthWikiContributor.StatusVerified)
             {
-                var nmc = doctor.IsRegistrationVerified;
                 c.Status = HealthWikiContributor.StatusVerified;
-                c.VerifiedAt = nmc ? doctor.RegistrationVerifiedAt ?? now : now;
-                c.VerifiedBy = nmc ? "CMS (NMC register check)" : "1HMS doctor (auto)";
+                c.VerifiedAt = doctor.RegistrationVerifiedAt ?? now;
+                c.VerifiedBy = "CMS (NMC register check)";
                 HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "VERIFIED", HealthWikiAudit.ActorSystem, c.VerifiedBy);
                 // Articles this doctor approved while not yet verified go live now.
                 wentLive.AddRange(await HealthArticlePublisher.PublishWaitingFor(_context, c, c.VerifiedBy, now, ct));
-            }
-            else if (!hasRegistration && c.Status == HealthWikiContributor.StatusVerified)
-            {
-                c.Status = HealthWikiContributor.StatusPending;
-                c.VerifiedAt = null;
-                c.VerifiedBy = null;
-                HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "VERIFICATION_REMOVED", HealthWikiAudit.ActorSystem, "System",
-                    "The registration number or council is missing");
             }
             if (_context.Entry(c).State == EntityState.Modified) c.UpdatedAt = now;
         }
