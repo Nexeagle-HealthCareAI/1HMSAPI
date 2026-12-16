@@ -566,4 +566,17 @@ namespace EasyHMSAPI.Domain.Entities
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset UpdatedAt { get; set; }
     }
+
+    /// <summary>D22: one line of a payment notice's reconciliation breakdown, an amount paid or withheld.</summary>
+    public class NhcxClaimPaymentDetail
+    {
+        [Key] public int Id { get; set; }
+        public int PaymentId { get; set; }
+        public int Seq { get; set; } = 1;
+        public string? Reference { get; set; }
+        public string? TypeCode { get; set; }
+        public string? TypeDisplay { get; set; }
+        public string? Date { get; set; }
+        public decimal? Amount { get; set; }
+    }
 }

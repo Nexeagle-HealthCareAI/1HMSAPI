@@ -98,7 +98,10 @@ namespace EasyHMSAPI.Application.Nhcx.Claims
         }
 
         /// <summary>The case a correlation id belongs to: the case's own check first, then every leg that sends or replies on one.</summary>
-        public async Task<NhcxClaim?> ClaimForCorrelationAsync(string? corr, CancellationToken ct)
+        public Task<NhcxClaim?> ClaimForCorrelationAsync(string? corr, CancellationToken ct) => ClaimForCorrelationAsync(_db, corr, ct);
+
+        /// <summary>The same lookup for a callback that cannot take the door itself (C9).</summary>
+        public static async Task<NhcxClaim?> ClaimForCorrelationAsync(AppDbContext _db, string? corr, CancellationToken ct)
         {
             if (string.IsNullOrEmpty(corr)) return null;
             var direct = await _db.NhcxClaims.AsNoTracking().Where(c => c.CorrelationId == corr)

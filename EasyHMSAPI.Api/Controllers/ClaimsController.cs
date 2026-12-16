@@ -27,14 +27,20 @@ namespace EasyHMSAPI.Api.Controllers
         private readonly NhcxPreauths _preauths;
         private readonly NhcxCancels _cancels;
         private readonly NhcxBiometrics _bio;
+        private readonly NhcxCommunications _communications;
+        private readonly NhcxClaimLeg _claimLeg;
+        private readonly NhcxPayments _payments;
         private readonly EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService _abhaKey;
         private readonly ILogger<ClaimsController> _logger;
 
         public ClaimsController(NhcxEligibility eligibility, NhcxClaimQueries queries, NhcxParticipantMaster participants,
-            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, NhcxBiometrics bio,
+            NhcxPlans plans, NhcxLines lines, NhcxPreauthDraft draft, NhcxPreauths preauths, NhcxCancels cancels, NhcxBiometrics bio, NhcxCommunications communications, NhcxClaimLeg claimLeg, NhcxPayments payments,
             EasyHMSAPI.Application.Services.Interfaces.IAbdmEncryptionService abhaKey, ILogger<ClaimsController> logger)
         {
             _bio = bio;
+            _communications = communications;
+            _claimLeg = claimLeg;
+            _payments = payments;
             _abhaKey = abhaKey;
             _cancels = cancels;
             _draft = draft;
@@ -64,6 +70,7 @@ namespace EasyHMSAPI.Api.Controllers
         public sealed class SubmitRequest { public string? Reply { get; set; } }
         public sealed class BioInitRequest { public string? Stage { get; set; } public string? Method { get; set; } }
         public sealed class BioVerifyRequest { public string? Pid { get; set; } public string? AadhaarEncrypted { get; set; } public string? Mobile { get; set; } }
+        public sealed class LinkRequest { public Guid AdmissionId { get; set; } }
         public sealed class CancelRequest { public string? Reason { get; set; } public string? Note { get; set; } }
 
         public sealed class DismissRequest { public string? Code { get; set; } public bool Restore { get; set; } }
@@ -256,18 +263,18 @@ namespace EasyHMSAPI.Api.Controllers
         public Task<IActionResult> Doctors([FromQuery] Guid hospitalId, [FromQuery] string? search, CancellationToken ct)
             => Run(hospitalId, async () => Ok(await _draft.DoctorsAsync(hospitalId, search, null, ct)));
 
-        [HttpGet("{id:guid}/preauth/forms")]
-        public Task<IActionResult> LegForms([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+        [HttpGet("{id:guid}/{leg:regex(^(preauth|claim)$)}/forms")]
+        public Task<IActionResult> LegForms([FromQuery] Guid hospitalId, Guid id, string leg, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new
             {
-                Forms = await _draft.LegFormsAsync(claim, ct),
+                Forms = await _draft.LegFormsAsync(claim, ct, leg),
                 RulingAsked = await _draft.RulingAsync(claim, ct) != null,
                 ProofRequired = await _draft.RequiresProofAsync(claim, ct),
             }));
 
-        [HttpPost("{id:guid}/preauth/forms")]
+        [HttpPost("{id:guid}/{leg:regex(^(preauth|claim)$)}/forms")]
         [RequestSizeLimit(64 * 1024 * 1024)]
-        public Task<IActionResult> SaveForm([FromQuery] Guid hospitalId, Guid id, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
+        public Task<IActionResult> SaveForm([FromQuery] Guid hospitalId, Guid id, string leg, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
         {
             var form = await Request.ReadFormAsync(ct);
             var answers = form.Keys.Where(k => k.StartsWith("qa_", StringComparison.Ordinal))
@@ -275,22 +282,22 @@ namespace EasyHMSAPI.Api.Controllers
             var files = new Dictionary<string, NhcxUpload>();
             foreach (var f in form.Files.Where(f => f.Name.StartsWith("qa_", StringComparison.Ordinal) && f.Length > 0))
                 files[f.Name[3..]] = await ReadUpload(f, ct);
-            return Ok(new { Success = true, Message = await _draft.SaveAnswersAsync(claim, form["form_url"].ToString(), answers, files, ct) });
+            return Ok(new { Success = true, Message = await _draft.SaveAnswersAsync(claim, form["form_url"].ToString(), answers, files, ct, leg) });
         });
 
-        [HttpGet("{id:guid}/preauth/documents")]
-        public Task<IActionResult> Documents([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+        [HttpGet("{id:guid}/{leg:regex(^(preauth|claim)$)}/documents")]
+        public Task<IActionResult> Documents([FromQuery] Guid hospitalId, Guid id, string leg, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new
             {
-                Named = await _draft.NamedDocumentsAsync(claim, ct),
-                Attached = await _draft.DocumentRowsAsync(claim, "preauth", ct),
+                Named = await _draft.NamedDocumentsAsync(claim, ct, leg),
+                Attached = await _draft.DocumentRowsAsync(claim, NhcxPreauthDraft.Leg(leg), ct),
                 Codes = NhcxFhir.CommonDocumentCodes.Select(c => new { Code = c.Key, Label = c.Value }),
                 RulingAsked = await _draft.RulingAsync(claim, ct) != null,
             }));
 
-        [HttpPost("{id:guid}/preauth/documents")]
+        [HttpPost("{id:guid}/{leg:regex(^(preauth|claim)$)}/documents")]
         [RequestSizeLimit(64 * 1024 * 1024)]
-        public Task<IActionResult> Attach([FromQuery] Guid hospitalId, Guid id, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
+        public Task<IActionResult> Attach([FromQuery] Guid hospitalId, Guid id, string leg, CancellationToken ct) => OnCase(hospitalId, id, async claim =>
         {
             var form = await Request.ReadFormAsync(ct);
             var named = form.Files.Where(f => f.Name.StartsWith("req_", StringComparison.Ordinal) && f.Length > 0).ToList();
@@ -298,11 +305,11 @@ namespace EasyHMSAPI.Api.Controllers
             {
                 var byCode = new Dictionary<string, NhcxUpload>(StringComparer.OrdinalIgnoreCase);
                 foreach (var f in named) byCode[f.Name[4..]] = await ReadUpload(f, ct);
-                return Ok(new { Success = true, Message = await _draft.AttachNamedAsync(claim, byCode, ct) });
+                return Ok(new { Success = true, Message = await _draft.AttachNamedAsync(claim, byCode, ct, leg) });
             }
             var files = new List<NhcxUpload>();
             foreach (var f in form.Files.Where(f => f.Name == "files")) files.Add(await ReadUpload(f, ct));
-            return Ok(new { Success = true, Message = await _draft.AttachAsync(claim, files, form["code"].ToString(), form["label"].ToString(), ct) });
+            return Ok(new { Success = true, Message = await _draft.AttachAsync(claim, files, form["code"].ToString(), form["label"].ToString(), ct, leg) });
         });
 
         [HttpGet("{id:guid}/documents/{docId:int}")]
@@ -317,9 +324,49 @@ namespace EasyHMSAPI.Api.Controllers
         public Task<IActionResult> RemoveDocument([FromQuery] Guid hospitalId, Guid id, int docId, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _draft.RemoveDocumentAsync(claim, docId, ct) }));
 
-        [HttpPost("{id:guid}/preauth/documents/dismiss")]
-        public Task<IActionResult> Dismiss([FromQuery] Guid hospitalId, Guid id, [FromBody] DismissRequest body, CancellationToken ct)
-            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _draft.DismissAsync(claim, body.Code, body.Restore, ct) }));
+        [HttpPost("{id:guid}/{leg:regex(^(preauth|claim)$)}/documents/dismiss")]
+        public Task<IActionResult> Dismiss([FromQuery] Guid hospitalId, Guid id, string leg, [FromBody] DismissRequest body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _draft.DismissAsync(claim, body.Code, body.Restore, ct, leg) }));
+
+        // ---------- A8 payments (S12) ----------
+
+        [HttpGet("{id:guid}/payments")]
+        public Task<IActionResult> Payments([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _payments.ViewAsync(claim, ct)));
+
+        [HttpPost("{id:guid}/payments/{paymentId:int}/acknowledge")]
+        public Task<IActionResult> AcknowledgePayment([FromQuery] Guid hospitalId, Guid id, int paymentId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _payments.AcknowledgeAsync(claim, paymentId, ct) }));
+
+        [HttpPost("{id:guid}/payments/{paymentId:int}/post")]
+        public Task<IActionResult> PostPayment([FromQuery] Guid hospitalId, Guid id, int paymentId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim =>
+            {
+                var user = HttpContext != null ? await EasyHMSAPI.Api.Common.UserContextHelper.GetCurrentUserFullNameAsync(HttpContext, ct) : null;
+                return Ok(new { Success = true, Message = await _payments.PostToBillAsync(claim, paymentId, user, ct) });
+            });
+
+        // ---------- A5 the claim (S11) ----------
+
+        [HttpGet("{id:guid}/claim")]
+        public Task<IActionResult> ClaimCard([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _claimLeg.ViewAsync(claim, ct)));
+
+        [HttpPost("{id:guid}/claim/link")]
+        public Task<IActionResult> LinkAdmission([FromQuery] Guid hospitalId, Guid id, [FromBody] LinkRequest? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _claimLeg.LinkAsync(claim, body?.AdmissionId ?? Guid.Empty, ct) }));
+
+        [HttpPost("{id:guid}/claim/unlink")]
+        public Task<IActionResult> UnlinkAdmission([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _claimLeg.UnlinkAsync(claim, ct) }));
+
+        [HttpPut("{id:guid}/claim/discharge")]
+        public Task<IActionResult> SaveDischarge([FromQuery] Guid hospitalId, Guid id, [FromBody] NhcxDischargeInput? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _claimLeg.SaveDischargeAsync(claim, body ?? new NhcxDischargeInput(), ct) }));
+
+        [HttpPost("{id:guid}/claim/submit")]
+        public Task<IActionResult> SubmitClaim([FromQuery] Guid hospitalId, Guid id, [FromBody] SubmitRequest? body, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _claimLeg.SubmitAsync(claim, body?.Reply, ct) }));
 
         [HttpGet("{id:guid}/preauth/send")]
         public Task<IActionResult> SendCard([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
@@ -340,6 +387,43 @@ namespace EasyHMSAPI.Api.Controllers
         [HttpPost("{id:guid}/preauth/status")]
         public Task<IActionResult> AskStatus([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
             => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _cancels.AskStatusAsync(claim, ct) }));
+
+        // ---------- A7 payer communication (S10) ----------
+
+        [HttpGet("{id:guid}/communication")]
+        public Task<IActionResult> Communication([FromQuery] Guid hospitalId, Guid id, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(await _communications.ViewAsync(claim, ct)));
+
+        /// <summary>Multipart: text, document_ids (repeated), files with files_code and files_label, req_CODE per named document, note_SEQ per line.</summary>
+        [HttpPost("{id:guid}/queries/{queryId:int}/reply")]
+        [RequestSizeLimit(60_000_000)]
+        public Task<IActionResult> Reply([FromQuery] Guid hospitalId, Guid id, int queryId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim =>
+            {
+                var input = new NhcxReplyInput();
+                if (Request.HasFormContentType)
+                {
+                    var form = await Request.ReadFormAsync(ct);
+                    input.Text = form["text"].ToString();
+                    input.FilesCode = form["files_code"].ToString();
+                    input.FilesLabel = form["files_label"].ToString();
+                    foreach (var v in form["document_ids"]) if (int.TryParse(v, out var d)) input.DocumentIds.Add(d);
+                    foreach (var (key, value) in form)
+                        if (key.StartsWith("note_", StringComparison.Ordinal) && int.TryParse(key[5..], out var seq)) input.Notes[seq] = value.ToString();
+                    foreach (var f in form.Files)
+                    {
+                        if (f.Length == 0 && string.IsNullOrEmpty(f.FileName)) continue;
+                        var upload = await ReadUpload(f, ct);
+                        if (f.Name.StartsWith("req_", StringComparison.Ordinal)) input.Named[f.Name[4..]] = upload;
+                        else if (f.Name == "files") input.Files.Add(upload);
+                    }
+                }
+                return Ok(new { Success = true, Message = await _communications.ReplyAsync(claim, queryId, input, ct) });
+            });
+
+        [HttpPost("{id:guid}/queries/{queryId:int}/acknowledge")]
+        public Task<IActionResult> Acknowledge([FromQuery] Guid hospitalId, Guid id, int queryId, CancellationToken ct)
+            => OnCase(hospitalId, id, async claim => Ok(new { Success = true, Message = await _communications.AcknowledgeAsync(queryId, claim, ct) }));
 
         // ---------- A18 beneficiary verification (S18) ----------
 
