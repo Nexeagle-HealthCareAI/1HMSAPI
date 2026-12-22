@@ -324,6 +324,30 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        /// <summary>The Admin Dashboard catchment map: patients, visits and admissions by block and
+        /// pincode with their distance from the hospital, for a period (default the last 90 days).</summary>
+        [HttpGet("analytics/catchment")]
+        [Authorize]
+        [RequiresPermission("admin_panel")]
+        public async Task<ActionResult<GetCatchmentResponseModel>> GetCatchment([FromQuery] Guid hospitalId, [FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null)
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+
+            try
+            {
+                var response = await _mediator.Send(new GetCatchmentRequestModel { HospitalId = hospitalId, From = from, To = to });
+                if (!response.Success && response.Data == null && response.Message.StartsWith("Choose a period"))
+                    return BadRequest(new { response.Message });
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetCatchment for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while building the catchment map." });
+            }
+        }
+
         [HttpGet("analytics/clinical")]
         [Authorize]
         public async Task<ActionResult<GetClinicalBoardResponseModel>> GetClinicalBoard([FromQuery] Guid hospitalId)
