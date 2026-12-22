@@ -27,6 +27,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public CatchmentCountsModel Unplaced { get; set; } = new();
         public string SeriesUnit { get; set; } = "week";
         public List<CatchmentBucketModel> Series { get; set; } = new();
+        /// <summary>True once block outlines are loaded; the map then shades blocks.</summary>
+        public bool HasBlockShapes { get; set; }
     }
 
     [ExcludeFromCodeCoverage]
@@ -39,6 +41,13 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? District { get; set; }
         public string? State { get; set; }
         public string? Pincode { get; set; }
+        /// <summary>The block's LGD code, when its name matched the Local Government Directory.</summary>
+        public int? BlockCode { get; set; }
+        /// <summary>Km from the hospital to the nearest part of the block's outline; equal to
+        /// DistanceKm when the block has no outline yet. The map counts a block inside a circle
+        /// when this is within it.</summary>
+        public decimal NearestKm { get; set; }
+        public bool HasShape { get; set; }
         public decimal Latitude { get; set; }
         public decimal Longitude { get; set; }
         public decimal DistanceKm { get; set; }
@@ -66,5 +75,16 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public int[] Bands { get; set; } = new int[7];
         /// <summary>Patients by sex: male, female, other, not recorded.</summary>
         public int[] Sexes { get; set; } = new int[4];
+    }
+
+    [ExcludeFromCodeCoverage]
+    public class GetCatchmentShapesResponseModel
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public string Attribution { get; set; } = string.Empty;
+        /// <summary>A GeoJSON FeatureCollection of block outlines within 200 km of the hospital;
+        /// each feature carries code, name, district, state, lat, lng and nearestKm.</summary>
+        public System.Text.Json.Nodes.JsonObject? Shapes { get; set; }
     }
 }

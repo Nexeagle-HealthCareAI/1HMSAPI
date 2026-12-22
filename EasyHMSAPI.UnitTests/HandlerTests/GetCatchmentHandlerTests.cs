@@ -28,8 +28,9 @@ namespace EasyHMSAPI.UnitTests.HandlerTests
         };
         private static (decimal, decimal)? District(string? d, string? s) => d == "Araria" ? (26.15m, 87.45m) : null;
 
+        // Phase 1 placing, without official outlines (those are covered in CatchmentBlockShapeTests).
         private static CatchmentResult Build(IReadOnlyList<CatchmentPatient> people, IReadOnlyList<CatchmentEvent> events) =>
-            CatchmentCalculator.Build(HospLat, HospLng, people, events, From, To, Pin, District);
+            CatchmentCalculator.Build(HospLat, HospLng, people, events, From, To, Pin, District, findShape: _ => null);
 
         [Test]
         public void Places_each_patient_by_pincode_then_block_centre_then_district_then_not_at_all()

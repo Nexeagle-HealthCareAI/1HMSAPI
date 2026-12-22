@@ -92,12 +92,14 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 {
                     Key = a.Key, Name = a.Name, Block = a.Block, District = a.District, State = a.State, Pincode = a.Pincode,
                     BlockKey = isPlace ? a.Key[..a.Key.LastIndexOf('|')] : a.Key,
+                    BlockCode = a.BlockCode, NearestKm = a.NearestKm, HasShape = a.HasShape,
                     Latitude = a.Latitude, Longitude = a.Longitude, DistanceKm = a.DistanceKm, PlacedBy = a.PlacedBy, Counts = Counts(a.Counts),
                 };
                 data.Blocks = result.Blocks.Select(b => Area(b, false)).ToList();
                 data.Places = result.Places.Select(p => Area(p, true)).ToList();
                 data.Unplaced = Counts(result.Unplaced);
                 data.SeriesUnit = result.SeriesUnit;
+                data.HasBlockShapes = BlockShapeDirectory.Count > 0;
                 data.Series = result.Series.Select(b => new CatchmentBucketModel { Start = b.Start, Bands = b.Bands, Sexes = b.Sexes }).ToList();
                 response.Success = true;
                 response.Message = "Catchment ready.";

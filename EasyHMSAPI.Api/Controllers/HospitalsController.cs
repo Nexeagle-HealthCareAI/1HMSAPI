@@ -348,6 +348,28 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        /// <summary>Block outlines within 200 km of the hospital for the catchment map (empty until the
+        /// Survey of India boundaries are built into the API).</summary>
+        [HttpGet("analytics/catchment/shapes")]
+        [Authorize]
+        [RequiresPermission("admin_panel")]
+        [ResponseCache(Duration = 3600, Location = ResponseCacheLocation.Client)]
+        public async Task<ActionResult<GetCatchmentShapesResponseModel>> GetCatchmentShapes([FromQuery] Guid hospitalId)
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+
+            try
+            {
+                return Ok(await _mediator.Send(new GetCatchmentShapesRequestModel { HospitalId = hospitalId }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetCatchmentShapes for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while loading block outlines." });
+            }
+        }
+
         [HttpGet("analytics/clinical")]
         [Authorize]
         public async Task<ActionResult<GetClinicalBoardResponseModel>> GetClinicalBoard([FromQuery] Guid hospitalId)

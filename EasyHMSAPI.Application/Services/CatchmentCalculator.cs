@@ -26,6 +26,12 @@ namespace EasyHMSAPI.Application.Services
         public string? District { get; init; }
         public string? State { get; init; }
         public string? Pincode { get; init; }
+        /// <summary>The block's LGD code, when its name matched the Local Government Directory.</summary>
+        public int? BlockCode { get; init; }
+        /// <summary>Km from the hospital to the nearest part of the block's outline (0 when the
+        /// hospital is inside it); the same as DistanceKm when there is no outline.</summary>
+        public decimal NearestKm { get; set; }
+        public bool HasShape { get; set; }
         public decimal Latitude { get; set; }
         public decimal Longitude { get; set; }
         public decimal DistanceKm { get; set; }
@@ -54,11 +60,14 @@ namespace EasyHMSAPI.Application.Services
 
     /// <summary>
     /// The catchment map: where the hospital's patients live, by block and by pincode, and how far
-    /// that is from the hospital. Each patient is placed by the most exact thing recorded: the
-    /// pincode (India Post directory), else the block's centre (the middle of the pincodes of the
-    /// hospital's other patients in that block, once there are 3), else the district's centre,
-    /// else "not placed". A block sits at the middle of its patients' positions. Distances are
-    /// straight lines. Patients are counted once per period, by the sex on their registration.
+    /// that is from the hospital. A recorded block is matched to its LGD code by name within its
+    /// district. Each patient is placed by the most exact thing recorded: the pincode (India Post
+    /// directory), else the block's official centre (when its outline is loaded), else the middle
+    /// of the pincodes of the hospital's other patients in that block (once there are 3), else the
+    /// district's centre, else "not placed". A block with an outline sits at its official centre and
+    /// carries the distance to its nearest edge; one without sits at the middle of its patients.
+    /// Distances are straight lines. Patients are counted once per period, by the sex on their
+    /// registration.
     /// </summary>
     public static class CatchmentCalculator
     {
@@ -114,10 +123,14 @@ namespace EasyHMSAPI.Application.Services
             IReadOnlyList<CatchmentEvent> events,
             DateTime from, DateTime to,
             Func<string?, PincodePlace?>? findPincode = null,
-            Func<string?, string?, (decimal Lat, decimal Lng)?>? districtCentre = null)
+            Func<string?, string?, (decimal Lat, decimal Lng)?>? districtCentre = null,
+            Func<string?, string?, string?, LgdBlock?>? findBlock = null,
+            Func<int, BlockShape?>? findShape = null)
         {
             findPincode ??= PincodeDirectory.Find;
             districtCentre ??= PincodeDirectory.DistrictCentre;
+            findBlock ??= LgdBlockDirectory.Find;
+            findShape ??= BlockShapeDirectory.Find;
             from = from.Date; to = to.Date;
             var days = (to - from).Days + 1;
             var prevFrom = from.AddDays(-days);
@@ -126,20 +139,25 @@ namespace EasyHMSAPI.Application.Services
             var byId = registered.GroupBy(p => p.PatientId.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
 
             // Where each registered patient lives: district and state fall back to the pincode's.
-            (string Block, string? District, string? State, PincodePlace? Pin) Home(CatchmentPatient p)
+            (string Block, string? District, string? State, PincodePlace? Pin, LgdBlock? Lgd, string Key) Home(CatchmentPatient p)
             {
                 var pin = findPincode(p.Pincode);
                 var district = string.IsNullOrWhiteSpace(p.District) ? pin?.District : Clean(p.District);
                 var state = string.IsNullOrWhiteSpace(p.State) ? pin?.State : Clean(p.State);
-                var block = string.IsNullOrWhiteSpace(p.Block) ? "Block not recorded" : Clean(p.Block);
-                return (block, district, state, pin);
+                if (string.IsNullOrWhiteSpace(p.Block))
+                    return ("Block not recorded", district, state, pin, null, BlockKey(state, district, "Block not recorded"));
+                // The official block, by name within the district (LGD code); the name as typed otherwise.
+                var lgd = findBlock(state, district, p.Block);
+                return lgd != null
+                    ? (lgd.Name, lgd.District, lgd.State, pin, lgd, "lgd:" + lgd.Code)
+                    : (Clean(p.Block), district, state, pin, null, BlockKey(state, district, p.Block));
             }
 
             // Block centres learnt from the hospital's own registrations with a known pincode.
             var blockCentres = registered
                 .Select(p => (Home: Home(p), p))
                 .Where(x => x.Home.Block != "Block not recorded" && x.Home.Pin?.Latitude != null && x.Home.Pin.Longitude != null)
-                .GroupBy(x => BlockKey(x.Home.State, x.Home.District, x.Home.Block))
+                .GroupBy(x => x.Home.Key)
                 .Where(g => g.Count() >= MinPatientsForBlockCentre)
                 .ToDictionary(g => g.Key, g => (Lat: Median(g.Select(x => x.Home.Pin!.Latitude!.Value)), Lng: Median(g.Select(x => x.Home.Pin!.Longitude!.Value))));
 
@@ -156,17 +174,19 @@ namespace EasyHMSAPI.Application.Services
                 if (!byId.TryGetValue(pid, out var reg)) return placeOf[pid] = (null, null, null, 3);
                 var sex = SexIndex(reg.Sex);
                 var home = Home(reg);
-                var key = BlockKey(home.State, home.District, home.Block);
+                var key = home.Key;
+                var shape = home.Lgd != null ? findShape(home.Lgd.Code) : null;
                 (decimal Lat, decimal Lng)? at = null;
                 var by = "pincode";
                 if (home.Pin?.Latitude != null && home.Pin.Longitude != null) at = (home.Pin.Latitude.Value, home.Pin.Longitude.Value);
+                else if (shape != null) { at = (shape.Latitude, shape.Longitude); by = "block"; }
                 else if (home.Block != "Block not recorded" && blockCentres.TryGetValue(key, out var bc)) { at = bc; by = "block"; }
                 else if (districtCentre(home.District, home.State) is { } dc) { at = dc; by = "district"; }
                 if (at == null) return placeOf[pid] = (null, null, null, sex);
 
                 if (!blocks.TryGetValue(key, out var block))
                 {
-                    blocks[key] = block = new CatchmentArea { Key = key, Name = home.Block, Block = home.Block, District = home.District, State = home.State, PlacedBy = by };
+                    blocks[key] = block = new CatchmentArea { Key = key, Name = home.Block, Block = home.Block, District = home.District, State = home.State, PlacedBy = by, BlockCode = home.Lgd?.Code };
                     blockPoints[key] = new List<(decimal, decimal)>();
                 }
                 blockPoints[key].Add(at.Value);
@@ -184,6 +204,7 @@ namespace EasyHMSAPI.Application.Services
                             Pincode = home.Pin.Pincode, Latitude = home.Pin.Latitude.Value, Longitude = home.Pin.Longitude.Value,
                             DistanceKm = DistanceKm(hospitalLat, hospitalLng, home.Pin.Latitude.Value, home.Pin.Longitude.Value),
                         };
+                        place.NearestKm = place.DistanceKm;
                     }
                 }
                 return placeOf[pid] = (block, place, DistanceKm(hospitalLat, hospitalLng, at.Value.Lat, at.Value.Lng), sex);
@@ -239,10 +260,24 @@ namespace EasyHMSAPI.Application.Services
 
             foreach (var (key, block) in blocks)
             {
-                var pts = blockPoints[key];
-                block.Latitude = Median(pts.Select(p => p.Lat));
-                block.Longitude = Median(pts.Select(p => p.Lng));
+                // A block with an official outline sits at its official centre and counts as inside
+                // a circle as soon as any part of it is; otherwise at the middle of its patients.
+                var shape = block.BlockCode is int code ? findShape(code) : null;
+                if (shape != null)
+                {
+                    block.Latitude = shape.Latitude;
+                    block.Longitude = shape.Longitude;
+                    block.HasShape = true;
+                    block.NearestKm = BlockShapeDirectory.NearestKm(shape, hospitalLat, hospitalLng);
+                }
+                else
+                {
+                    var pts = blockPoints[key];
+                    block.Latitude = Median(pts.Select(p => p.Lat));
+                    block.Longitude = Median(pts.Select(p => p.Lng));
+                }
                 block.DistanceKm = DistanceKm(hospitalLat, hospitalLng, block.Latitude, block.Longitude);
+                if (shape == null) block.NearestKm = block.DistanceKm;
             }
 
             result.Blocks.AddRange(blocks.Values.OrderByDescending(b => b.Counts.TotalPatients).ThenBy(b => b.Name));
