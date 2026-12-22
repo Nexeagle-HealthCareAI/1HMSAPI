@@ -300,6 +300,30 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        /// <summary>The Admin Dashboard growth curve: a measure (visits, patients, admissions or
+        /// revenue) by day, week, month or year, with its forecast and likely range.</summary>
+        [HttpGet("analytics/growth-curve")]
+        [Authorize]
+        [RequiresPermission("admin_panel")]
+        public async Task<ActionResult<GetGrowthCurveResponseModel>> GetGrowthCurve([FromQuery] Guid hospitalId, [FromQuery] string measure = "visits", [FromQuery] string period = "month")
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+
+            try
+            {
+                var response = await _mediator.Send(new GetGrowthCurveRequestModel { HospitalId = hospitalId, Measure = measure, Period = period });
+                if (!response.Success && response.Data == null && response.Message.StartsWith("Measure must"))
+                    return BadRequest(new { response.Message });
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetGrowthCurve for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while building the growth curve." });
+            }
+        }
+
         [HttpGet("analytics/clinical")]
         [Authorize]
         public async Task<ActionResult<GetClinicalBoardResponseModel>> GetClinicalBoard([FromQuery] Guid hospitalId)
