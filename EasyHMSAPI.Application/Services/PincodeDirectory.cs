@@ -25,6 +25,32 @@ namespace EasyHMSAPI.Application.Services
 
         public static int Count => Places.Value.Count;
 
+        private static readonly Lazy<Dictionary<string, (decimal Lat, decimal Lng)>> DistrictCentres = new(() =>
+            Places.Value.Values
+                .Where(p => p.Latitude != null && p.Longitude != null && !string.IsNullOrWhiteSpace(p.District))
+                .GroupBy(p => DistrictKey(p.District, p.State))
+                .ToDictionary(g => g.Key, g => (Median(g.Select(p => p.Latitude!.Value)), Median(g.Select(p => p.Longitude!.Value)))));
+
+        /// <summary>The middle of a district's post offices (median position), for patients with a
+        /// district but no usable pincode. State may be empty; the first district of that name wins.</summary>
+        public static (decimal Lat, decimal Lng)? DistrictCentre(string? district, string? state)
+        {
+            if (string.IsNullOrWhiteSpace(district)) return null;
+            if (DistrictCentres.Value.TryGetValue(DistrictKey(district, state), out var c)) return c;
+            var prefix = district.Trim().ToLowerInvariant() + "|";
+            foreach (var kv in DistrictCentres.Value) if (kv.Key.StartsWith(prefix, StringComparison.Ordinal)) return kv.Value;
+            return null;
+        }
+
+        private static string DistrictKey(string? district, string? state) =>
+            $"{(district ?? string.Empty).Trim().ToLowerInvariant()}|{(state ?? string.Empty).Trim().ToLowerInvariant()}";
+
+        private static decimal Median(IEnumerable<decimal> values)
+        {
+            var v = values.OrderBy(x => x).ToList();
+            return v.Count % 2 == 1 ? v[v.Count / 2] : (v[v.Count / 2 - 1] + v[v.Count / 2]) / 2;
+        }
+
         private static Dictionary<string, PincodePlace> Load()
         {
             var result = new Dictionary<string, PincodePlace>(20000);

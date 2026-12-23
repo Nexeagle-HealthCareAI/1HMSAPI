@@ -300,6 +300,76 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        /// <summary>The Admin Dashboard growth curve: a measure (visits, patients, admissions or
+        /// revenue) by day, week, month or year, with its forecast and likely range.</summary>
+        [HttpGet("analytics/growth-curve")]
+        [Authorize]
+        [RequiresPermission("admin_panel")]
+        public async Task<ActionResult<GetGrowthCurveResponseModel>> GetGrowthCurve([FromQuery] Guid hospitalId, [FromQuery] string measure = "visits", [FromQuery] string period = "month")
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+
+            try
+            {
+                var response = await _mediator.Send(new GetGrowthCurveRequestModel { HospitalId = hospitalId, Measure = measure, Period = period });
+                if (!response.Success && response.Data == null && response.Message.StartsWith("Measure must"))
+                    return BadRequest(new { response.Message });
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetGrowthCurve for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while building the growth curve." });
+            }
+        }
+
+        /// <summary>The Admin Dashboard catchment map: patients, visits and admissions by block and
+        /// pincode with their distance from the hospital, for a period (default the last 90 days).</summary>
+        [HttpGet("analytics/catchment")]
+        [Authorize]
+        [RequiresPermission("admin_panel")]
+        public async Task<ActionResult<GetCatchmentResponseModel>> GetCatchment([FromQuery] Guid hospitalId, [FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null)
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+
+            try
+            {
+                var response = await _mediator.Send(new GetCatchmentRequestModel { HospitalId = hospitalId, From = from, To = to });
+                if (!response.Success && response.Data == null && response.Message.StartsWith("Choose a period"))
+                    return BadRequest(new { response.Message });
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetCatchment for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while building the catchment map." });
+            }
+        }
+
+        /// <summary>Block outlines within 200 km of the hospital for the catchment map (empty until the
+        /// Survey of India boundaries are built into the API).</summary>
+        [HttpGet("analytics/catchment/shapes")]
+        [Authorize]
+        [RequiresPermission("admin_panel")]
+        [ResponseCache(Duration = 3600, Location = ResponseCacheLocation.Client)]
+        public async Task<ActionResult<GetCatchmentShapesResponseModel>> GetCatchmentShapes([FromQuery] Guid hospitalId)
+        {
+            if (hospitalId == Guid.Empty)
+                return BadRequest(new { Message = "hospitalId is required." });
+
+            try
+            {
+                return Ok(await _mediator.Send(new GetCatchmentShapesRequestModel { HospitalId = hospitalId }));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in GetCatchmentShapes for hospitalId: {HospitalId}", hospitalId);
+                return StatusCode(500, new { Message = "An error occurred while loading block outlines." });
+            }
+        }
+
         [HttpGet("analytics/clinical")]
         [Authorize]
         public async Task<ActionResult<GetClinicalBoardResponseModel>> GetClinicalBoard([FromQuery] Guid hospitalId)
