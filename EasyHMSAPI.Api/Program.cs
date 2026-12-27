@@ -45,6 +45,8 @@ builder.Services.AddScoped<EasyHMSAPI.Api.Common.HospitalAccessFilter>();
 builder.Services.AddScoped<EasyHMSAPI.Api.Common.PermissionAuthorizationFilter>();
 // Public (Nexeagle) API-key gate — applied per-controller via [ServiceFilter], not globally.
 builder.Services.AddScoped<EasyHMSAPI.Api.Common.PublicApiKeyFilter>();
+// Connected apps (NexMarket): hospital-bound keys with permissions, see LinkController.
+builder.Services.AddScoped<EasyHMSAPI.Api.Common.LinkKeyFilter>();
 // Mandatory shared-key gate for server-to-server /internal/* endpoints (Health Wiki writes).
 builder.Services.AddScoped<EasyHMSAPI.Api.Common.InternalApiKeyFilter>();
 builder.Services.AddScoped<EasyHMSAPI.Api.Common.ContributorSessionFilter>();

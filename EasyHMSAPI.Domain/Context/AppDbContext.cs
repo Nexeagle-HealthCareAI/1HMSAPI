@@ -281,6 +281,8 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<RoomClassRateMultiplier> RoomClassRateMultiplier { get; set; }
         public DbSet<ConsultantIncentiveLedger> ConsultantIncentiveLedger { get; set; }
         public DbSet<PublicApiClient> PublicApiClient { get; set; }
+        public DbSet<HospitalLinkKey> HospitalLinkKeys { get; set; }
+        public DbSet<HospitalLinkCall> HospitalLinkCalls { get; set; }
         public DbSet<HealthArticle> HealthArticles { get; set; }
         public DbSet<HealthWikiContributor> HealthWikiContributors { get; set; }
         public DbSet<HealthArticleRevision> HealthArticleRevisions { get; set; }
@@ -972,6 +974,24 @@ namespace EasyHMSAPI.Domain.Context
                 entity.HasKey(d => d.DischargeMedicationId);
                 entity.Property(d => d.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(d => d.UpdatedAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<HospitalLinkKey>(entity =>
+            {
+                entity.ToTable("HospitalLinkKey");
+                entity.HasKey(k => k.KeyId);
+                entity.Property(k => k.CreatedAt).HasColumnType("datetime2(3)");
+                entity.Property(k => k.UpdatedAt).HasColumnType("datetime2(3)");
+                entity.Property(k => k.PausedAt).HasColumnType("datetime2(3)");
+                entity.Property(k => k.RevokedAt).HasColumnType("datetime2(3)");
+                entity.Property(k => k.LastUsedAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<HospitalLinkCall>(entity =>
+            {
+                entity.ToTable("HospitalLinkCall");
+                entity.HasKey(c => c.CallId);
+                entity.Property(c => c.At).HasColumnType("datetime2(3)");
             });
 
             modelBuilder.Entity<PublicApiClient>(entity =>
