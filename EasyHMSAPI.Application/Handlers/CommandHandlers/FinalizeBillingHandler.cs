@@ -2,6 +2,7 @@ using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
 using EasyHMSAPI.Data.Constants;
 using EasyHMSAPI.Domain.Context;
+using EasyHMSAPI.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -102,6 +103,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         _context.BillingChargeEvent.Update(chargeEvent);
                     }
 
+                    await MarkStayBilledAsync(encounter.EncounterId, request.HospitalId, request.LoggedInUserName, cancellationToken);
+
                     await _context.SaveChangesAsync(cancellationToken);
 
                     return new FinalizeBillingResponseModel
@@ -159,6 +162,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                         _context.BillingChargeEvent.Update(chargeEvent);
                     }
 
+                    await UnmarkStayBilledAsync(encounter.EncounterId, request.HospitalId, request.LoggedInUserName, request.Reason, cancellationToken);
+
                     await _context.SaveChangesAsync(cancellationToken);
 
                     return new FinalizeBillingResponseModel
@@ -176,6 +181,54 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     Message = "Error finalizing billing."
                 };
             }
+        }
+    
+        // An admission's own billing visit (Admission.EncounterId) is its final bill. Finalising
+        // it once the discharge summary is signed moves the stay to DISCHARGE_BILLED, so the
+        // workspace shows "Final bill done" and the roster "Bill settled" without a separate
+        // step. An interim bill locked mid-stay (summary not signed yet) changes nothing.
+        private async Task MarkStayBilledAsync(Guid encounterId, Guid hospitalId, string? user, CancellationToken ct)
+        {
+            var admission = await _context.Admission
+                .FirstOrDefaultAsync(a => a.EncounterId == encounterId && a.HospitalId == hospitalId, ct);
+            if (admission == null) return;
+            if (admission.StatusCode != IpdConstants.AdmissionStatus.Admitted &&
+                admission.StatusCode != IpdConstants.AdmissionStatus.DischargeInitiated) return;
+
+            var signed = await _context.DischargeSummary
+                .AnyAsync(d => d.AdmissionId == admission.AdmissionId && d.HospitalId == hospitalId && d.IsSigned, ct);
+            if (!signed) return;
+
+            SetStatus(admission, IpdConstants.AdmissionStatus.DischargeBilled, user, "Final bill finalized");
+        }
+
+        // Reopening that final bill puts the stay back to "discharge started".
+        private async Task UnmarkStayBilledAsync(Guid encounterId, Guid hospitalId, string? user, string? reason, CancellationToken ct)
+        {
+            var admission = await _context.Admission
+                .FirstOrDefaultAsync(a => a.EncounterId == encounterId && a.HospitalId == hospitalId, ct);
+            if (admission == null || admission.StatusCode != IpdConstants.AdmissionStatus.DischargeBilled) return;
+            SetStatus(admission, IpdConstants.AdmissionStatus.DischargeInitiated, user,
+                string.IsNullOrWhiteSpace(reason) ? "Final bill reopened" : $"Final bill reopened: {reason.Trim()}");
+        }
+
+        private void SetStatus(Admission admission, string to, string? user, string reason)
+        {
+            var now = DateTime.UtcNow;
+            _context.AdmissionStatusHistory.Add(new AdmissionStatusHistory
+            {
+                HistoryId = Guid.NewGuid(),
+                HospitalId = admission.HospitalId,
+                AdmissionId = admission.AdmissionId,
+                FromStatus = admission.StatusCode,
+                ToStatus = to,
+                ChangedAt = now,
+                ChangedBy = user,
+                Reason = reason,
+            });
+            admission.StatusCode = to;
+            admission.UpdatedAt = now;
+            admission.UpdatedBy = user;
         }
     }
 }
