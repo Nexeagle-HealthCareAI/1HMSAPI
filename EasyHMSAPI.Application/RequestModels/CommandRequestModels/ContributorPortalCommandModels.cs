@@ -56,6 +56,10 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public string? RelatedConditionSlug { get; set; }
         public string? Disclosure { get; set; }
         public string? References { get; set; }
+        // What the article is about (topic slugs). Null leaves them as they are; an empty list clears them.
+        public List<string>? Tags { get; set; }
+        // A new web address for an article that has never been live. Null leaves it as it is.
+        public string? NewSlug { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

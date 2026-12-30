@@ -54,6 +54,8 @@ namespace EasyHMSAPI.Application.Services
                 RelatedConditionSlug = text.RelatedConditionSlug,
                 Disclosure = text.Disclosure,
                 References = text.References,
+                Tags = HealthArticleRules.SplitTags(a.Tags),
+                CanChangeSlug = role == RoleAuthor && HealthArticleRules.CanChangeSlug(a),
                 Status = awaiting ? HealthArticle.StatusPublished : a.Status,
                 MyRole = role,
                 AuthorName = authorName ?? string.Empty,

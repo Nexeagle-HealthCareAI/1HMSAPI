@@ -24,6 +24,30 @@ namespace EasyHMSAPI.Application.Services
         public static bool IsValidSlug(string? slug) =>
             !string.IsNullOrEmpty(slug) && slug.Length <= MaxSlugLength && SlugPattern.IsMatch(slug);
 
+        public const int MaxTags = 3;
+        public const int MaxTagLength = 40;
+        // An address the author chooses is kept short, like the ones made from a title.
+        public const int MaxChosenSlugLength = 80;
+
+        /// <summary>The stored topics as a list. Empty when none.</summary>
+        public static List<string> SplitTags(string? stored) =>
+            string.IsNullOrWhiteSpace(stored) ? new List<string>() : stored.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+        /// <summary>
+        /// Topics as stored: lower-case slugs, no repeats, joined by commas; null when there are none. Null with a problem when one is
+        /// not a slug, is too long, or there are too many.
+        /// </summary>
+        public static (string? Stored, string? Problem) NormalizeTags(IEnumerable<string>? tags)
+        {
+            var clean = (tags ?? Enumerable.Empty<string>()).Select(t => (t ?? string.Empty).Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct().ToList();
+            if (clean.Count > MaxTags) return (null, $"Choose up to {MaxTags} topics.");
+            if (clean.Any(t => t.Length > MaxTagLength || !SlugPattern.IsMatch(t))) return (null, "A topic is not valid.");
+            return (clean.Count == 0 ? null : string.Join(",", clean), null);
+        }
+
+        /// <summary>The web address may change only while the article has never been live: after that, links to it exist.</summary>
+        public static bool CanChangeSlug(HealthArticle a) => a.Status == HealthArticle.StatusDraft && a.PublishedAt == null;
+
         /// <summary>Canonical status (DRAFT / IN_REVIEW / PUBLISHED) or null when unrecognised.</summary>
         public static string? NormalizeStatus(string? status)
         {

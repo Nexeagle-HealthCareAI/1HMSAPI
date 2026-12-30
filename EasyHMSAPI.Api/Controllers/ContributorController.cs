@@ -235,6 +235,9 @@ namespace EasyHMSAPI.Api.Controllers
             public string? RelatedConditionSlug { get; set; }
             public string? Disclosure { get; set; }
             public string? References { get; set; }
+            public List<string>? Tags { get; set; }
+            // A new web address, for an article that has never been live.
+            public string? NewSlug { get; set; }
         }
 
         public class SubmitBody
@@ -372,7 +375,7 @@ namespace EasyHMSAPI.Api.Controllers
         {
             ContributorId = Me(), Slug = slug, Type = b?.Type, Title = b?.Title, Description = b?.Description, Content = b?.Content,
             CoverImageUrl = b?.CoverImageUrl, CoverImageAlt = b?.CoverImageAlt, RelatedConditionSlug = b?.RelatedConditionSlug,
-            Disclosure = b?.Disclosure, References = b?.References,
+            Disclosure = b?.Disclosure, References = b?.References, Tags = b?.Tags, NewSlug = b?.NewSlug,
         };
     }
 }

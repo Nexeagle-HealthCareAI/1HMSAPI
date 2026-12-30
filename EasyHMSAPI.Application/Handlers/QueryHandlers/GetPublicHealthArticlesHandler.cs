@@ -75,6 +75,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     RelatedConditionSlug = a.RelatedConditionSlug,
                     Disclosure = a.Disclosure,
                     References = a.References,
+                    Tags = HealthArticleRules.SplitTags(a.Tags),
                     Author = ToAuthor(a.AuthorContributorId, people),
                     // A sector update never exposes a reviewer, whatever is stored.
                     Reviewer = a.Type == HealthArticle.TypeMedical ? ToReviewer(a.ReviewerContributorId, people) : null,

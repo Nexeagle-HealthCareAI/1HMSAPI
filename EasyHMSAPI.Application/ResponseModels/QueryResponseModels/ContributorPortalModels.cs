@@ -42,6 +42,9 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? RelatedConditionSlug { get; set; }
         public string? Disclosure { get; set; }
         public string? References { get; set; }
+        public List<string> Tags { get; set; } = new();
+        // The author may still change the web address: the article has never been live, so no link to it exists yet.
+        public bool CanChangeSlug { get; set; }
         public string Status { get; set; } = null!;
         // AUTHOR | REVIEWER
         public string MyRole { get; set; } = null!;

@@ -26,6 +26,8 @@ namespace EasyHMSAPI.Domain.Entities
         // Markdown.
         public string Content { get; set; } = null!;
         public string? RelatedConditionSlug { get; set; }
+        // What the article is about, for topic pages: up to three slugs joined by commas ("digital-health,abdm"). Null when none.
+        public string? Tags { get; set; }
         // MEDICAL (needs a verified doctor reviewer, shows the badge) or SECTOR_UPDATE (CMS editor approves, never a reviewer).
         public string Type { get; set; } = TypeMedical;
         public string? CoverImageUrl { get; set; }

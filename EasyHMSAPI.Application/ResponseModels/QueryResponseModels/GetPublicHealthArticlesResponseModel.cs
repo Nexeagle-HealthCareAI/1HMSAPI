@@ -26,6 +26,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Disclosure { get; set; }
         // One source per line.
         public string? References { get; set; }
+        // What the article is about (topic slugs). Empty when none.
+        public List<string> Tags { get; set; } = new();
         public PublicArticlePerson? Author { get; set; }
         // Only on a MEDICAL article. The page shows the badge only when IsRegistrationVerified is true.
         public PublicArticlePerson? Reviewer { get; set; }
