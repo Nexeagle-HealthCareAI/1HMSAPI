@@ -16,6 +16,7 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Qualification { get; set; }
         public string? RoleTitle { get; set; }
         public string? Organisation { get; set; }
+        public string? Profession { get; set; }
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }
         public string? RejectReason { get; set; }
@@ -43,6 +44,7 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Disclosure { get; set; }
         public string? References { get; set; }
         public List<string> Tags { get; set; } = new();
+        public string? Kind { get; set; }
         // The author may still change the web address: the article has never been live, so no link to it exists yet.
         public bool CanChangeSlug { get; set; }
         public string Status { get; set; } = null!;

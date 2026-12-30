@@ -24,6 +24,15 @@ namespace EasyHMSAPI.Application.Services
         public static bool IsValidSlug(string? slug) =>
             !string.IsNullOrEmpty(slug) && slug.Length <= MaxSlugLength && SlugPattern.IsMatch(slug);
 
+        public static readonly IReadOnlyList<string> SectorKinds = new[] { "ANALYSIS", "OPINION", "RESEARCH", "CASE_STUDY", "ENGINEERING" };
+
+        /// <summary>The kind as stored (upper case), or null when it is not one of the kinds.</summary>
+        public static string? NormalizeKind(string? kind)
+        {
+            var k = kind?.Trim().ToUpperInvariant();
+            return k != null && SectorKinds.Contains(k) ? k : null;
+        }
+
         public const int MaxTags = 3;
         public const int MaxTagLength = 40;
         // An address the author chooses is kept short, like the ones made from a title.

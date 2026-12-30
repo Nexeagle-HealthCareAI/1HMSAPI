@@ -78,6 +78,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             c.RoleTitle = doctor ? null : Clean(r.RoleTitle, 150);
             c.Organisation = doctor ? null : Clean(r.Organisation, 200);
             c.FieldOfWork = doctor ? null : Clean(r.FieldOfWork, 300);
+            // An older page does not send it: what is saved then stays.
+            if (doctor) c.Profession = null;
+            else if (r.Profession != null) c.Profession = ContributorPortalRules.NormalizeProfession(r.Profession);
             c.ConsentAt = now;
             c.ConsentVersion = ContributorPortalRules.ConsentVersion;
             c.UpdatedAt = now;

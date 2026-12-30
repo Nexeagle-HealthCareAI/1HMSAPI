@@ -54,6 +54,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
             var (tags, tagProblem) = HealthArticleRules.NormalizeTags(r.Tags);
             if (tagProblem != null) return ContributorArticleResponseModel.Fail(400, tagProblem);
+            var kind = HealthArticleRules.NormalizeKind(r.Kind);
+            if (!string.IsNullOrWhiteSpace(r.Kind) && kind == null) return ContributorArticleResponseModel.Fail(400, "That kind of article is not known.");
             var newSlug = string.IsNullOrWhiteSpace(r.NewSlug) ? null : r.NewSlug.Trim().ToLowerInvariant();
 
             string slug;
@@ -114,10 +116,12 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (!result.Success) return ContributorArticleResponseModel.Fail(result.StatusCode, result.Message ?? "The article could not be saved.");
 
             // Topics and the address belong to the article itself, not to its text, so they are not held back with a waiting edit.
-            if (r.Tags != null || (!isCreate && newSlug != null))
+            if (r.Tags != null || r.Kind != null || (!isCreate && newSlug != null))
             {
                 var row = await _context.HealthArticles.FirstAsync(a => a.Slug == slug, ct);
                 if (r.Tags != null) row.Tags = tags;
+                // Only a sector update has a kind.
+                if (r.Kind != null) row.Kind = row.Type == HealthArticle.TypeSectorUpdate ? kind : null;
                 if (!isCreate && newSlug != null) { row.Slug = newSlug; slug = newSlug; }
                 await _context.SaveChangesAsync(ct);
             }

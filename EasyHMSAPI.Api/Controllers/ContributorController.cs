@@ -211,6 +211,7 @@ namespace EasyHMSAPI.Api.Controllers
             public string? RoleTitle { get; set; }
             public string? Organisation { get; set; }
             public string? FieldOfWork { get; set; }
+            public string? Profession { get; set; }
             public bool Consent { get; set; }
         }
 
@@ -236,6 +237,7 @@ namespace EasyHMSAPI.Api.Controllers
             public string? Disclosure { get; set; }
             public string? References { get; set; }
             public List<string>? Tags { get; set; }
+            public string? Kind { get; set; }
             // A new web address, for an article that has never been live.
             public string? NewSlug { get; set; }
         }
@@ -288,7 +290,7 @@ namespace EasyHMSAPI.Api.Controllers
             ContributorId = Me(), FullName = body?.FullName, PhotoUrl = body?.PhotoUrl, Bio = body?.Bio, Speciality = body?.Speciality,
             Qualification = body?.Qualification, RegistrationNumber = body?.RegistrationNumber, RegistrationCouncil = body?.RegistrationCouncil,
             RegistrationYear = body?.RegistrationYear, RoleTitle = body?.RoleTitle, Organisation = body?.Organisation,
-            FieldOfWork = body?.FieldOfWork, Consent = body?.Consent ?? false,
+            FieldOfWork = body?.FieldOfWork, Profession = body?.Profession, Consent = body?.Consent ?? false,
         }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "saving a contributor profile");
 
         // The public profile (photo, bio, links). A field left out is not changed; an empty one is cleared.
@@ -375,7 +377,7 @@ namespace EasyHMSAPI.Api.Controllers
         {
             ContributorId = Me(), Slug = slug, Type = b?.Type, Title = b?.Title, Description = b?.Description, Content = b?.Content,
             CoverImageUrl = b?.CoverImageUrl, CoverImageAlt = b?.CoverImageAlt, RelatedConditionSlug = b?.RelatedConditionSlug,
-            Disclosure = b?.Disclosure, References = b?.References, Tags = b?.Tags, NewSlug = b?.NewSlug,
+            Disclosure = b?.Disclosure, References = b?.References, Tags = b?.Tags, Kind = b?.Kind, NewSlug = b?.NewSlug,
         };
     }
 }

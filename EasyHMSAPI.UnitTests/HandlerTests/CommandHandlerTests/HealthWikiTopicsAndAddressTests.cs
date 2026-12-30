@@ -103,6 +103,34 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task A_sector_update_keeps_its_kind_and_an_unknown_kind_is_refused()
+        {
+            var me = Writer();
+            var slug = await NewDraft(me);
+
+            var set = Edit(me, slug);
+            set.Kind = "research";
+            Assert.That((await Save(set)).Article!.Kind, Is.EqualTo("RESEARCH"));
+            Assert.That((await Save(Edit(me, slug))).Article!.Kind, Is.EqualTo("RESEARCH"));
+
+            var cleared = Edit(me, slug);
+            cleared.Kind = "";
+            Assert.That((await Save(cleared)).Article!.Kind, Is.Null);
+
+            var bad = Edit(me, slug);
+            bad.Kind = "GOSSIP";
+            Assert.That((await Save(bad)).StatusCode, Is.EqualTo(400));
+        }
+
+        [Test]
+        public void A_profession_is_stored_only_when_it_is_one_of_the_list()
+        {
+            Assert.That(ContributorPortalRules.NormalizeProfession(" researcher "), Is.EqualTo("RESEARCHER"));
+            Assert.That(ContributorPortalRules.NormalizeProfession("WIZARD"), Is.Null);
+            Assert.That(ContributorPortalRules.NormalizeProfession(null), Is.Null);
+        }
+
+        [Test]
         public async Task The_author_can_choose_the_address_of_a_draft_that_was_never_live()
         {
             var me = Writer();
