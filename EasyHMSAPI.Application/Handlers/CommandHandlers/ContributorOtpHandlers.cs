@@ -36,18 +36,30 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         private readonly AppDbContext _context;
         private readonly IWhatsAppMessagingService _whatsApp;
         private readonly IConfiguration _configuration;
+        private readonly IEmailService? _email;
 
-        public ContributorOtpSendHandler(AppDbContext context, IWhatsAppMessagingService whatsApp, IConfiguration configuration)
+        public ContributorOtpSendHandler(AppDbContext context, IWhatsAppMessagingService whatsApp, IConfiguration configuration, IEmailService? email = null)
         {
             _context = context;
             _whatsApp = whatsApp;
             _configuration = configuration;
+            _email = email;
         }
 
         public async Task<ContributorOtpSendResponseModel> Handle(ContributorOtpSendRequestModel request, CancellationToken ct)
         {
-            var mobile = ContributorSecurity.NormalizeMobile(request.Mobile);
-            if (mobile == null) return Fail(400, "Enter a valid WhatsApp number.");
+            // By email: the same code, the same limits, sent to the inbox instead of WhatsApp.
+            var byEmail = !string.IsNullOrWhiteSpace(request.Email);
+            if (byEmail && !string.IsNullOrWhiteSpace(request.Mobile)) return Fail(400, "Use either your WhatsApp number or your email, not both.");
+            var email = byEmail ? ContributorSecurity.NormalizeEmail(request.Email) : null;
+            if (byEmail && email == null) return Fail(400, "Enter a valid email address.");
+            if (byEmail && !string.IsNullOrWhiteSpace(request.InviteToken)) return Fail(403, "This link was sent to a WhatsApp number. Sign in with that number.");
+            if (byEmail && _email == null) return Fail(503, "Sign-in by email is not available right now.");
+
+            var mobile = byEmail ? null : ContributorSecurity.NormalizeMobile(request.Mobile);
+            if (!byEmail && mobile == null) return Fail(400, "Enter a valid WhatsApp number.");
+            // What the code is tied to: the number or the address.
+            var identity = (email ?? mobile)!;
 
             Guid? linkId = null;
             if (!string.IsNullOrWhiteSpace(request.InviteToken))
@@ -60,7 +72,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
             var now = DateTime.UtcNow;
             var dayAgo = now.AddHours(-24);
-            var recent = await _context.ContributorOtps.Where(o => o.Mobile == mobile && o.CreatedAt > dayAgo)
+            var recent = await _context.ContributorOtps.Where(o => (byEmail ? o.Email == email : o.Mobile == mobile) && o.CreatedAt > dayAgo)
                 .OrderByDescending(o => o.CreatedAt).ToListAsync(ct);
 
             if (recent.Count > 0)
@@ -73,7 +85,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 }
             }
             if (recent.Count >= ContributorSecurity.MaxOtpPerDay)
-                return new ContributorOtpSendResponseModel { Success = false, StatusCode = 429, Message = "Too many codes were requested for this number today. Try again tomorrow." };
+                return new ContributorOtpSendResponseModel { Success = false, StatusCode = 429, Message = $"Too many codes were requested for this {(byEmail ? "email" : "number")} today. Try again tomorrow." };
 
             // Only the newest code works.
             foreach (var o in recent.Where(o => o.ConsumedAt == null && o.ExpiresAt > now)) o.ConsumedAt = now;
@@ -85,7 +97,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             {
                 OtpId = Guid.NewGuid(),
                 Mobile = mobile,
-                CodeHash = ContributorSecurity.HashOtp(mobile, code, secret),
+                Email = email,
+                CodeHash = ContributorSecurity.HashOtp(identity, code, secret),
                 LinkId = linkId,
                 ExpiresAt = now + ContributorSecurity.OtpLifetime,
                 RequestIp = request.RequestIp is { Length: > 45 } ip ? ip[..45] : request.RequestIp,
@@ -93,16 +106,18 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             });
 
             // Housekeeping for this number only: codes older than two days are of no use to anyone.
-            var old = await _context.ContributorOtps.Where(o => o.Mobile == mobile && o.CreatedAt < now.AddDays(-2)).ToListAsync(ct);
+            var old = await _context.ContributorOtps.Where(o => (byEmail ? o.Email == email : o.Mobile == mobile) && o.CreatedAt < now.AddDays(-2)).ToListAsync(ct);
             _context.ContributorOtps.RemoveRange(old);
             await _context.SaveChangesAsync(ct);
 
-            var sent = await _whatsApp.SendOtpAsync(mobile, code);
+            var sent = byEmail
+                ? await _email!.SendInvitationEmailAsync(email!, "Your Doctor Dekho Health Wiki sign-in code", HealthWikiEmail.CodeBody(code))
+                : await _whatsApp.SendOtpAsync(mobile!, code);
             // On a development server the tester can have the code shown on the page, so a number that cannot get WhatsApp does not block the test.
             if (ShowOtpOnScreen(_configuration)) return new ContributorOtpSendResponseModel { Success = true, StatusCode = 200, DevCode = code };
             return sent
                 ? new ContributorOtpSendResponseModel { Success = true, StatusCode = 200 }
-                : Fail(502, "We could not send the code on WhatsApp. Please try again in a minute.");
+                : Fail(502, byEmail ? "We could not send the code to that email. Check the address and try again in a minute." : "We could not send the code on WhatsApp. Please try again in a minute.");
         }
 
         /// <summary>True only when the setting is on AND this is a Development server, so a setting copied to production by mistake still shows nothing.</summary>
@@ -144,16 +159,21 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
 
         public async Task<ContributorOtpVerifyResponseModel> Handle(ContributorOtpVerifyRequestModel request, CancellationToken ct)
         {
-            var mobile = ContributorSecurity.NormalizeMobile(request.Mobile);
+            var byEmail = !string.IsNullOrWhiteSpace(request.Email) && string.IsNullOrWhiteSpace(request.Mobile);
+            var email = byEmail ? ContributorSecurity.NormalizeEmail(request.Email) : null;
+            var mobile = byEmail ? null : ContributorSecurity.NormalizeMobile(request.Mobile);
             var code = new string((request.Code ?? string.Empty).Where(char.IsDigit).ToArray());
-            if (mobile == null || code.Length != ContributorSecurity.OtpLength) return Fail(401, WrongCode);
+            var identity = email ?? mobile;
+            if (identity == null || code.Length != ContributorSecurity.OtpLength) return Fail(401, WrongCode);
+            // An invitation link belongs to a WhatsApp number.
+            if (byEmail && !string.IsNullOrWhiteSpace(request.InviteToken)) return Fail(403, "This link was sent to a WhatsApp number. Sign in with that number.");
 
             var secret = ContributorOtpSendHandler.OtpSecret(_configuration);
             if (secret == null) return Fail(503, "Sign-in is not available right now.");
 
             var now = DateTime.UtcNow;
             var otp = await _context.ContributorOtps
-                .Where(o => o.Mobile == mobile && o.ConsumedAt == null && o.ExpiresAt > now)
+                .Where(o => (byEmail ? o.Email == email : o.Mobile == mobile) && o.ConsumedAt == null && o.ExpiresAt > now)
                 .OrderByDescending(o => o.CreatedAt).FirstOrDefaultAsync(ct);
             if (otp == null) return Fail(401, WrongCode);
 
@@ -163,7 +183,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 await _context.SaveChangesAsync(ct);
                 return Fail(401, WrongCode);
             }
-            if (!ContributorSecurity.OtpMatches(otp.CodeHash, mobile, code, secret))
+            if (!ContributorSecurity.OtpMatches(otp.CodeHash, identity, code, secret))
             {
                 otp.Attempts++;
                 if (otp.Attempts >= ContributorSecurity.MaxOtpAttempts) otp.ConsumedAt = now;
@@ -180,7 +200,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 link = found;
             }
 
-            var contributor = await _context.HealthWikiContributors.FirstOrDefaultAsync(c => c.Mobile == mobile, ct);
+            // By email only the address the person has proven before (LoginEmail) finds an account, never a contact email the team typed in.
+            var contributor = byEmail
+                ? await _context.HealthWikiContributors.FirstOrDefaultAsync(c => c.LoginEmail == email, ct)
+                : await _context.HealthWikiContributors.FirstOrDefaultAsync(c => c.Mobile == mobile, ct);
             if (contributor == null && link?.ContributorId != null)
                 contributor = await _context.HealthWikiContributors.FirstOrDefaultAsync(c => c.ContributorId == link.ContributorId, ct);
 
@@ -190,7 +213,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 if (role == null || !EnrolRoles.Contains(role)) return Fail(400, "Choose how you want to join first.");
                 contributor = new HealthWikiContributor
                 {
-                    ContributorId = Guid.NewGuid(), Type = role, FullName = string.Empty, Mobile = mobile,
+                    ContributorId = Guid.NewGuid(), Type = role, FullName = string.Empty, Mobile = mobile, LoginEmail = email, Email = email,
                     Status = HealthWikiContributor.StatusInvited, EnrolmentSource = "SELF_ENROLLED", CreatedAt = now, UpdatedAt = now,
                 };
                 _context.HealthWikiContributors.Add(contributor);
@@ -202,7 +225,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 {
                     // The same number joined twice at once: use the row that won.
                     _context.Entry(contributor).State = EntityState.Detached;
-                    contributor = await _context.HealthWikiContributors.FirstOrDefaultAsync(c => c.Mobile == mobile, ct);
+                    contributor = byEmail
+                        ? await _context.HealthWikiContributors.FirstOrDefaultAsync(c => c.LoginEmail == email, ct)
+                        : await _context.HealthWikiContributors.FirstOrDefaultAsync(c => c.Mobile == mobile, ct);
                     if (contributor == null) return Fail(500, "Something went wrong. Try again.");
                 }
             }

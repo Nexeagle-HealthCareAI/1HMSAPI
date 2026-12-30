@@ -11,7 +11,9 @@ namespace EasyHMSAPI.Domain.Entities
     {
         [Key]
         public Guid OtpId { get; set; }
-        public string Mobile { get; set; } = null!;
+        // The code was sent to this WhatsApp number, or to Email below: exactly one of the two is set.
+        public string? Mobile { get; set; }
+        public string? Email { get; set; }
         public string CodeHash { get; set; } = null!;
         public Guid? LinkId { get; set; }
         public int Attempts { get; set; }

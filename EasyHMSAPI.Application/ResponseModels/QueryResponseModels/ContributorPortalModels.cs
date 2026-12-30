@@ -10,7 +10,9 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         // INDEPENDENT_DOCTOR | HEALTH_WORKER | WRITER
         public string Role { get; set; } = null!;
         public string FullName { get; set; } = null!;
+        // The masked WhatsApp number, or for someone who signs in by email, the masked email.
         public string MobileMasked { get; set; } = null!;
+        public bool SignsInByEmail { get; set; }
         public string Status { get; set; } = null!;
         public string? Speciality { get; set; }
         public string? Qualification { get; set; }

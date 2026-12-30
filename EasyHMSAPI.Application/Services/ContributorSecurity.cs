@@ -39,6 +39,24 @@ namespace EasyHMSAPI.Application.Services
         }
 
         /// <summary>"+91 98••• ••127": enough for the owner to recognise it, never the whole number.</summary>
+        /// <summary>A sign-in email as stored: trimmed and lower case. Null when it is not a plain address (one @, a dot after it, no spaces, at most 200 characters).</summary>
+        public static string? NormalizeEmail(string? input)
+        {
+            var e = input?.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(e) || e.Length > 200 || e.Any(char.IsWhiteSpace) || e.Any(c => c is '<' or '>' or ',' or ';' or '"')) return null;
+            var at = e.IndexOf('@');
+            if (at < 1 || at != e.LastIndexOf('@')) return null;
+            var domain = e[(at + 1)..];
+            return domain.Length >= 3 && domain.Contains('.') && !domain.StartsWith('.') && !domain.EndsWith('.') && !domain.Contains("..") ? e : null;
+        }
+
+        /// <summary>An email with most of the name hidden, for the profile page: ne•••@example.org.</summary>
+        public static string MaskEmail(string email)
+        {
+            var at = email.IndexOf('@');
+            return at < 1 ? "•••" : email[..Math.Min(2, at)] + "•••" + email[at..];
+        }
+
         public static string MaskMobile(string mobile) =>
             mobile.Length == 10 ? $"+91 {mobile[..2]}••• ••{mobile[^3..]}"
             : mobile.StartsWith('+') && mobile.Length >= 9 ? $"+{mobile[1..3]}••• ••{mobile[^3..]}"

@@ -42,12 +42,14 @@ namespace EasyHMSAPI.Api.Controllers
         public class OtpSendBody
         {
             public string? Mobile { get; set; }
+            public string? Email { get; set; }
             public string? InviteToken { get; set; }
         }
 
         public class OtpVerifyBody
         {
             public string? Mobile { get; set; }
+            public string? Email { get; set; }
             public string? Code { get; set; }
             public string? InviteToken { get; set; }
             public string? Role { get; set; }
@@ -79,7 +81,7 @@ namespace EasyHMSAPI.Api.Controllers
             {
                 var res = await _mediator.Send(new ContributorOtpSendRequestModel
                 {
-                    Mobile = body?.Mobile, InviteToken = body?.InviteToken, RequestIp = HttpContext.Connection.RemoteIpAddress?.ToString(),
+                    Mobile = body?.Mobile, Email = body?.Email, InviteToken = body?.InviteToken, RequestIp = HttpContext.Connection.RemoteIpAddress?.ToString(),
                 });
                 if (res.RetryAfterSeconds.HasValue) Response.Headers["Retry-After"] = res.RetryAfterSeconds.Value.ToString();
                 return res.Success ? Ok(res) : StatusCode(res.StatusCode, new { message = res.Message, retryAfterSeconds = res.RetryAfterSeconds });
@@ -99,7 +101,7 @@ namespace EasyHMSAPI.Api.Controllers
             {
                 var res = await _mediator.Send(new ContributorOtpVerifyRequestModel
                 {
-                    Mobile = body?.Mobile, Code = body?.Code, InviteToken = body?.InviteToken, Role = body?.Role,
+                    Mobile = body?.Mobile, Email = body?.Email, Code = body?.Code, InviteToken = body?.InviteToken, Role = body?.Role,
                 });
                 return res.Success ? Ok(res) : StatusCode(res.StatusCode, new { message = res.Message });
             }
