@@ -26,6 +26,10 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Disclosure { get; set; }
         // One source per line.
         public string? References { get; set; }
+        // What the article is about (topic slugs). Empty when none.
+        public List<string> Tags { get; set; } = new();
+        // The kind of sector update (ANALYSIS, OPINION, RESEARCH, CASE_STUDY, ENGINEERING). Null for a medical article or when not chosen.
+        public string? Kind { get; set; }
         public PublicArticlePerson? Author { get; set; }
         // Only on a MEDICAL article. The page shows the badge only when IsRegistrationVerified is true.
         public PublicArticlePerson? Reviewer { get; set; }
@@ -43,6 +47,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Qualification { get; set; }
         public string? RoleTitle { get; set; }
         public string? Organisation { get; set; }
+        // What a writer is (RESEARCHER, ENGINEER, ...). Null for doctors.
+        public string? Profession { get; set; }
         public string? PhotoUrl { get; set; }
         // For the writer's public page. Bio is the person's own words. The four links are present only for a verified person.
         public string? Bio { get; set; }

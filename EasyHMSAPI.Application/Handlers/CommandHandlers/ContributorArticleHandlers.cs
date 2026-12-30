@@ -52,6 +52,12 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             var type = HealthArticleRules.NormalizeType(r.Type);
             if (r.Type != null && type == null) return ContributorArticleResponseModel.Fail(400, "type must be MEDICAL or SECTOR_UPDATE.");
 
+            var (tags, tagProblem) = HealthArticleRules.NormalizeTags(r.Tags);
+            if (tagProblem != null) return ContributorArticleResponseModel.Fail(400, tagProblem);
+            var kind = HealthArticleRules.NormalizeKind(r.Kind);
+            if (!string.IsNullOrWhiteSpace(r.Kind) && kind == null) return ContributorArticleResponseModel.Fail(400, "That kind of article is not known.");
+            var newSlug = string.IsNullOrWhiteSpace(r.NewSlug) ? null : r.NewSlug.Trim().ToLowerInvariant();
+
             string slug;
             var isCreate = string.IsNullOrWhiteSpace(r.Slug);
             if (isCreate)
@@ -72,6 +78,16 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                     return ContributorArticleResponseModel.Fail(409, "This article is with the reviewer. Wait for their decision before editing.");
                 if (type != null && type != article.Type && !HealthArticleRules.CanAuthor(type, me.Type))
                     return ContributorArticleResponseModel.Fail(403, "Only doctors can write medical articles. You can write sector updates.");
+                if (newSlug == slug) newSlug = null;
+                if (newSlug != null)
+                {
+                    if (!HealthArticleRules.CanChangeSlug(article))
+                        return ContributorArticleResponseModel.Fail(409, "The web address cannot change once an article has been live, because links to it would stop working.");
+                    if (newSlug.Length > HealthArticleRules.MaxChosenSlugLength || !HealthArticleRules.IsValidSlug(newSlug))
+                        return ContributorArticleResponseModel.Fail(400, "Use only small letters, numbers and hyphens in the web address, up to 80 characters.");
+                    if (await _context.HealthArticles.AnyAsync(a => a.Slug == newSlug, ct))
+                        return ContributorArticleResponseModel.Fail(409, "Another article already uses that web address. Try a different one.");
+                }
             }
 
             var provided = new HashSet<string>(AllKeys, StringComparer.Ordinal);
@@ -98,6 +114,17 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 Provided = provided,
             }, ct);
             if (!result.Success) return ContributorArticleResponseModel.Fail(result.StatusCode, result.Message ?? "The article could not be saved.");
+
+            // Topics and the address belong to the article itself, not to its text, so they are not held back with a waiting edit.
+            if (r.Tags != null || r.Kind != null || (!isCreate && newSlug != null))
+            {
+                var row = await _context.HealthArticles.FirstAsync(a => a.Slug == slug, ct);
+                if (r.Tags != null) row.Tags = tags;
+                // Only a sector update has a kind.
+                if (r.Kind != null) row.Kind = row.Type == HealthArticle.TypeSectorUpdate ? kind : null;
+                if (!isCreate && newSlug != null) { row.Slug = newSlug; slug = newSlug; }
+                await _context.SaveChangesAsync(ct);
+            }
 
             if (!isCreate)
             {

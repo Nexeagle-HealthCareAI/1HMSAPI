@@ -53,7 +53,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     .Select(c => new PersonRow
                     {
                         Id = c.ContributorId, FullName = c.FullName, Type = c.Type, Status = c.Status, Speciality = c.Speciality,
-                        Qualification = c.Qualification, RoleTitle = c.RoleTitle, Organisation = c.Organisation, PhotoUrl = c.PhotoUrl,
+                        Qualification = c.Qualification, RoleTitle = c.RoleTitle, Organisation = c.Organisation, Profession = c.Profession, PhotoUrl = c.PhotoUrl,
                         RegistrationNumber = c.RegistrationNumber, RegistrationCouncil = c.RegistrationCouncil,
                         Bio = c.Bio, LinkedInUrl = c.LinkedInUrl, OrcidId = c.OrcidId, ScholarUrl = c.ScholarUrl, WebsiteUrl = c.WebsiteUrl, DoctorId = c.DoctorId,
                         // A hospital doctor is verified in the CMS doctor list; read that flag live so the badge disappears the moment it is unmarked.
@@ -75,6 +75,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     RelatedConditionSlug = a.RelatedConditionSlug,
                     Disclosure = a.Disclosure,
                     References = a.References,
+                    Tags = HealthArticleRules.SplitTags(a.Tags),
+                    Kind = a.Type == HealthArticle.TypeSectorUpdate ? a.Kind : null,
                     Author = ToAuthor(a.AuthorContributorId, people),
                     // A sector update never exposes a reviewer, whatever is stored.
                     Reviewer = a.Type == HealthArticle.TypeMedical ? ToReviewer(a.ReviewerContributorId, people) : null,
@@ -90,7 +92,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             return WithProfile(new PublicArticlePerson
             {
                 Id = p.Id, FullName = p.FullName, Type = p.Type, Speciality = p.Speciality, Qualification = p.Qualification,
-                RoleTitle = p.RoleTitle, Organisation = p.Organisation, PhotoUrl = p.PhotoUrl,
+                RoleTitle = p.RoleTitle, Organisation = p.Organisation, Profession = p.Profession, PhotoUrl = p.PhotoUrl,
             }, p);
         }
 
@@ -100,7 +102,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             return WithProfile(new PublicArticlePerson
             {
                 Id = p.Id, FullName = p.FullName, Type = p.Type, Speciality = p.Speciality, Qualification = p.Qualification,
-                RoleTitle = p.RoleTitle, Organisation = p.Organisation, PhotoUrl = p.PhotoUrl,
+                RoleTitle = p.RoleTitle, Organisation = p.Organisation, Profession = p.Profession, PhotoUrl = p.PhotoUrl,
                 RegistrationNumber = p.RegistrationNumber, RegistrationCouncil = p.RegistrationCouncil,
                 IsRegistrationVerified = HealthArticleRules.ShowsReviewerBadge(HealthArticle.TypeMedical, p.Type,
                     p.Type == HealthWikiContributor.TypeHospitalDoctor
@@ -144,6 +146,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             public string? Speciality { get; set; }
             public string? Qualification { get; set; }
             public string? RoleTitle { get; set; }
+            public string? Profession { get; set; }
             public string? Organisation { get; set; }
             public string? PhotoUrl { get; set; }
             public string? RegistrationNumber { get; set; }

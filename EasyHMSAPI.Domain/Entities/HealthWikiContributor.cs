@@ -36,6 +36,9 @@ namespace EasyHMSAPI.Domain.Entities
         public string? RoleTitle { get; set; }
         public string? Organisation { get; set; }
         public string? FieldOfWork { get; set; }
+        // What a writer or health worker is, for their byline: RESEARCHER, ENGINEER, FOUNDER_EXECUTIVE, POLICY, JOURNALIST, STUDENT or OTHER.
+        // Null for doctors and for people who joined before this was asked.
+        public string? Profession { get; set; }
         // Shown on the writer's public page once the person is verified. Each is checked when saved (see ContributorPortalRules.ProfileLink).
         public string? LinkedInUrl { get; set; }
         // The bare id, e.g. 0000-0002-1825-0097.

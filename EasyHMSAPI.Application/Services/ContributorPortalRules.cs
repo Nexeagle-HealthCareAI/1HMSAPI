@@ -24,6 +24,15 @@ namespace EasyHMSAPI.Application.Services
         public static bool IsProfileAccepted(string status) =>
             status == HealthWikiContributor.StatusPending || status == HealthWikiContributor.StatusVerified;
 
+        public static readonly IReadOnlyList<string> Professions = new[] { "RESEARCHER", "ENGINEER", "FOUNDER_EXECUTIVE", "POLICY", "JOURNALIST", "STUDENT", "OTHER" };
+
+        /// <summary>The profession as stored (upper case), or null when it is not one of the list.</summary>
+        public static string? NormalizeProfession(string? profession)
+        {
+            var p = profession?.Trim().ToUpperInvariant();
+            return p != null && Professions.Contains(p) ? p : null;
+        }
+
         /// <summary>URL-friendly slug from a title: lowercase letters and digits joined by single hyphens, at most 80 chars.</summary>
         public static string Slugify(string? title)
         {
