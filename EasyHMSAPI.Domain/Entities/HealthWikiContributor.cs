@@ -36,6 +36,12 @@ namespace EasyHMSAPI.Domain.Entities
         public string? RoleTitle { get; set; }
         public string? Organisation { get; set; }
         public string? FieldOfWork { get; set; }
+        // Shown on the writer's public page once the person is verified. Each is checked when saved (see ContributorPortalRules.ProfileLink).
+        public string? LinkedInUrl { get; set; }
+        // The bare id, e.g. 0000-0002-1825-0097.
+        public string? OrcidId { get; set; }
+        public string? ScholarUrl { get; set; }
+        public string? WebsiteUrl { get; set; }
         public string Status { get; set; } = StatusPending;
         public string? RejectReason { get; set; }
         public string EnrolmentSource { get; set; } = "SELF_ENROLLED";

@@ -44,6 +44,16 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? RoleTitle { get; set; }
         public string? Organisation { get; set; }
         public string? PhotoUrl { get; set; }
+        // For the writer's public page. Bio is the person's own words. The four links are present only for a verified person.
+        public string? Bio { get; set; }
+        public string? LinkedInUrl { get; set; }
+        public string? OrcidId { get; set; }
+        public string? ScholarUrl { get; set; }
+        public string? WebsiteUrl { get; set; }
+        // The team has verified this person (a hospital doctor: verified in the 1HMS doctor list). The writer's page shows a mark for it.
+        public bool IsVerified { get; set; }
+        // A hospital doctor's 1HMS doctor id, so the page can link to the doctor's own Doctor Dekho page. Null for everyone else.
+        public Guid? DoctorId { get; set; }
         // Reviewer only.
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }

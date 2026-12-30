@@ -30,6 +30,18 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public bool Consent { get; set; }
     }
 
+    // The public profile: photo, bio and links. A field left out (null) is not changed; an empty one is cleared.
+    [ExcludeFromCodeCoverage]
+    public class UpdateContributorProfileRequestModel : ContributorRequest, IRequest<RegisterContributorResponseModel>
+    {
+        public string? PhotoUrl { get; set; }
+        public string? Bio { get; set; }
+        public string? LinkedInUrl { get; set; }
+        public string? OrcidId { get; set; }
+        public string? ScholarUrl { get; set; }
+        public string? WebsiteUrl { get; set; }
+    }
+
     // Create (Slug null) or edit (Slug set) the contributor's own article.
     [ExcludeFromCodeCoverage]
     public class SaveContributorArticleRequestModel : ContributorRequest, IRequest<ContributorArticleResponseModel>

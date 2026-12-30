@@ -19,6 +19,13 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? RegistrationNumber { get; set; }
         public string? RegistrationCouncil { get; set; }
         public string? RejectReason { get; set; }
+        // The public profile: what readers see on the writer's page.
+        public string? PhotoUrl { get; set; }
+        public string? Bio { get; set; }
+        public string? LinkedInUrl { get; set; }
+        public string? OrcidId { get; set; }
+        public string? ScholarUrl { get; set; }
+        public string? WebsiteUrl { get; set; }
     }
 
     // An article as the contributor sees it: one they wrote, or one they must review.
