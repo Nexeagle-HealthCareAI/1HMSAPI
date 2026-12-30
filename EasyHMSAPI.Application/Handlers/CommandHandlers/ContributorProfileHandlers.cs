@@ -106,6 +106,76 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         }
     }
 
+    /// <summary>
+    /// A contributor edits what readers see on their public page: photo, bio and links (LinkedIn, ORCID, Google Scholar, website).
+    /// Open to every kind of contributor, hospital doctors included, once the profile exists. It never touches the name, the
+    /// registration or the status, so it cannot change who is verified. A field left out is not changed; an empty one is cleared.
+    /// </summary>
+    public class UpdateContributorProfileHandler : IRequestHandler<UpdateContributorProfileRequestModel, RegisterContributorResponseModel>
+    {
+        private readonly AppDbContext _context;
+
+        public UpdateContributorProfileHandler(AppDbContext context)
+        {
+            _context = context;
+        }
+
+        public async Task<RegisterContributorResponseModel> Handle(UpdateContributorProfileRequestModel r, CancellationToken ct)
+        {
+            var c = await _context.HealthWikiContributors.FirstOrDefaultAsync(x => x.ContributorId == r.ContributorId, ct);
+            if (c == null) return RegisterContributorResponseModel.Fail(404, "Profile not found.");
+            if (c.Status == HealthWikiContributor.StatusRejected) return RegisterContributorResponseModel.Fail(403, "This account cannot be changed.");
+            if (c.Status == HealthWikiContributor.StatusInvited) return RegisterContributorResponseModel.Fail(409, "Finish your profile first.");
+
+            if (r.PhotoUrl != null)
+            {
+                var photo = r.PhotoUrl.Trim();
+                if (photo.Length > 0 && !HealthArticleRules.IsHttpsUrl(photo)) return RegisterContributorResponseModel.Fail(400, "The photo must be an https link.");
+                c.PhotoUrl = photo.Length == 0 ? null : photo;
+            }
+            if (r.Bio != null)
+            {
+                var bio = r.Bio.Trim();
+                if (bio.Length > ContributorPortalRules.MaxBioLength)
+                    return RegisterContributorResponseModel.Fail(400, $"The bio is too long (max {ContributorPortalRules.MaxBioLength} characters).");
+                c.Bio = bio.Length == 0 ? null : bio;
+            }
+            if (r.LinkedInUrl != null)
+            {
+                var v = r.LinkedInUrl.Trim();
+                var url = ContributorPortalRules.NormalizeProfileUrl(v, "linkedin.com");
+                if (v.Length > 0 && url == null) return RegisterContributorResponseModel.Fail(400, "Enter your LinkedIn address, for example https://www.linkedin.com/in/your-name.");
+                c.LinkedInUrl = url;
+            }
+            if (r.OrcidId != null)
+            {
+                var v = r.OrcidId.Trim();
+                var id = ContributorPortalRules.NormalizeOrcid(v);
+                if (v.Length > 0 && id == null) return RegisterContributorResponseModel.Fail(400, "That ORCID iD does not look right. It has 16 characters, for example 0000-0002-1825-0097.");
+                c.OrcidId = id;
+            }
+            if (r.ScholarUrl != null)
+            {
+                var v = r.ScholarUrl.Trim();
+                var url = ContributorPortalRules.NormalizeScholarUrl(v);
+                if (v.Length > 0 && url == null) return RegisterContributorResponseModel.Fail(400, "Enter the address of your Google Scholar profile (it starts with https://scholar.google).");
+                c.ScholarUrl = url;
+            }
+            if (r.WebsiteUrl != null)
+            {
+                var v = r.WebsiteUrl.Trim();
+                var url = ContributorPortalRules.NormalizeProfileUrl(v);
+                if (v.Length > 0 && url == null) return RegisterContributorResponseModel.Fail(400, "Enter a website address that starts with https://.");
+                c.WebsiteUrl = url;
+            }
+
+            c.UpdatedAt = DateTime.UtcNow;
+            HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "PROFILE_UPDATED", HealthWikiAudit.ActorContributor, c.FullName, null);
+            await _context.SaveChangesAsync(ct);
+            return RegisterContributorResponseModel.Ok(ContributorPortalMapper.ToMe(c));
+        }
+    }
+
     public class GetContributorMeHandler : IRequestHandler<GetContributorMeRequestModel, GetContributorMeResponseModel>
     {
         private readonly AppDbContext _context;

@@ -214,6 +214,16 @@ namespace EasyHMSAPI.Api.Controllers
             public bool Consent { get; set; }
         }
 
+        public class ProfileBody
+        {
+            public string? PhotoUrl { get; set; }
+            public string? Bio { get; set; }
+            public string? LinkedInUrl { get; set; }
+            public string? OrcidId { get; set; }
+            public string? ScholarUrl { get; set; }
+            public string? WebsiteUrl { get; set; }
+        }
+
         public class ArticleBody
         {
             public string? Type { get; set; }
@@ -277,6 +287,15 @@ namespace EasyHMSAPI.Api.Controllers
             RegistrationYear = body?.RegistrationYear, RoleTitle = body?.RoleTitle, Organisation = body?.Organisation,
             FieldOfWork = body?.FieldOfWork, Consent = body?.Consent ?? false,
         }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "saving a contributor profile");
+
+        // The public profile (photo, bio, links). A field left out is not changed; an empty one is cleared.
+        [HttpPatch("me")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> UpdateMe([FromBody] ProfileBody body) => Reply(() => _mediator.Send(new UpdateContributorProfileRequestModel
+        {
+            ContributorId = Me(), PhotoUrl = body?.PhotoUrl, Bio = body?.Bio, LinkedInUrl = body?.LinkedInUrl, OrcidId = body?.OrcidId,
+            ScholarUrl = body?.ScholarUrl, WebsiteUrl = body?.WebsiteUrl,
+        }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "saving a contributor's public profile");
 
         [HttpGet("me")]
         [ServiceFilter(typeof(ContributorSessionFilter))]

@@ -55,6 +55,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                         Id = c.ContributorId, FullName = c.FullName, Type = c.Type, Status = c.Status, Speciality = c.Speciality,
                         Qualification = c.Qualification, RoleTitle = c.RoleTitle, Organisation = c.Organisation, PhotoUrl = c.PhotoUrl,
                         RegistrationNumber = c.RegistrationNumber, RegistrationCouncil = c.RegistrationCouncil,
+                        Bio = c.Bio, LinkedInUrl = c.LinkedInUrl, OrcidId = c.OrcidId, ScholarUrl = c.ScholarUrl, WebsiteUrl = c.WebsiteUrl, DoctorId = c.DoctorId,
                         // A hospital doctor is verified in the CMS doctor list; read that flag live so the badge disappears the moment it is unmarked.
                         DoctorRegistrationVerified = c.DoctorId != null && _context.Doctors.Any(d => d.DoctorID == c.DoctorId && d.IsRegistrationVerified),
                     })
@@ -86,17 +87,17 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
         private static PublicArticlePerson? ToAuthor(Guid? id, Dictionary<Guid, PersonRow> people)
         {
             if (!id.HasValue || !people.TryGetValue(id.Value, out var p)) return null;
-            return new PublicArticlePerson
+            return WithProfile(new PublicArticlePerson
             {
                 Id = p.Id, FullName = p.FullName, Type = p.Type, Speciality = p.Speciality, Qualification = p.Qualification,
                 RoleTitle = p.RoleTitle, Organisation = p.Organisation, PhotoUrl = p.PhotoUrl,
-            };
+            }, p);
         }
 
         private static PublicArticlePerson? ToReviewer(Guid? id, Dictionary<Guid, PersonRow> people)
         {
             if (!id.HasValue || !people.TryGetValue(id.Value, out var p)) return null;
-            return new PublicArticlePerson
+            return WithProfile(new PublicArticlePerson
             {
                 Id = p.Id, FullName = p.FullName, Type = p.Type, Speciality = p.Speciality, Qualification = p.Qualification,
                 RoleTitle = p.RoleTitle, Organisation = p.Organisation, PhotoUrl = p.PhotoUrl,
@@ -106,11 +107,36 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                         ? (p.DoctorRegistrationVerified && !string.IsNullOrWhiteSpace(p.RegistrationNumber) && !string.IsNullOrWhiteSpace(p.RegistrationCouncil)
                             ? HealthWikiContributor.StatusVerified : HealthWikiContributor.StatusPending)
                         : p.Status),
-            };
+            }, p);
+        }
+
+        /// <summary>
+        /// What the writer's public page shows beyond the byline: the bio, the doctor id of a hospital doctor, and, for a verified
+        /// person only, their links.
+        /// </summary>
+        private static PublicArticlePerson WithProfile(PublicArticlePerson person, PersonRow p)
+        {
+            person.Bio = p.Bio;
+            person.DoctorId = p.Type == HealthWikiContributor.TypeHospitalDoctor ? p.DoctorId : null;
+            person.IsVerified = ContributorPortalRules.ShowsProfileLinks(p.Type, p.Status, p.DoctorRegistrationVerified);
+            if (person.IsVerified)
+            {
+                person.LinkedInUrl = p.LinkedInUrl;
+                person.OrcidId = p.OrcidId;
+                person.ScholarUrl = p.ScholarUrl;
+                person.WebsiteUrl = p.WebsiteUrl;
+            }
+            return person;
         }
 
         private sealed class PersonRow
         {
+            public string? Bio { get; set; }
+            public string? LinkedInUrl { get; set; }
+            public string? OrcidId { get; set; }
+            public string? ScholarUrl { get; set; }
+            public string? WebsiteUrl { get; set; }
+            public Guid? DoctorId { get; set; }
             public Guid Id { get; set; }
             public string FullName { get; set; } = null!;
             public string Type { get; set; } = null!;

@@ -55,6 +55,62 @@ namespace EasyHMSAPI.Application.Services
             return line.Length > 250 ? line[..250] : line;
         }
 
+        public const int MaxBioLength = 1000;
+        public const int MaxProfileLinkLength = 300;
+
+        private static readonly Regex OrcidPattern = new(@"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$", RegexOptions.Compiled);
+
+        /// <summary>
+        /// An ORCID iD as the bare 16 characters ("0000-0002-1825-0097"), from the id itself or its orcid.org address. Null when it is not
+        /// one: the last character is a check digit (ISO 7064 mod 11-2), so a mistyped id is refused instead of pointing at someone else.
+        /// </summary>
+        public static string? NormalizeOrcid(string? input)
+        {
+            var v = input?.Trim();
+            if (string.IsNullOrEmpty(v)) return null;
+            foreach (var prefix in new[] { "https://orcid.org/", "http://orcid.org/", "orcid.org/" })
+                if (v.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { v = v[prefix.Length..]; break; }
+            v = v.TrimEnd('/').ToUpperInvariant();
+            if (!OrcidPattern.IsMatch(v)) return null;
+            var total = 0;
+            foreach (var ch in v.Replace("-", string.Empty)[..15]) total = (total + (ch - '0')) * 2;
+            var check = (12 - total % 11) % 11;
+            var expected = check == 10 ? 'X' : (char)('0' + check);
+            return v[^1] == expected ? v : null;
+        }
+
+        /// <summary>
+        /// An https address on the named site, or null. `hosts` are the site's own names: the address may be on one of them or on a
+        /// sub-domain of it ("in.linkedin.com"). Empty `hosts` accepts any https site (a personal or company website).
+        /// </summary>
+        public static string? NormalizeProfileUrl(string? input, params string[] hosts)
+        {
+            var v = input?.Trim();
+            if (string.IsNullOrEmpty(v) || v.Length > MaxProfileLinkLength) return null;
+            if (!v.Contains("://", StringComparison.Ordinal)) v = "https://" + v;
+            if (v.Length > MaxProfileLinkLength || !Uri.TryCreate(v, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return null;
+            if (!string.IsNullOrEmpty(u.UserInfo) || !u.Host.Contains('.')) return null;
+            var host = u.Host.ToLowerInvariant();
+            if (hosts.Length > 0 && !hosts.Any(h => host == h || host.EndsWith("." + h, StringComparison.Ordinal))) return null;
+            return u.AbsoluteUri;
+        }
+
+        /// <summary>A Google Scholar profile: scholar.google.com or a country version of it (scholar.google.co.in).</summary>
+        public static string? NormalizeScholarUrl(string? input)
+        {
+            var url = NormalizeProfileUrl(input);
+            if (url == null) return null;
+            var host = new Uri(url).Host.ToLowerInvariant();
+            return host.StartsWith("scholar.google.", StringComparison.Ordinal) ? url : null;
+        }
+
+        /// <summary>
+        /// Links are shown to readers only for a person the team has verified (a hospital doctor: verified in the 1HMS doctor list), so a
+        /// new, unchecked profile cannot use an article page to advertise an address.
+        /// </summary>
+        public static bool ShowsProfileLinks(string contributorType, string contributorStatus, bool doctorRegistrationVerified) =>
+            contributorType == HealthWikiContributor.TypeHospitalDoctor ? doctorRegistrationVerified : contributorStatus == HealthWikiContributor.StatusVerified;
+
         public static bool IsHttpsOrEmpty(string? url) => string.IsNullOrWhiteSpace(url) || HealthArticleRules.IsHttpsUrl(url);
     }
 }

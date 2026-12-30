@@ -22,6 +22,12 @@ namespace EasyHMSAPI.Application.Services
             RegistrationNumber = c.RegistrationNumber,
             RegistrationCouncil = c.RegistrationCouncil,
             RejectReason = c.RejectReason,
+            PhotoUrl = c.PhotoUrl,
+            Bio = c.Bio,
+            LinkedInUrl = c.LinkedInUrl,
+            OrcidId = c.OrcidId,
+            ScholarUrl = c.ScholarUrl,
+            WebsiteUrl = c.WebsiteUrl,
         };
 
         /// <summary>
