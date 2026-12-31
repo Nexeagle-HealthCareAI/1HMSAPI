@@ -43,10 +43,32 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             var byArticle = open.ToDictionary(r => r.ArticleId);
             var suggesters = await HealthArticleOrigin.SuggestersOf(_context, ids, cancellationToken);
 
-            return new GetHealthArticlesAdminResponseModel
+            var infos = articles.Select(a => HealthArticleAdminMapper.ToInfo(a, byArticle.GetValueOrDefault(a.ArticleId), suggesters.TryGetValue(a.ArticleId, out var s) ? s : null)).ToList();
+            // One article opened in the editor: who else is writing it, and what they said to each other.
+            if (!string.IsNullOrWhiteSpace(request.Slug) && articles.Count == 1)
+                await AddPeopleAndComments(infos[0], articles[0].ArticleId, cancellationToken);
+
+            return new GetHealthArticlesAdminResponseModel { Articles = infos };
+        }
+
+        private const int MaxComments = 200;
+
+        private async Task AddPeopleAndComments(HealthArticleAdminInfo info, Guid articleId, CancellationToken ct)
+        {
+            var co = await _context.HealthArticleCoAuthors.AsNoTracking().Where(c => c.ArticleId == articleId).OrderBy(c => c.InvitedAt).ToListAsync(ct);
+            var comments = await _context.HealthArticleComments.AsNoTracking().Where(c => c.ArticleId == articleId)
+                .OrderBy(c => c.ResolvedAt != null).ThenByDescending(c => c.CreatedAt).Take(MaxComments).ToListAsync(ct);
+            var ids = co.Select(c => c.ContributorId).Concat(comments.Select(c => c.ContributorId)).Distinct().ToList();
+            var names = ids.Count == 0
+                ? new Dictionary<Guid, string>()
+                : await _context.HealthWikiContributors.AsNoTracking().Where(c => ids.Contains(c.ContributorId)).ToDictionaryAsync(c => c.ContributorId, c => c.FullName, ct);
+            string NameOf(Guid id) => names.TryGetValue(id, out var n) && !string.IsNullOrWhiteSpace(n) ? n : "A contributor";
+
+            info.CoAuthors = co.Select(c => new HealthArticleAdminCoAuthor { ContributorId = c.ContributorId, Name = NameOf(c.ContributorId), Status = c.Status }).ToList();
+            info.Comments = comments.Select(c => new HealthArticleAdminComment
             {
-                Articles = articles.Select(a => HealthArticleAdminMapper.ToInfo(a, byArticle.GetValueOrDefault(a.ArticleId), suggesters.TryGetValue(a.ArticleId, out var s) ? s : null)).ToList(),
-            };
+                AuthorName = NameOf(c.ContributorId), Quote = c.Quote, Body = c.Body, CreatedAt = c.CreatedAt, Resolved = c.ResolvedAt != null,
+            }).ToList();
         }
     }
 }

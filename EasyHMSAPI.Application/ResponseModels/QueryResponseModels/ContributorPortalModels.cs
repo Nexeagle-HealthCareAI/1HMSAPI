@@ -48,6 +48,11 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Disclosure { get; set; }
         public string? References { get; set; }
         public List<string> Tags { get; set; } = new();
+        // The date the author chose for it to go live (UTC), and whether it is approved and still waiting for that date.
+        public DateTime? ScheduledFor { get; set; }
+        public bool WaitingForDate { get; set; }
+        // The author may still set or change that date: readers have not seen the article yet.
+        public bool CanSchedule { get; set; }
         public string? Kind { get; set; }
         // The author may still change the web address: the article has never been live, so no link to it exists yet.
         public bool CanChangeSlug { get; set; }

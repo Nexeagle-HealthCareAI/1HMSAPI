@@ -15,6 +15,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? RelatedConditionSlug { get; set; }
         // What the article is about (topic slugs), and for a sector update its kind (ANALYSIS, OPINION, RESEARCH, CASE_STUDY, ENGINEERING).
         public List<string> Tags { get; set; } = new();
+        // The date the author chose for it to go live (UTC). A PUBLISHED article with a date still ahead is not visible to readers yet.
+        public DateTime? ScheduledFor { get; set; }
         public string? Kind { get; set; }
         public string? CoverImageUrl { get; set; }
         public string? CoverImageAlt { get; set; }
@@ -38,9 +40,30 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? RevisionStatus { get; set; }
         public long ViewCount { get; set; }
         public long LikeCount { get; set; }
+        // Filled only when one article is read (GET {slug}), never in the list.
+        public List<HealthArticleAdminCoAuthor>? CoAuthors { get; set; }
+        public List<HealthArticleAdminComment>? Comments { get; set; }
     }
 
     [ExcludeFromCodeCoverage]
+    public class HealthArticleAdminCoAuthor
+    {
+        public Guid ContributorId { get; set; }
+        public string Name { get; set; } = null!;
+        // INVITED | ACCEPTED | DECLINED
+        public string Status { get; set; } = null!;
+    }
+
+    /// <summary>A working comment between the people writing and reviewing an article. The team reads them; it does not write them.</summary>
+    public class HealthArticleAdminComment
+    {
+        public string AuthorName { get; set; } = null!;
+        public string? Quote { get; set; }
+        public string Body { get; set; } = null!;
+        public DateTime CreatedAt { get; set; }
+        public bool Resolved { get; set; }
+    }
+
     public class GetHealthArticlesAdminResponseModel
     {
         public List<HealthArticleAdminInfo> Articles { get; set; } = new();

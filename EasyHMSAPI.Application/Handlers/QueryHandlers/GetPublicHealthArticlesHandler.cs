@@ -26,9 +26,11 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
 
         public async Task<GetPublicHealthArticlesResponseModel> Handle(GetPublicHealthArticlesRequestModel request, CancellationToken cancellationToken)
         {
+            var now = DateTime.UtcNow;
             var query = _context.HealthArticles
                 .AsNoTracking()
-                .Where(a => a.Status == HealthArticle.StatusPublished);
+                // Published, and not held back for a date the author chose.
+                .Where(a => a.Status == HealthArticle.StatusPublished && (a.ScheduledFor == null || a.ScheduledFor <= now));
 
             if (!string.IsNullOrWhiteSpace(request.Slug))
             {
@@ -39,7 +41,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             var pageSize = request.PageSize < 1 ? 100 : Math.Min(request.PageSize, MaxPageSize);
 
             var articles = await query
-                .OrderByDescending(a => a.PublishedAt)
+                .OrderByDescending(a => a.ScheduledFor != null && a.ScheduledFor > a.PublishedAt ? a.ScheduledFor : a.PublishedAt)
                 .ThenBy(a => a.Slug)
                 .Take(pageSize)
                 .ToListAsync(cancellationToken);
@@ -89,7 +91,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Author = ToAuthor(a.AuthorContributorId, people),
                     // A sector update never exposes a reviewer, whatever is stored.
                     Reviewer = a.Type == HealthArticle.TypeMedical ? ToReviewer(a.ReviewerContributorId, people) : null,
-                    PublishedAt = a.PublishedAt,
+                    PublishedAt = HealthArticleRules.ShownPublishedAt(a),
                     UpdatedAt = a.UpdatedAt,
                 }).ToList(),
             };

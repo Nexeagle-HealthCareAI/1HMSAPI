@@ -351,6 +351,15 @@ namespace EasyHMSAPI.Api.Controllers
         { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.Remove, PersonId = personId }),
             r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "removing a co-author");
 
+        public class ScheduleBody { public DateTime? ScheduledFor { get; set; } }
+
+        // The date an article goes live. Null clears it: the article is live as soon as it is approved (or now, if it already is).
+        [HttpPost("articles/{slug}/schedule")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> Schedule(string slug, [FromBody] ScheduleBody body) => Reply(() => _mediator.Send(new ScheduleContributorArticleRequestModel
+        { ContributorId = Me(), Slug = slug, ScheduledFor = body?.ScheduledFor }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Article), "scheduling an article");
+
         public class CommentBody { public string? Quote { get; set; } public string? Body { get; set; } }
 
         // Working notes on an article, for its author, co-authors and reviewer.

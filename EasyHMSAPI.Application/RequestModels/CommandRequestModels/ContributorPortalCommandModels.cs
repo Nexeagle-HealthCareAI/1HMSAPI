@@ -31,6 +31,14 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public bool Consent { get; set; }
     }
 
+    // The author sets, changes or clears (null) the date an article goes live. Only until readers have seen it.
+    [ExcludeFromCodeCoverage]
+    public class ScheduleContributorArticleRequestModel : ContributorRequest, IRequest<ContributorArticleResponseModel>
+    {
+        public string Slug { get; set; } = null!;
+        public DateTime? ScheduledFor { get; set; }
+    }
+
     // Working notes on an article, for the people working on it. LIST, ADD (Body, and the Quote it is about) or RESOLVE (CommentId).
     [ExcludeFromCodeCoverage]
     public class ArticleCommentsRequestModel : ContributorRequest, IRequest<CoAuthorResponseModel>

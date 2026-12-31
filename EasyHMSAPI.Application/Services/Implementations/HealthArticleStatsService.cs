@@ -77,7 +77,7 @@ namespace EasyHMSAPI.Application.Services.Implementations
                 return (null, null, HealthArticleReactionResult.Fail(503, "This is not available right now."));
 
             var slug = slugInput?.Trim().ToLowerInvariant();
-            var article = await _context.HealthArticles.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == slug && a.Status == HealthArticle.StatusPublished, ct);
+            var article = await _context.HealthArticles.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == slug && a.Status == HealthArticle.StatusPublished && (a.ScheduledFor == null || a.ScheduledFor <= DateTime.UtcNow), ct);
             if (article == null) return (null, null, HealthArticleReactionResult.Fail(404, "Article not found."));
 
             return (article, HealthArticleRules.HashVisitorKey(key, article.ArticleId, secret), null);

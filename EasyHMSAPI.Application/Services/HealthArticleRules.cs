@@ -33,6 +33,15 @@ namespace EasyHMSAPI.Application.Services
             return k != null && SectorKinds.Contains(k) ? k : null;
         }
 
+        public static readonly TimeSpan MaxScheduleAhead = TimeSpan.FromDays(365);
+
+        /// <summary>Approved but held back until its date: readers cannot see it yet.</summary>
+        public static bool IsWaitingForItsDate(HealthArticle a, DateTime now) => a.ScheduledFor != null && a.ScheduledFor > now;
+
+        /// <summary>The date readers see as "published": the day it actually became visible.</summary>
+        public static DateTime? ShownPublishedAt(HealthArticle a) =>
+            a.PublishedAt != null && a.ScheduledFor != null && a.ScheduledFor > a.PublishedAt ? a.ScheduledFor : a.PublishedAt;
+
         public const int MaxTags = 3;
         public const int MaxTagLength = 40;
         // An address the author chooses is kept short, like the ones made from a title.

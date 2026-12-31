@@ -314,4 +314,41 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 : ContributorArticleResponseModel.Ok(ContributorPortalMapper.ToMyArticle(result.Article, null, r.ContributorId, null, result.ReviewerName, DateTime.UtcNow));
         }
     }
+
+    /// <summary>
+    /// The author chooses when an article goes live. It is reviewed and approved as usual; readers see it from that moment on. The date
+    /// can be set, moved or cleared only until readers have seen the article: after that it is simply published.
+    /// </summary>
+    public class ScheduleContributorArticleHandler : IRequestHandler<ScheduleContributorArticleRequestModel, ContributorArticleResponseModel>
+    {
+        private readonly AppDbContext _context;
+        public ScheduleContributorArticleHandler(AppDbContext context) { _context = context; }
+
+        public async Task<ContributorArticleResponseModel> Handle(ScheduleContributorArticleRequestModel r, CancellationToken ct)
+        {
+            var slug = (r.Slug ?? string.Empty).Trim().ToLowerInvariant();
+            var article = await _context.HealthArticles.FirstOrDefaultAsync(a => a.Slug == slug && a.AuthorContributorId == r.ContributorId, ct);
+            if (article == null) return ContributorArticleResponseModel.Fail(404, "Article not found.");
+            var now = DateTime.UtcNow;
+            if (article.PublishedAt != null && !HealthArticleRules.IsWaitingForItsDate(article, now))
+                return ContributorArticleResponseModel.Fail(409, "This article is already live, so its date can no longer be changed.");
+
+            DateTime? when = r.ScheduledFor?.ToUniversalTime();
+            if (when != null)
+            {
+                when = new DateTime(when.Value.Ticks - when.Value.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
+                if (when <= now) return ContributorArticleResponseModel.Fail(400, "Choose a date and time in the future.");
+                if (when > now + HealthArticleRules.MaxScheduleAhead) return ContributorArticleResponseModel.Fail(400, "Choose a date within the next year.");
+            }
+            if (article.ScheduledFor != when)
+            {
+                article.ScheduledFor = when;
+                HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityArticle, article.ArticleId, when == null ? "SCHEDULE_CLEARED" : "SCHEDULED", HealthWikiAudit.ActorContributor, null,
+                    when == null ? "The author removed the publishing date." : $"The author set it to go live on {when:yyyy-MM-dd HH:mm} UTC.");
+                await _context.SaveChangesAsync(ct);
+            }
+            var mine = await ContributorArticles.Reload(_context, r.ContributorId, slug, ct);
+            return mine == null ? ContributorArticleResponseModel.Fail(500, "The date was saved but the article could not be read back.") : ContributorArticleResponseModel.Ok(mine);
+        }
+    }
 }
