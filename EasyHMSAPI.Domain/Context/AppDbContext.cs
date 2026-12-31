@@ -306,6 +306,8 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<HealthArticleCoAuthor> HealthArticleCoAuthors { get; set; }
         public DbSet<HealthArticleComment> HealthArticleComments { get; set; }
         public DbSet<HealthWikiFollower> HealthWikiFollowers { get; set; }
+        public DbSet<HealthArticleReaderComment> HealthArticleReaderComments { get; set; }
+        public DbSet<HealthArticleReaderCommentReport> HealthArticleReaderCommentReports { get; set; }
         public DbSet<HealthArticleImage> HealthArticleImages { get; set; }
         public DbSet<HealthWikiNotification> HealthWikiNotifications { get; set; }
         public DbSet<HealthArticleStatDaily> HealthArticleStatDailies { get; set; }
@@ -1077,6 +1079,27 @@ namespace EasyHMSAPI.Domain.Context
                 entity.HasKey(c => c.CommentId);
                 entity.Property(c => c.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(c => c.ResolvedAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<HealthArticleReaderComment>(entity =>
+            {
+                entity.ToTable("HealthArticleReaderComment");
+                entity.HasKey(c => c.CommentId);
+                entity.Property(c => c.AuthorName).HasMaxLength(60);
+                entity.Property(c => c.Body).HasMaxLength(1000);
+                entity.Property(c => c.VisitorKeyHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+                entity.Property(c => c.Status).HasMaxLength(10).IsUnicode(false);
+                entity.Property(c => c.AllowedBy).HasMaxLength(120);
+                entity.Property(c => c.CreatedAt).HasColumnType("datetime2(3)");
+                entity.Property(c => c.AllowedAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<HealthArticleReaderCommentReport>(entity =>
+            {
+                entity.ToTable("HealthArticleReaderCommentReport");
+                entity.HasKey(r => new { r.CommentId, r.VisitorKeyHash });
+                entity.Property(r => r.VisitorKeyHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+                entity.Property(r => r.CreatedAt).HasColumnType("datetime2(3)");
             });
 
             modelBuilder.Entity<HealthWikiFollower>(entity =>

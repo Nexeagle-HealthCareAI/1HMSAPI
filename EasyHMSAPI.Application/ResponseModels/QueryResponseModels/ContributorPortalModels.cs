@@ -53,6 +53,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public bool WaitingForDate { get; set; }
         // The author may still set or change that date: readers have not seen the article yet.
         public bool CanSchedule { get; set; }
+        // The author switched readers' comments off for this article.
+        public bool CommentsOff { get; set; }
         public string? Kind { get; set; }
         // The author may still change the web address: the article has never been live, so no link to it exists yet.
         public bool CanChangeSlug { get; set; }

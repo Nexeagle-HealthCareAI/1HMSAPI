@@ -1,0 +1,40 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
+
+namespace EasyHMSAPI.Domain.Entities
+{
+    // What a reader wrote under a live article, with the name they gave. No account and no contact detail is kept. VISIBLE at once,
+    // or HELD when the words check stopped it until a moderator allows it. Never deleted or hidden once visible. A row with
+    // ParentCommentId is a reply from one of the article's people (ContributorId).
+    [ExcludeFromCodeCoverage]
+    [Table("HealthArticleReaderComment")]
+    public class HealthArticleReaderComment
+    {
+        public const string StatusVisible = "VISIBLE";
+        public const string StatusHeld = "HELD";
+
+        public Guid CommentId { get; set; }
+        public Guid ArticleId { get; set; }
+        public Guid? ParentCommentId { get; set; }
+        public string AuthorName { get; set; } = null!;
+        public Guid? ContributorId { get; set; }
+        // A keyed hash of the reader's anonymous cookie id; only used to limit how often one visitor posts.
+        public string? VisitorKeyHash { get; set; }
+        public string Body { get; set; } = null!;
+        public string Status { get; set; } = StatusVisible;
+        public int ReportCount { get; set; }
+        public int ReportsSeen { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public DateTime? AllowedAt { get; set; }
+        public string? AllowedBy { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    [Table("HealthArticleReaderCommentReport")]
+    public class HealthArticleReaderCommentReport
+    {
+        public Guid CommentId { get; set; }
+        public string VisitorKeyHash { get; set; } = null!;
+        public DateTime CreatedAt { get; set; }
+    }
+}

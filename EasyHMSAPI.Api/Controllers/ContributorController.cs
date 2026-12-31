@@ -1,4 +1,5 @@
 using EasyHMSAPI.Api.Common;
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.Services.Interfaces;
@@ -391,6 +392,32 @@ namespace EasyHMSAPI.Api.Controllers
         public Task<IActionResult> AnswerCoAuthorInvite(string slug, [FromBody] CoAuthorAnswerBody body) => Reply(() => _mediator.Send(new AnswerCoAuthorInviteRequestModel
         { ContributorId = Me(), Slug = slug, Accept = body?.Accept ?? false }),
             r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "answering a co-author invitation");
+
+        public class ReaderReplyBody { public string? Body { get; set; } }
+        public class ReaderCommentsSwitchBody { public bool Off { get; set; } }
+
+        // Readers' comments on the articles the signed-in person wrote, co-wrote or reviewed: held and reported ones first.
+        [HttpGet("reader-comments")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> ReaderCommentsList() => Reply(() => _mediator.Send(new ModerateReaderCommentsRequestModel { ContributorId = Me() }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "listing readers' comments");
+
+        // allow: show a comment the words check held. seen: the reports on it have been looked at. reply { body }: answer it in public.
+        [HttpPost("reader-comments/{commentId:guid}/{what}")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> ReaderCommentAction(Guid commentId, string what, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReaderReplyBody? body) =>
+            Reply(() => _mediator.Send(new ModerateReaderCommentsRequestModel
+            {
+                ContributorId = Me(), CommentId = commentId, Body = body?.Body,
+                Action = what == "allow" ? ModerateReaderCommentsRequestModel.Allow : what == "seen" ? ModerateReaderCommentsRequestModel.Seen : what == "reply" ? ModerateReaderCommentsRequestModel.Reply : "UNKNOWN",
+            }), r => Respond(r.Success, r.StatusCode, r.Message, r.Comment), "acting on a reader's comment");
+
+        // The author switches readers' comments off (or back on) for one article. What is already written stays.
+        [HttpPost("articles/{slug}/reader-comments")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> ReaderCommentsSwitch(string slug, [FromBody] ReaderCommentsSwitchBody body) => Reply(() => _mediator.Send(new ModerateReaderCommentsRequestModel
+        { ContributorId = Me(), Action = ModerateReaderCommentsRequestModel.Switch, Slug = slug, Off = body?.Off ?? false }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "switching readers' comments");
 
         // How the signed-in writer's live articles are being read. ?days=7|30|90 (default 30).
         [HttpGet("stats")]
