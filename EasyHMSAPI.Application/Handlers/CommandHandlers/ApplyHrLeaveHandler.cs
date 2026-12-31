@@ -77,7 +77,8 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 return Fail("These dates overlap a leave that is already pending or approved.");
 
             // Count working days only, using the same weekly offs and holidays as payroll.
-            var policy = await LoadPolicyAsync(employee.HospitalId, request.StartDate, request.EndDate, cancellationToken);
+            var policy = await PayrollCalendarPolicy.LoadForStaffAsync(
+                _context, employee.HospitalId, employee.HrEmployeeId, request.StartDate, request.EndDate, cancellationToken);
             decimal days = 0;
             for (var d = request.StartDate; d <= request.EndDate; d = d.AddDays(1))
             {
@@ -168,17 +169,6 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             "CME" => b.CmeLeaveBalance,
             _ => 0m,
         };
-
-        private async Task<PayrollCalendarPolicy> LoadPolicyAsync(Guid hospitalId, DateOnly from, DateOnly to, CancellationToken ct)
-        {
-            var settings = await _context.Set<HrPayrollSettings>().AsNoTracking().FirstOrDefaultAsync(s => s.HospitalId == hospitalId, ct);
-            var holidays = await _context.Set<HrHoliday>().AsNoTracking()
-                .Where(h => h.HospitalId == hospitalId && h.HolidayDate >= from && h.HolidayDate <= to)
-                .Select(h => h.HolidayDate).ToListAsync(ct);
-            return settings == null
-                ? PayrollCalendarPolicy.Default with { Holidays = holidays.ToHashSet() }
-                : new PayrollCalendarPolicy(PayrollCalendarPolicy.ParseWeeklyOffDays(settings.WeeklyOffDays), settings.WeeklyOffPayable, settings.HolidayPayable, holidays.ToHashSet());
-        }
 
         private static ApplyHrLeaveResponseModel Fail(string message) => new() { Success = false, Message = message };
     }

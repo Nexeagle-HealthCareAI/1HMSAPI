@@ -101,7 +101,8 @@ namespace EasyHMSAPI.Application.Services
             PayrollCalendarPolicy calendarPolicy;
             try
             {
-                calendarPolicy = await PayrollCalendarPolicy.LoadAsync(_context, employee.HospitalId, period, cancellationToken);
+                calendarPolicy = await PayrollCalendarPolicy.LoadForStaffAsync(
+                    _context, employee.HospitalId, employee.HrEmployeeId, period.FirstDay, period.LastDay, cancellationToken);
             }
             catch (Exception)
             {

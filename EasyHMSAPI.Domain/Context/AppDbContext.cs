@@ -333,6 +333,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<HrPayrollRun> HrPayrollRun { get; set; }
         public DbSet<HrPayrollSettings> HrPayrollSettings { get; set; }
         public DbSet<HrHoliday> HrHoliday { get; set; }
+        public DbSet<HrEmployeeWeeklyOff> HrEmployeeWeeklyOff { get; set; }
         public DbSet<NursingShift> NursingShift { get; set; }
         public DbSet<DischargeSummaryCustomField> DischargeSummaryCustomField { get; set; }
         public DbSet<HrPayslip> HrPayslip { get; set; }
