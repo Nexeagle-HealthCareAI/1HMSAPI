@@ -13,6 +13,9 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? Description { get; set; }
         public string Content { get; set; } = null!;
         public string? RelatedConditionSlug { get; set; }
+        // What the article is about (topic slugs), and for a sector update its kind (ANALYSIS, OPINION, RESEARCH, CASE_STUDY, ENGINEERING).
+        public List<string> Tags { get; set; } = new();
+        public string? Kind { get; set; }
         public string? CoverImageUrl { get; set; }
         public string? CoverImageAlt { get; set; }
         public string? Disclosure { get; set; }

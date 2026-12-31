@@ -105,7 +105,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             { ContributorId = authorId, Type = "MEDICAL", Title = "BP " + tag, Description = "d", Content = "## Hello" }, Ct);
             Assert.That(created.StatusCode, Is.EqualTo(201), created.Message);
             var slug = created.Article!.Slug;
-            var assign = await new SaveHealthArticleHandler(new HealthArticleService(_db, new RecordingNotifier())).Handle(new SaveHealthArticleRequestModel { Slug = slug, ReviewerContributorId = reviewerId, ActorName = "Priya" }, Ct);
+            var assign = await new SaveHealthArticleHandler(new HealthArticleService(_db, new RecordingNotifier()), _db).Handle(new SaveHealthArticleRequestModel { Slug = slug, ReviewerContributorId = reviewerId, ActorName = "Priya" }, Ct);
             Assert.That(assign.Success, Is.True, assign.Message);
             Assert.That((await new SubmitContributorArticleHandler(_db, new RecordingNotifier()).Handle(new SubmitContributorArticleRequestModel { SubmitConsent = true, ContributorId = authorId, Slug = slug }, Ct)).Success, Is.True);
 

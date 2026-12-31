@@ -29,7 +29,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.QueryHandlerTests
         public void SetUp()
         {
             _context = InMemoryDbContextFactory.CreateContext();
-            _save = new SaveHealthArticleHandler(new HealthArticleService(_context, new RecordingNotifier()));
+            _save = new SaveHealthArticleHandler(new HealthArticleService(_context, new RecordingNotifier()), _context);
             _decide = new DecideHealthArticleHandler(_context, new RecordingNotifier());
             _get = new GetPublicHealthArticlesHandler(_context);
             _admin = new GetHealthArticlesAdminHandler(_context);
