@@ -31,6 +31,20 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public bool Consent { get; set; }
     }
 
+    // Working notes on an article, for the people working on it. LIST, ADD (Body, and the Quote it is about) or RESOLVE (CommentId).
+    [ExcludeFromCodeCoverage]
+    public class ArticleCommentsRequestModel : ContributorRequest, IRequest<CoAuthorResponseModel>
+    {
+        public const string List = "LIST";
+        public const string Add = "ADD";
+        public const string Resolve = "RESOLVE";
+        public string Slug { get; set; } = null!;
+        public string Action { get; set; } = List;
+        public string? Quote { get; set; }
+        public string? Body { get; set; }
+        public Guid? CommentId { get; set; }
+    }
+
     // Co-authors of an article: list them, invite one (the article's author only), or remove one (the author, or the person themself).
     [ExcludeFromCodeCoverage]
     public class ChangeCoAuthorsRequestModel : ContributorRequest, IRequest<CoAuthorResponseModel>

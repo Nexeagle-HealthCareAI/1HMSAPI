@@ -144,4 +144,69 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             }).ToList());
         }
     }
+
+    /// <summary>
+    /// Working notes on an article: its author, accepted co-authors and its reviewer read and add them, and any of them marks one done.
+    /// A note may quote the words it is about. Readers never see them.
+    /// </summary>
+    public class ArticleCommentsHandler : IRequestHandler<ArticleCommentsRequestModel, CoAuthorResponseModel>
+    {
+        public const int MaxBody = 2000;
+        public const int MaxQuote = 500;
+        public const int MaxOpen = 100;
+        private readonly AppDbContext _context;
+        public ArticleCommentsHandler(AppDbContext context) { _context = context; }
+
+        public async Task<CoAuthorResponseModel> Handle(ArticleCommentsRequestModel r, CancellationToken ct)
+        {
+            var slug = (r.Slug ?? string.Empty).Trim().ToLowerInvariant();
+            var article = await _context.HealthArticles.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == slug, ct);
+            if (article == null) return CoAuthorResponseModel.Fail(404, "Article not found.");
+            var coAuthors = await _context.HealthArticleCoAuthors.AsNoTracking()
+                .Where(c => c.ArticleId == article.ArticleId && c.Status == HealthArticleCoAuthor.StatusAccepted).Select(c => c.ContributorId).ToListAsync(ct);
+            string? RoleOf(Guid id) => id == article.AuthorContributorId ? ContributorPortalMapper.RoleAuthor
+                : id == article.ReviewerContributorId ? ContributorPortalMapper.RoleReviewer
+                : coAuthors.Contains(id) ? ContributorPortalMapper.RoleCoAuthor : null;
+            if (RoleOf(r.ContributorId) == null) return CoAuthorResponseModel.Fail(404, "Article not found.");
+
+            if (r.Action == ArticleCommentsRequestModel.Add)
+            {
+                var body = (r.Body ?? string.Empty).Trim();
+                var quote = string.IsNullOrWhiteSpace(r.Quote) ? null : string.Join(" ", r.Quote.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                if (body.Length == 0) return CoAuthorResponseModel.Fail(400, "Write your comment first.");
+                if (body.Length > MaxBody) return CoAuthorResponseModel.Fail(400, $"Keep a comment under {MaxBody} characters.");
+                if (quote != null && quote.Length > MaxQuote) quote = quote[..MaxQuote];
+                if (await _context.HealthArticleComments.CountAsync(c => c.ArticleId == article.ArticleId && c.ResolvedAt == null, ct) >= MaxOpen)
+                    return CoAuthorResponseModel.Fail(400, "This article has many open comments. Mark some as done first.");
+                _context.HealthArticleComments.Add(new HealthArticleComment
+                {
+                    CommentId = Guid.NewGuid(), ArticleId = article.ArticleId, ContributorId = r.ContributorId, Quote = quote, Body = body, CreatedAt = DateTime.UtcNow,
+                });
+                await _context.SaveChangesAsync(ct);
+            }
+            else if (r.Action == ArticleCommentsRequestModel.Resolve)
+            {
+                var row = await _context.HealthArticleComments.FirstOrDefaultAsync(c => c.CommentId == r.CommentId && c.ArticleId == article.ArticleId, ct);
+                if (row == null) return CoAuthorResponseModel.Fail(404, "Comment not found.");
+                if (row.ResolvedAt == null)
+                {
+                    row.ResolvedAt = DateTime.UtcNow;
+                    row.ResolvedByContributorId = r.ContributorId;
+                    await _context.SaveChangesAsync(ct);
+                }
+            }
+
+            var rows = await _context.HealthArticleComments.AsNoTracking().Where(c => c.ArticleId == article.ArticleId)
+                .OrderBy(c => c.ResolvedAt != null).ThenByDescending(c => c.CreatedAt).Take(300).ToListAsync(ct);
+            var ids = rows.Select(c => c.ContributorId).Distinct().ToList();
+            var names = await _context.HealthWikiContributors.AsNoTracking().Where(c => ids.Contains(c.ContributorId)).ToDictionaryAsync(c => c.ContributorId, c => c.FullName, ct);
+            return CoAuthorResponseModel.Ok(rows.Select(c => new ArticleCommentInfo
+            {
+                CommentId = c.CommentId, Quote = c.Quote, Body = c.Body, CreatedAt = c.CreatedAt, Resolved = c.ResolvedAt != null, Mine = c.ContributorId == r.ContributorId,
+                ByName = names.TryGetValue(c.ContributorId, out var n) && !string.IsNullOrWhiteSpace(n) ? n : "A contributor",
+                // Someone since taken off the article is shown by what they were closest to: a co-author.
+                ByRole = RoleOf(c.ContributorId) ?? ContributorPortalMapper.RoleCoAuthor,
+            }).ToList());
+        }
+    }
 }

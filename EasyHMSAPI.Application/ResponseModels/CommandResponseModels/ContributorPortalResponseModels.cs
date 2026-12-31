@@ -67,6 +67,20 @@ namespace EasyHMSAPI.Application.ResponseModels.CommandResponseModels
     }
 
     [ExcludeFromCodeCoverage]
+    public class ArticleCommentInfo
+    {
+        public Guid CommentId { get; set; }
+        public string? Quote { get; set; }
+        public string Body { get; set; } = null!;
+        public string ByName { get; set; } = null!;
+        // AUTHOR | COAUTHOR | REVIEWER: what the person who wrote it is on this article.
+        public string ByRole { get; set; } = null!;
+        public bool Mine { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public bool Resolved { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
     public class CoAuthorInvite
     {
         public string Slug { get; set; } = null!;

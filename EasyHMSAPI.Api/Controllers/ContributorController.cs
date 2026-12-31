@@ -351,6 +351,26 @@ namespace EasyHMSAPI.Api.Controllers
         { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.Remove, PersonId = personId }),
             r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "removing a co-author");
 
+        public class CommentBody { public string? Quote { get; set; } public string? Body { get; set; } }
+
+        // Working notes on an article, for its author, co-authors and reviewer.
+        [HttpGet("articles/{slug}/comments")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> Comments(string slug) => Reply(() => _mediator.Send(new ArticleCommentsRequestModel { ContributorId = Me(), Slug = slug }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "listing article comments");
+
+        [HttpPost("articles/{slug}/comments")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> AddComment(string slug, [FromBody] CommentBody body) => Reply(() => _mediator.Send(new ArticleCommentsRequestModel
+        { ContributorId = Me(), Slug = slug, Action = ArticleCommentsRequestModel.Add, Quote = body?.Quote, Body = body?.Body }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "adding an article comment");
+
+        [HttpPost("articles/{slug}/comments/{commentId:guid}/resolve")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> ResolveComment(string slug, Guid commentId) => Reply(() => _mediator.Send(new ArticleCommentsRequestModel
+        { ContributorId = Me(), Slug = slug, Action = ArticleCommentsRequestModel.Resolve, CommentId = commentId }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "resolving an article comment");
+
         // Invitations waiting for the signed-in person's answer.
         [HttpGet("coauthor-invites")]
         [ServiceFilter(typeof(ContributorSessionFilter))]
