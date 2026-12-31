@@ -130,49 +130,10 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 if (!month.FirstRecorded.TryGetValue(e.HrEmployeeId, out var started)) { result.StaffWithoutAttendance++; continue; }
                 var from = new[] { first, started, e.DateOfJoining }.Max();
                 for (var d = from; d <= last; d = d.AddDays(1))
-                    if (Item(month, e, d, today) is { } item) result.Items.Add(item);
+                    if (month.ToFix(e, d) is { } item) result.Items.Add(item);
             }
             result.Items = result.Items.OrderByDescending(i => i.Date).ThenBy(i => i.Name).ToList();
             return result;
-        }
-
-        private static AttendanceToFixDto? Item(AttendanceMonth month, HrEmployee e, DateOnly date, DateOnly today)
-        {
-            var log = month.Log(e.HrEmployeeId, date);
-            var duty = month.Duty(e.HrEmployeeId, date);
-            string kind;
-            if (log?.PunchIn != null)
-            {
-                if (!month.OutIsMissing(log, duty)) return null;
-                kind = "NO_PUNCH_OUT";
-            }
-            else
-            {
-                if (log != null && (log.PunchSource == "MANUAL_OVERRIDE" || log.Status != "ABSENT")) return null;
-                if (month.Leave(e.HrEmployeeId, date, "APPROVED") != null) return null;
-                if (duty != null)
-                {
-                    if (AttendanceMonth.IsOnCall(duty) || month.Now <= AttendanceMonth.Times(duty).End) return null;
-                }
-                else if (date >= today || month.IsHoliday(date) || month.IsOff(e.HrEmployeeId, date)) return null;
-                kind = "NO_PUNCH";
-            }
-
-            var times = duty != null && !AttendanceMonth.IsOnCall(duty) ? AttendanceMonth.Times(duty) : ((DateTime Start, DateTime End)?)null;
-            return new AttendanceToFixDto
-            {
-                EmployeeId = e.HrEmployeeId,
-                Name = $"{e.FirstName} {e.LastName}".Trim(),
-                EmployeeCode = e.EmployeeCode,
-                Designation = e.Designation,
-                Date = date,
-                Kind = kind,
-                PunchIn = log?.PunchIn,
-                Status = log?.Status,
-                ShiftStart = times?.Start,
-                ShiftEnd = times?.End,
-                LeaveWaiting = month.Leave(e.HrEmployeeId, date, "PENDING") != null,
-            };
         }
     }
 

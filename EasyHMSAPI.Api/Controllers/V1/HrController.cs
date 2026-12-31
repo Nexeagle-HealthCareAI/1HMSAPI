@@ -241,6 +241,19 @@ namespace EasyHMSAPI.Api.Controllers.V1
             return Ok(result);
         }
 
+        /// <summary>Unsettled attendance behind a payroll run, shown before it is approved.</summary>
+        [HttpGet("payroll/{hrPayrollRunId}/check")]
+        [RequiresPermission("hr.manage_payroll")]
+        public async Task<IActionResult> CheckPayroll(Guid hrPayrollRunId)
+        {
+            var result = await _mediator.Send(new GetPayrollCheckRequestModel
+            {
+                HrPayrollRunId = hrPayrollRunId,
+                LoggedInUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty
+            });
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         [HttpPost("payroll/{hrPayrollRunId}/dispatch")]
         [RequiresPermission("hr.manage_payroll")]
         public async Task<IActionResult> DispatchPayslips(Guid hrPayrollRunId)

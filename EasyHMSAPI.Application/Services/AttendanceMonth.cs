@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,7 @@ namespace EasyHMSAPI.Application.Services
     /// <summary>
     /// Everything needed to say where each working staff member stood on each day of a range: attendance,
     /// duty plan, leave, weekly offs and holidays. Read once for the whole hospital, then asked per day,
-    /// so the Day list and the To fix list always follow the same rules.
+    /// so the Day list, the To fix list and the payroll check always follow the same rules.
     /// </summary>
     public sealed class AttendanceMonth
     {
@@ -114,6 +115,54 @@ namespace EasyHMSAPI.Application.Services
                 ? Now > Times(duty).End + OutGrace
                 : log.AttendanceDate < DateOnly.FromDateTime(Now);
         }
+
+        /// <summary>What HR must settle about this day, or null when nothing is wrong with it.</summary>
+        public AttendanceToFixDto? ToFix(HrEmployee e, DateOnly date)
+        {
+            var log = Log(e.HrEmployeeId, date);
+            var duty = Duty(e.HrEmployeeId, date);
+            string kind;
+            if (log?.PunchIn != null)
+            {
+                if (!OutIsMissing(log, duty)) return null;
+                kind = "NO_PUNCH_OUT";
+            }
+            else
+            {
+                if (log != null && (log.PunchSource == "MANUAL_OVERRIDE" || log.Status != "ABSENT")) return null;
+                if (Leave(e.HrEmployeeId, date, "APPROVED") != null) return null;
+                if (duty != null)
+                {
+                    if (IsOnCall(duty) || Now <= Times(duty).End) return null;
+                }
+                else if (date >= DateOnly.FromDateTime(Now) || IsHoliday(date) || IsOff(e.HrEmployeeId, date)) return null;
+                kind = "NO_PUNCH";
+            }
+
+            var times = duty != null && !IsOnCall(duty) ? Times(duty) : ((DateTime Start, DateTime End)?)null;
+            return new AttendanceToFixDto
+            {
+                EmployeeId = e.HrEmployeeId,
+                Name = $"{e.FirstName} {e.LastName}".Trim(),
+                EmployeeCode = e.EmployeeCode,
+                Designation = e.Designation,
+                Date = date,
+                Kind = kind,
+                PunchIn = log?.PunchIn,
+                Status = log?.Status,
+                ShiftStart = times?.Start,
+                ShiftEnd = times?.End,
+                LeaveWaiting = Leave(e.HrEmployeeId, date, "PENDING") != null,
+            };
+        }
+
+        /// <summary>The person's recorded days in the range, one per date.</summary>
+        public IEnumerable<HrAttendanceLog> Logs(Guid employeeId) => _logs.Values.Where(l => l.HrEmployeeId == employeeId);
+
+        /// <summary>The calendar payroll pays this person by: the hospital's, with their own weekly off.</summary>
+        public PayrollCalendarPolicy PayCalendar(Guid employeeId) => _ownOff.TryGetValue(employeeId, out var own)
+            ? _calendar with { WeeklyOffDays = new HashSet<DayOfWeek> { own } }
+            : _calendar;
 
         private static DateOnly MondayOf(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
     }

@@ -109,14 +109,16 @@ namespace EasyHMSAPI.Application.Services
                     }
                 }
 
-                var paidOff =
-                    (policy.WeeklyOffPayable && policy.WeeklyOffDays.Contains(d.DayOfWeek)) ||
-                    (policy.HolidayPayable && policy.Holidays.Contains(d));
-                if (paidOff && value < 1m) value = 1m;
+                if (value < 1m && IsPaidOff(d, policy)) value = 1m;
 
                 total += value;
             }
             return total;
         }
+
+        /// <summary>A weekly off or holiday that is paid whether or not the person came in.</summary>
+        public static bool IsPaidOff(DateOnly date, PayrollCalendarPolicy policy) =>
+            (policy.WeeklyOffPayable && policy.WeeklyOffDays.Contains(date.DayOfWeek)) ||
+            (policy.HolidayPayable && policy.Holidays.Contains(date));
     }
 }

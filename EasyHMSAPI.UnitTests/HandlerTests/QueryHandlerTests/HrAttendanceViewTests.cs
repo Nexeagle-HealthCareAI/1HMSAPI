@@ -2,7 +2,9 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.Handlers.QueryHandlers;
+using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Application.Services;
@@ -286,6 +288,115 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.QueryHandlerTests
             // December 2026 has five Thursdays and four Sundays: a paid off day each.
             Assert.That(PayableDayCalculator.Compute(new PayrollPeriod(12, 2026), from, Array.Empty<(DateOnly, string)>(), own), Is.EqualTo(5m));
             Assert.That(PayableDayCalculator.Compute(new PayrollPeriod(12, 2026), from, Array.Empty<(DateOnly, string)>(), usual), Is.EqualTo(4m));
+        }
+
+        // ── Payroll check ──
+
+        private Guid Manager() => HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_payroll");
+
+        private void Salary(HrEmployee e)
+        {
+            _context.HrSalaryStructure.Add(new HrSalaryStructure { HrEmployeeId = e.HrEmployeeId, EffectiveFrom = new DateOnly(2020, 1, 1), MonthlyGrossCtc = 31000, BasicSalary = 31000, IsActive = true });
+            _context.SaveChanges();
+        }
+
+        private async Task<Guid> RunPayroll() =>
+            (await new RunMonthlyPayrollHandler(_context).Handle(new RunMonthlyPayrollRequestModel { HospitalId = _hospital, Month = 12, Year = 2026 }, CancellationToken.None)).HrPayrollRunId;
+
+        private Task<GetPayrollCheckResponseModel> Check(Guid run, Guid user, DateTime? now = null) =>
+            new GetPayrollCheckHandler(_context).Handle(new GetPayrollCheckRequestModel { HrPayrollRunId = run, LoggedInUserId = user, Now = now ?? new DateTime(2027, 1, 2, 10, 0, 0) }, CancellationToken.None);
+
+        private void Worked(HrEmployee e, int from, int to)
+        {
+            for (var d = from; d <= to; d++) Punched(e, new DateOnly(2026, 12, d), "09:00", "17:00");
+        }
+
+        [Test]
+        public async Task PayrollCheck_ListsDaysPaidWithoutOut_AndUnpaidDays()
+        {
+            var e = Staff("Arif"); Salary(e);
+            Worked(e, 1, 25);
+            Punched(e, new DateOnly(2026, 12, 28), "09:00"); // no out; 26 and 29 to 31 missing, 27 is a Sunday
+            Leave(e, new DateOnly(2026, 12, 26), "PENDING");
+            var run = await RunPayroll();
+            var c = await Check(run, Manager());
+            Assert.Multiple(() =>
+            {
+                Assert.That(c.Success && c.MonthOver && !c.OutOfDate);
+                Assert.That(c.NoPunchOut.Single().Date, Is.EqualTo(new DateOnly(2026, 12, 28)));
+                Assert.That(c.Unpaid.Single().Dates.Select(d => d.Day), Is.EqualTo(new[] { 26, 29, 30, 31 }));
+                Assert.That(c.Unpaid.Single().LeaveWaiting, Is.True);
+                Assert.That(c.NotRecorded, Is.Empty);
+                // The warning and the payslip agree: 31 days less the 4 named as unpaid.
+                Assert.That(_context.HrPayslip.Single().PayableDays, Is.EqualTo(27m));
+            });
+        }
+
+        [Test]
+        public async Task PayrollCheck_SaysWhoHasNoAttendance_FromWhen()
+        {
+            var late = Staff("Fahim"); Salary(late); Worked(late, 18, 31);
+            var never = Staff("Mahzbi"); Salary(never);
+            var c = await Check(await RunPayroll(), Manager());
+            Assert.Multiple(() =>
+            {
+                Assert.That(c.Unpaid, Is.Empty);
+                Assert.That(c.NotRecorded.Single(n => n.Name.StartsWith("Fahim")).FirstPunch, Is.EqualTo(new DateOnly(2026, 12, 18)));
+                Assert.That(c.NotRecorded.Single(n => n.Name.StartsWith("Fahim")).Dates, Has.Count.EqualTo(15)); // 1 to 17, less Sundays 6 and 13
+                Assert.That(c.NotRecorded.Single(n => n.Name.StartsWith("Mahzbi")).FirstPunch, Is.Null);
+                Assert.That(c.NotRecorded.Single(n => n.Name.StartsWith("Mahzbi")).Dates, Has.Count.EqualTo(27));
+            });
+        }
+
+        [Test]
+        public async Task PayrollCheck_NothingWrong_IsEmpty_AndLeavesOutPeopleWithoutPayslip()
+        {
+            var e = Staff("Arif"); Salary(e); Worked(e, 1, 31);
+            Staff("NoSalary");
+            var consultant = Staff("Visiting"); consultant.PayrollTrack = "TRACK_B_CONSULTANT";
+            _context.HrConsultantFeeConfig.Add(new HrConsultantFeeConfig { HrEmployeeId = consultant.HrEmployeeId, EffectiveFrom = new DateOnly(2020, 1, 1), MonthlyRetainer = 1000, IsActive = true });
+            _context.SaveChanges();
+            var c = await Check(await RunPayroll(), Manager());
+            Assert.That(c.NoPunchOut.Count + c.Unpaid.Count + c.NotRecorded.Count, Is.Zero);
+            Assert.That(c.OutOfDate, Is.False);
+        }
+
+        [Test]
+        public async Task PayrollCheck_AttendanceChangedAfterwards_IsOutOfDate()
+        {
+            var e = Staff("Arif"); Salary(e); Worked(e, 1, 30);
+            var run = await RunPayroll();
+            var user = Manager();
+            Assert.That((await Check(run, user)).OutOfDate, Is.False);
+            Punched(e, Today, "09:00", "17:00");
+            Assert.That((await Check(run, user)).OutOfDate, Is.True);
+        }
+
+        [Test]
+        public async Task PayrollCheck_MonthNotOver_DoesNotCountDaysToCome()
+        {
+            var e = Staff("Arif"); Salary(e); Worked(e, 1, 9);
+            var c = await Check(await RunPayroll(), Manager(), new DateTime(2026, 12, 11, 10, 0, 0));
+            Assert.That(c.MonthOver, Is.False);
+            Assert.That(c.Unpaid.Single().Dates.Select(d => d.Day), Is.EqualTo(new[] { 10 }));
+        }
+
+        [Test]
+        public async Task PayrollCheck_PlannedOnAPaidOff_IsNotCalledUnpaid()
+        {
+            var e = Staff("Arif"); Salary(e); Worked(e, 1, 26); Worked(e, 28, 31);
+            foreach (var d in Enumerable.Range(21, 7)) Duty(e, new DateOnly(2026, 12, d), "09:00", "17:00");
+            Assert.That((await Check(await RunPayroll(), Manager())).Unpaid, Is.Empty);
+        }
+
+        [Test]
+        public async Task PayrollCheck_ManagerOfAnotherHospital_GetsNothing()
+        {
+            var e = Staff("Arif"); Salary(e);
+            var run = await RunPayroll();
+            var c = await Check(run, HrAuthSeed.SeedMember(_context, Guid.NewGuid(), "hr.manage_payroll"));
+            Assert.That(c.Success, Is.False);
+            Assert.That(c.NotRecorded, Is.Empty);
         }
     }
 }
