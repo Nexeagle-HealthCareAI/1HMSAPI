@@ -42,6 +42,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
         public int PeriodLikes { get; set; }
         // The same number of days just before this period, to say whether readership is growing.
         public int PreviousViews { get; set; }
+        // Readers who confirmed that they want this writer's new articles by email.
+        public int Followers { get; set; }
         public List<ContributorStatsDay> Daily { get; set; } = new();
         public List<ContributorStatsArticle> Articles { get; set; } = new();
     }
@@ -95,6 +97,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             var info = new ContributorStatsInfo
             {
                 Days = days,
+                Followers = await _context.HealthWikiFollowers.AsNoTracking().CountAsync(f => f.ContributorId == r.ContributorId && f.Status == HealthWikiFollower.StatusConfirmed, ct),
                 TotalViews = articles.Sum(a => a.ViewCount),
                 TotalLikes = articles.Sum(a => a.LikeCount),
                 PeriodViews = inPeriod.Sum(d => d.Views),
