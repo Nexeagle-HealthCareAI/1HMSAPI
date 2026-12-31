@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
+using EasyHMSAPI.Application.Handlers.QueryHandlers;
+using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
+using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
+using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
+using EasyHMSAPI.Domain.Context;
+using EasyHMSAPI.Domain.Entities;
+using NUnit.Framework;
+
+namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
+{
+    /// <summary>Co-authors: invited by the author, shown to readers only after they accept.</summary>
+    [TestFixture]
+    public class HealthWikiCoAuthorTests
+    {
+        private AppDbContext _context = null!;
+        private CancellationToken Ct => CancellationToken.None;
+
+        [SetUp]
+        public void SetUp() => _context = InMemoryDbContextFactory.CreateContext();
+
+        [TearDown]
+        public void TearDown()
+        {
+            InMemoryDbContextFactory.Destroy(_context);
+            _context.Dispose();
+        }
+
+        private HealthWikiContributor Person(string name, string type = "WRITER", string status = "VERIFIED")
+        {
+            var c = new HealthWikiContributor
+            {
+                ContributorId = Guid.NewGuid(), Type = type, FullName = name, Status = status, RoleTitle = "Engineer", Organisation = "Northfield",
+                Mobile = "9" + Random.Shared.Next(100000000, 999999999), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+            };
+            _context.HealthWikiContributors.Add(c);
+            _context.SaveChanges();
+            return c;
+        }
+
+        private HealthArticle Article(HealthWikiContributor author, string type = "SECTOR_UPDATE", string status = "PUBLISHED", Guid? reviewer = null)
+        {
+            var a = new HealthArticle
+            {
+                ArticleId = Guid.NewGuid(), Slug = "a-" + Guid.NewGuid().ToString("N")[..8], Type = type, Title = "Off paper", Content = "Text.", Status = status,
+                AuthorContributorId = author.ContributorId, ReviewerContributorId = reviewer, PublishedAt = status == "PUBLISHED" ? DateTime.UtcNow : null,
+                CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+            };
+            _context.HealthArticles.Add(a);
+            _context.SaveChanges();
+            return a;
+        }
+
+        private Task<CoAuthorResponseModel> Change(HealthWikiContributor who, HealthArticle a, string action, Guid? person = null) =>
+            new ChangeCoAuthorsHandler(_context).Handle(new ChangeCoAuthorsRequestModel { ContributorId = who.ContributorId, Slug = a.Slug, Action = action, PersonId = person }, Ct);
+
+        private Task<CoAuthorResponseModel> Answer(HealthWikiContributor who, string? slug = null, bool accept = false) =>
+            new AnswerCoAuthorInviteHandler(_context).Handle(new AnswerCoAuthorInviteRequestModel { ContributorId = who.ContributorId, Slug = slug, Accept = accept }, Ct);
+
+        private async Task<List<string>> PublicCoAuthors(HealthArticle a) =>
+            (await new GetPublicHealthArticlesHandler(_context).Handle(new GetPublicHealthArticlesRequestModel { Slug = a.Slug }, Ct)).Articles.Single().CoAuthors.Select(p => p.FullName).ToList();
+
+        [Test]
+        public async Task A_co_author_is_shown_to_readers_only_after_accepting()
+        {
+            var author = Person("Neha Verma");
+            var other = Person("Rohan Mehta");
+            var article = Article(author);
+
+            var invited = await Change(author, article, ChangeCoAuthorsRequestModel.Invite, other.ContributorId);
+            Assert.That(invited.Success, Is.True, invited.Message);
+            Assert.That(((List<CoAuthorPerson>)invited.Data!).Single().Status, Is.EqualTo("INVITED"));
+            Assert.That(await PublicCoAuthors(article), Is.Empty);
+
+            var waiting = (List<CoAuthorInvite>)(await Answer(other)).Data!;
+            Assert.That(waiting.Single().AuthorName, Is.EqualTo("Neha Verma"));
+
+            var after = await Answer(other, article.Slug, accept: true);
+            Assert.That((List<CoAuthorInvite>)after.Data!, Is.Empty);
+            Assert.That(await PublicCoAuthors(article), Is.EqualTo(new[] { "Rohan Mehta" }));
+        }
+
+        [Test]
+        public async Task Someone_who_declines_is_never_shown_and_cannot_be_asked_again()
+        {
+            var author = Person("Neha Verma");
+            var other = Person("Rohan Mehta");
+            var article = Article(author);
+            await Change(author, article, ChangeCoAuthorsRequestModel.Invite, other.ContributorId);
+
+            await Answer(other, article.Slug, accept: false);
+
+            Assert.That(await PublicCoAuthors(article), Is.Empty);
+            Assert.That((await Change(author, article, ChangeCoAuthorsRequestModel.Invite, other.ContributorId)).StatusCode, Is.EqualTo(409));
+            Assert.That((await Answer(other, article.Slug, accept: true)).StatusCode, Is.EqualTo(404));
+        }
+
+        [Test]
+        public async Task Only_the_author_invites_and_only_an_approved_person_who_may_write_that_kind_of_article()
+        {
+            var author = Person("Dr. Meera Nair", "INDEPENDENT_DOCTOR");
+            var reviewer = Person("Dr. Imran Qureshi", "INDEPENDENT_DOCTOR");
+            var writer = Person("Rohan Mehta");
+            var pending = Person("Dr. New Person", "INDEPENDENT_DOCTOR", status: "PENDING");
+            var stranger = Person("Someone Else");
+            var medical = Article(author, type: "MEDICAL", reviewer: reviewer.ContributorId);
+
+            Assert.That((await Change(stranger, medical, ChangeCoAuthorsRequestModel.List)).StatusCode, Is.EqualTo(404));
+            Assert.That((await Change(reviewer, medical, ChangeCoAuthorsRequestModel.Invite, writer.ContributorId)).StatusCode, Is.EqualTo(403));
+            Assert.That((await Change(author, medical, ChangeCoAuthorsRequestModel.Invite, author.ContributorId)).StatusCode, Is.EqualTo(400));
+            Assert.That((await Change(author, medical, ChangeCoAuthorsRequestModel.Invite, reviewer.ContributorId)).StatusCode, Is.EqualTo(400));
+            Assert.That((await Change(author, medical, ChangeCoAuthorsRequestModel.Invite, pending.ContributorId)).StatusCode, Is.EqualTo(400));
+            Assert.That((await Change(author, medical, ChangeCoAuthorsRequestModel.Invite, writer.ContributorId)).Message, Does.Contain("Only doctors"));
+            Assert.That(_context.HealthArticleCoAuthors.Count(), Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task The_author_can_remove_a_co_author_and_a_co_author_can_take_their_own_name_off()
+        {
+            var author = Person("Neha Verma");
+            var one = Person("Rohan Mehta");
+            var two = Person("Asha Rao");
+            var article = Article(author);
+            foreach (var p in new[] { one, two })
+            {
+                await Change(author, article, ChangeCoAuthorsRequestModel.Invite, p.ContributorId);
+                await Answer(p, article.Slug, accept: true);
+            }
+
+            Assert.That((await Change(one, article, ChangeCoAuthorsRequestModel.Remove, two.ContributorId)).StatusCode, Is.EqualTo(403));
+            await Change(one, article, ChangeCoAuthorsRequestModel.Remove, one.ContributorId);
+            Assert.That(await PublicCoAuthors(article), Is.EqualTo(new[] { "Asha Rao" }));
+            await Change(author, article, ChangeCoAuthorsRequestModel.Remove, two.ContributorId);
+            Assert.That(await PublicCoAuthors(article), Is.Empty);
+        }
+
+        [Test]
+        public async Task An_article_takes_at_most_five_co_authors()
+        {
+            var author = Person("Neha Verma");
+            var article = Article(author);
+            for (var i = 0; i < 5; i++)
+                Assert.That((await Change(author, article, ChangeCoAuthorsRequestModel.Invite, Person($"Person {i}").ContributorId)).Success, Is.True);
+            Assert.That((await Change(author, article, ChangeCoAuthorsRequestModel.Invite, Person("One Too Many").ContributorId)).StatusCode, Is.EqualTo(400));
+        }
+
+        [Test]
+        public async Task Search_finds_only_approved_people_by_name_and_never_the_person_searching()
+        {
+            var me = Person("Neha Verma");
+            Person("Nehal Shah");
+            Person("Neha Pending", status: "PENDING");
+            Task<CoAuthorResponseModel> Search(string q) => new SearchContributorsHandler(_context).Handle(new SearchContributorsRequestModel { ContributorId = me.ContributorId, Query = q }, Ct);
+
+            Assert.That(((List<CoAuthorPerson>)(await Search("Neh")).Data!).Select(p => p.Name), Is.EqualTo(new[] { "Nehal Shah" }));
+            Assert.That((List<CoAuthorPerson>)(await Search("Ne")).Data!, Is.Empty);
+            Assert.That(((List<CoAuthorPerson>)(await Search("Nehal")).Data!).Single().Line, Is.EqualTo("Engineer, Northfield"));
+        }
+    }
+}

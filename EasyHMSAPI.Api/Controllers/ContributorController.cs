@@ -322,6 +322,46 @@ namespace EasyHMSAPI.Api.Controllers
         [ServiceFilter(typeof(ContributorSessionFilter))]
         public Task<IActionResult> GetMe() => Reply(() => _mediator.Send(new GetContributorMeRequestModel { ContributorId = Me() }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "reading a contributor profile");
 
+        // ------------------------------------------------------------------------------------------ co-authors
+
+        public class CoAuthorBody { public Guid? ContributorId { get; set; } }
+        public class CoAuthorAnswerBody { public bool Accept { get; set; } }
+
+        // Verified contributors by name, for the author to pick a co-author from. Public details only.
+        [HttpGet("people")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> People([FromQuery] string? q) => Reply(() => _mediator.Send(new SearchContributorsRequestModel { ContributorId = Me(), Query = q }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "searching contributors");
+
+        [HttpGet("articles/{slug}/coauthors")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> CoAuthors(string slug) => Reply(() => _mediator.Send(new ChangeCoAuthorsRequestModel { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.List }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "listing co-authors");
+
+        [HttpPost("articles/{slug}/coauthors")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> InviteCoAuthor(string slug, [FromBody] CoAuthorBody body) => Reply(() => _mediator.Send(new ChangeCoAuthorsRequestModel
+        { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.Invite, PersonId = body?.ContributorId }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "inviting a co-author");
+
+        [HttpDelete("articles/{slug}/coauthors/{personId:guid}")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> RemoveCoAuthor(string slug, Guid personId) => Reply(() => _mediator.Send(new ChangeCoAuthorsRequestModel
+        { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.Remove, PersonId = personId }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "removing a co-author");
+
+        // Invitations waiting for the signed-in person's answer.
+        [HttpGet("coauthor-invites")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> CoAuthorInvites() => Reply(() => _mediator.Send(new AnswerCoAuthorInviteRequestModel { ContributorId = Me() }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "listing co-author invitations");
+
+        [HttpPost("coauthor-invites/{slug}")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> AnswerCoAuthorInvite(string slug, [FromBody] CoAuthorAnswerBody body) => Reply(() => _mediator.Send(new AnswerCoAuthorInviteRequestModel
+        { ContributorId = Me(), Slug = slug, Accept = body?.Accept ?? false }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "answering a co-author invitation");
+
         [HttpGet("articles")]
         [ServiceFilter(typeof(ContributorSessionFilter))]
         public Task<IActionResult> Articles() => Reply(() => _mediator.Send(new GetContributorArticlesRequestModel { ContributorId = Me() }), r => Respond(r.Success, r.StatusCode, r.Message, r.Articles), "listing a contributor's articles");

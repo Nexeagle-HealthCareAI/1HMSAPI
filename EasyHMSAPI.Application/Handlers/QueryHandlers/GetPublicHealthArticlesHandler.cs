@@ -44,8 +44,14 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 .Take(pageSize)
                 .ToListAsync(cancellationToken);
 
+            var articleIds = articles.Select(a => a.ArticleId).ToList();
+            var coAuthors = (await _context.HealthArticleCoAuthors.AsNoTracking()
+                    .Where(c => articleIds.Contains(c.ArticleId) && c.Status == HealthArticleCoAuthor.StatusAccepted)
+                    .OrderBy(c => c.InvitedAt).ToListAsync(cancellationToken))
+                .GroupBy(c => c.ArticleId).ToDictionary(g => g.Key, g => g.Select(c => c.ContributorId).ToList());
+
             var ids = articles.SelectMany(a => new[] { a.AuthorContributorId, a.ReviewerContributorId })
-                .Where(i => i.HasValue).Select(i => i!.Value).Distinct().ToList();
+                .Where(i => i.HasValue).Select(i => i!.Value).Concat(coAuthors.Values.SelectMany(v => v)).Distinct().ToList();
             var people = ids.Count == 0
                 ? new Dictionary<Guid, PersonRow>()
                 : (await _context.HealthWikiContributors.AsNoTracking()
@@ -76,6 +82,9 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Disclosure = a.Disclosure,
                     References = a.References,
                     Tags = HealthArticleRules.SplitTags(a.Tags),
+                    CoAuthors = coAuthors.TryGetValue(a.ArticleId, out var others)
+                        ? others.Where(id => id != a.AuthorContributorId).Select(id => ToAuthor(id, people)).Where(p => p != null).Select(p => p!).ToList()
+                        : new List<PublicArticlePerson>(),
                     Kind = a.Type == HealthArticle.TypeSectorUpdate ? a.Kind : null,
                     Author = ToAuthor(a.AuthorContributorId, people),
                     // A sector update never exposes a reviewer, whatever is stored.

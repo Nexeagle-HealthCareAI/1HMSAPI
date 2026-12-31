@@ -303,6 +303,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<ContributorOtp> ContributorOtps { get; set; }
         public DbSet<HealthArticleReview> HealthArticleReviews { get; set; }
         public DbSet<HealthArticleLike> HealthArticleLikes { get; set; }
+        public DbSet<HealthArticleCoAuthor> HealthArticleCoAuthors { get; set; }
         public DbSet<HealthArticleImage> HealthArticleImages { get; set; }
         public DbSet<HealthWikiNotification> HealthWikiNotifications { get; set; }
         public DbSet<HealthArticleStatDaily> HealthArticleStatDailies { get; set; }
@@ -1063,6 +1064,14 @@ namespace EasyHMSAPI.Domain.Context
                 entity.HasKey(n => n.NotificationId);
                 entity.Property(n => n.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(n => n.DeliveryAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<HealthArticleCoAuthor>(entity =>
+            {
+                entity.ToTable("HealthArticleCoAuthor");
+                entity.HasKey(c => new { c.ArticleId, c.ContributorId });
+                entity.Property(c => c.InvitedAt).HasColumnType("datetime2(3)");
+                entity.Property(c => c.RespondedAt).HasColumnType("datetime2(3)");
             });
 
             modelBuilder.Entity<HealthArticleLike>(entity =>
