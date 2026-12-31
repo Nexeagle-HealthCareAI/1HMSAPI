@@ -15,6 +15,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? RelatedConditionSlug { get; set; }
         // What the article is about (topic slugs), and for a sector update its kind (ANALYSIS, OPINION, RESEARCH, CASE_STUDY, ENGINEERING).
         public List<string> Tags { get; set; } = new();
+        // The date the author chose for it to go live (UTC). A PUBLISHED article with a date still ahead is not visible to readers yet.
+        public DateTime? ScheduledFor { get; set; }
         public string? Kind { get; set; }
         public string? CoverImageUrl { get; set; }
         public string? CoverImageAlt { get; set; }

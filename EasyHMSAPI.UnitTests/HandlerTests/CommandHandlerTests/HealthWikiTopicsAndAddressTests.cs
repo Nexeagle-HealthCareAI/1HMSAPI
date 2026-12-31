@@ -146,6 +146,69 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(_context.HealthArticles.Single(x => x.Slug == slug).Title, Is.EqualTo("A new title"));
         }
 
+        private Task<ContributorArticleResponseModel> Schedule(HealthWikiContributor me, string slug, DateTime? when) =>
+            new ScheduleContributorArticleHandler(_context).Handle(new ScheduleContributorArticleRequestModel { ContributorId = me.ContributorId, Slug = slug, ScheduledFor = when }, Ct);
+
+        private async Task<List<string>> LiveSlugs() =>
+            (await new GetPublicHealthArticlesHandler(_context).Handle(new GetPublicHealthArticlesRequestModel(), Ct)).Articles.Select(a => a.Id).ToList();
+
+        [Test]
+        public async Task An_approved_article_with_a_date_ahead_is_hidden_from_readers_until_then()
+        {
+            var me = Writer();
+            var slug = await NewDraft(me);
+            var when = DateTime.UtcNow.AddDays(3);
+
+            var set = await Schedule(me, slug, when);
+            Assert.That(set.Success, Is.True, set.Message);
+            Assert.That(set.Article!.CanSchedule, Is.True);
+            Assert.That(set.Article.WaitingForDate, Is.False, "a draft is not waiting for its date; it is not approved yet");
+
+            // The review happens as usual and approves it.
+            var row = _context.HealthArticles.Single(a => a.Slug == slug);
+            row.Status = HealthArticle.StatusPublished;
+            row.PublishedAt = DateTime.UtcNow;
+            _context.SaveChanges();
+            Assert.That(await LiveSlugs(), Is.Empty);
+            var mine = (await Schedule(me, slug, when)).Article!;
+            Assert.That(mine.WaitingForDate, Is.True);
+
+            // The date arrives.
+            row.ScheduledFor = DateTime.UtcNow.AddMinutes(-1);
+            row.PublishedAt = DateTime.UtcNow.AddDays(-3);
+            _context.SaveChanges();
+            Assert.That(await LiveSlugs(), Is.EqualTo(new[] { slug }));
+            var shown = (await new GetPublicHealthArticlesHandler(_context).Handle(new GetPublicHealthArticlesRequestModel(), Ct)).Articles.Single().PublishedAt;
+            Assert.That(shown, Is.EqualTo(row.ScheduledFor), "readers see the day it became visible, not the day it was approved");
+        }
+
+        [Test]
+        public async Task The_date_must_be_ahead_and_within_a_year_and_cannot_change_once_readers_have_the_article()
+        {
+            var me = Writer();
+            var other = Writer("9000000702");
+            var slug = await NewDraft(me);
+
+            Assert.That((await Schedule(me, slug, DateTime.UtcNow.AddMinutes(-5))).StatusCode, Is.EqualTo(400));
+            Assert.That((await Schedule(me, slug, DateTime.UtcNow.AddDays(400))).StatusCode, Is.EqualTo(400));
+            Assert.That((await Schedule(other, slug, DateTime.UtcNow.AddDays(1))).StatusCode, Is.EqualTo(404));
+
+            // Approved and waiting: the author can still clear the date, which puts it live.
+            await Schedule(me, slug, DateTime.UtcNow.AddDays(2));
+            var row = _context.HealthArticles.Single(a => a.Slug == slug);
+            row.Status = HealthArticle.StatusPublished;
+            row.PublishedAt = DateTime.UtcNow;
+            _context.SaveChanges();
+            Assert.That(await LiveSlugs(), Is.Empty);
+            Assert.That((await Schedule(me, slug, null)).Success, Is.True);
+            Assert.That(await LiveSlugs(), Is.EqualTo(new[] { slug }));
+
+            // Now it is live: no more dates.
+            var late = await Schedule(me, slug, DateTime.UtcNow.AddDays(1));
+            Assert.That(late.StatusCode, Is.EqualTo(409));
+            Assert.That((await Schedule(me, slug, null)).StatusCode, Is.EqualTo(409));
+        }
+
         [Test]
         public void A_profession_is_stored_only_when_it_is_one_of_the_list()
         {

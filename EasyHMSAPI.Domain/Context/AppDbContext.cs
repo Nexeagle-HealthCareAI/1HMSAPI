@@ -1067,6 +1067,8 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(n => n.DeliveryAt).HasColumnType("datetime2(3)");
             });
 
+            modelBuilder.Entity<HealthArticle>().Property(a => a.ScheduledFor).HasColumnType("datetime2(0)");
+
             modelBuilder.Entity<HealthArticleComment>(entity =>
             {
                 entity.ToTable("HealthArticleComment");

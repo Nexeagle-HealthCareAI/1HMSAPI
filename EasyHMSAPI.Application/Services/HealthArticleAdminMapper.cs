@@ -18,6 +18,7 @@ namespace EasyHMSAPI.Application.Services
                 Content = text.Content,
                 RelatedConditionSlug = text.RelatedConditionSlug,
                 Tags = HealthArticleRules.SplitTags(a.Tags),
+                ScheduledFor = a.ScheduledFor,
                 Kind = a.Type == HealthArticle.TypeSectorUpdate ? a.Kind : null,
                 CoverImageUrl = text.CoverImageUrl,
                 CoverImageAlt = text.CoverImageAlt,
