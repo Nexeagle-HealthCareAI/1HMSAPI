@@ -10,6 +10,7 @@ using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
 
 namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
@@ -137,6 +138,77 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(await PublicCoAuthors(article), Is.EqualTo(new[] { "Asha Rao" }));
             await Change(author, article, ChangeCoAuthorsRequestModel.Remove, two.ContributorId);
             Assert.That(await PublicCoAuthors(article), Is.Empty);
+        }
+
+        private Task<ContributorArticleResponseModel> Save(HealthWikiContributor who, HealthArticle a, string content, DateTime? ifUpdatedAt = null, string? type = null) =>
+            new SaveContributorArticleHandler(_context, new Application.Services.Implementations.HealthArticleService(_context, new RecordingNotifier()))
+                .Handle(new SaveContributorArticleRequestModel { ContributorId = who.ContributorId, Slug = a.Slug, Title = a.Title, Content = content, IfUpdatedAt = ifUpdatedAt, Type = type }, Ct);
+
+        [Test]
+        public async Task A_co_author_who_accepted_can_edit_the_draft_but_not_before_accepting_and_not_its_type()
+        {
+            var author = Person("Neha Verma");
+            var other = Person("Rohan Mehta");
+            var draft = Article(author, status: "DRAFT");
+            await Change(author, draft, ChangeCoAuthorsRequestModel.Invite, other.ContributorId);
+
+            Assert.That((await Save(other, draft, "Not yet.")).StatusCode, Is.EqualTo(404));
+            await Answer(other, draft.Slug, accept: true);
+
+            var saved = await Save(other, draft, "Rohan's paragraph.");
+            Assert.That(saved.Success, Is.True, saved.Message);
+            Assert.That(saved.Article!.MyRole, Is.EqualTo("COAUTHOR"));
+            Assert.That(saved.Article.CanChangeSlug, Is.False);
+            Assert.That(_context.HealthArticles.AsNoTracking().Single(x => x.Slug == draft.Slug).Content, Is.EqualTo("Rohan's paragraph."));
+            Assert.That(_context.HealthArticles.AsNoTracking().Single(x => x.Slug == draft.Slug).AuthorContributorId, Is.EqualTo(author.ContributorId));
+            Assert.That((await Save(other, draft, "x", type: "MEDICAL")).StatusCode, Is.EqualTo(403));
+
+            // It is in the co-author's own list of drafts.
+            var list = await new GetContributorArticlesHandler(_context).Handle(new GetContributorArticlesRequestModel { ContributorId = other.ContributorId }, Ct);
+            Assert.That(list.Articles!.Drafts.Single().MyRole, Is.EqualTo("COAUTHOR"));
+        }
+
+        [Test]
+        public async Task A_co_author_cannot_edit_a_live_article_or_send_the_draft_for_review()
+        {
+            var author = Person("Neha Verma");
+            var other = Person("Rohan Mehta");
+            var live = Article(author);
+            var draft = Article(author, status: "DRAFT");
+            foreach (var a in new[] { live, draft })
+            {
+                await Change(author, a, ChangeCoAuthorsRequestModel.Invite, other.ContributorId);
+                await Answer(other, a.Slug, accept: true);
+            }
+
+            Assert.That((await Save(other, live, "Changed.")).StatusCode, Is.EqualTo(404));
+            var submit = await new SubmitContributorArticleHandler(_context, new RecordingNotifier())
+                .Handle(new SubmitContributorArticleRequestModel { ContributorId = other.ContributorId, Slug = draft.Slug }, Ct);
+            Assert.That(submit.Success, Is.False);
+        }
+
+        [Test]
+        public async Task A_save_on_top_of_text_the_writer_has_not_seen_is_refused()
+        {
+            var author = Person("Neha Verma");
+            var other = Person("Rohan Mehta");
+            var draft = Article(author, status: "DRAFT");
+            await Change(author, draft, ChangeCoAuthorsRequestModel.Invite, other.ContributorId);
+            await Answer(other, draft.Slug, accept: true);
+
+            var first = await Save(author, draft, "Neha's version.");
+            var seen = first.Article!.UpdatedAt;
+            var second = await Save(other, draft, "Rohan's version.", ifUpdatedAt: seen);
+            Assert.That(second.Success, Is.True, second.Message);
+
+            // Neha still has the old version open and saves again.
+            await Task.Delay(20);
+            var stale = await Save(author, draft, "Neha, on top of the old text.", ifUpdatedAt: seen);
+            Assert.That(stale.StatusCode, Is.EqualTo(409));
+            Assert.That(_context.HealthArticles.AsNoTracking().Single(x => x.Slug == draft.Slug).Content, Is.EqualTo("Rohan's version."));
+
+            // With the latest version in hand it goes through.
+            Assert.That((await Save(author, draft, "Merged.", ifUpdatedAt: second.Article!.UpdatedAt)).Success, Is.True);
         }
 
         [Test]

@@ -98,6 +98,8 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public string? Kind { get; set; }
         // A new web address for an article that has never been live. Null leaves it as it is.
         public string? NewSlug { get; set; }
+        // The updatedAt the writer last saw. When it no longer matches, someone else has saved since and this save is refused (409).
+        public DateTime? IfUpdatedAt { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

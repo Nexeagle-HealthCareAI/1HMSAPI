@@ -7,6 +7,8 @@ namespace EasyHMSAPI.Application.Services
     {
         public const string RoleAuthor = "AUTHOR";
         public const string RoleReviewer = "REVIEWER";
+        // Accepted the author's invitation: may edit the draft, cannot send it for review or publish it.
+        public const string RoleCoAuthor = "COAUTHOR";
 
         public static ContributorMeInfo ToMe(HealthWikiContributor c) => new()
         {
