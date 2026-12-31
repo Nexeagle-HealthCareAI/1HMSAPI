@@ -304,6 +304,20 @@ namespace EasyHMSAPI.Api.Controllers
             ScholarUrl = body?.ScholarUrl, WebsiteUrl = body?.WebsiteUrl,
         }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "saving a contributor's public profile");
 
+        public class LinkEmailBody
+        {
+            public string? Email { get; set; }
+            public string? Code { get; set; }
+        }
+
+        // Adds an email to sign in with. The code is one that otp/send sent to that email.
+        [HttpPost("me/email")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> LinkEmail([FromBody] LinkEmailBody body) => Reply(() => _mediator.Send(new LinkContributorEmailRequestModel
+        {
+            ContributorId = Me(), Email = body?.Email, Code = body?.Code,
+        }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "adding a contributor's sign-in email");
+
         [HttpGet("me")]
         [ServiceFilter(typeof(ContributorSessionFilter))]
         public Task<IActionResult> GetMe() => Reply(() => _mediator.Send(new GetContributorMeRequestModel { ContributorId = Me() }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "reading a contributor profile");

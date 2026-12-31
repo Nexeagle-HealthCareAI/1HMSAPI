@@ -15,6 +15,7 @@ namespace EasyHMSAPI.Application.Services
             FullName = c.FullName,
             MobileMasked = c.Mobile != null ? ContributorSecurity.MaskMobile(c.Mobile) : c.LoginEmail != null ? ContributorSecurity.MaskEmail(c.LoginEmail) : "••••••••••",
             SignsInByEmail = c.Mobile == null && c.LoginEmail != null,
+            LoginEmailMasked = c.LoginEmail == null ? null : ContributorSecurity.MaskEmail(c.LoginEmail),
             Status = c.Status,
             Speciality = c.Speciality,
             Qualification = c.Qualification,

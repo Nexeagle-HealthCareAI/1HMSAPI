@@ -31,6 +31,14 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public bool Consent { get; set; }
     }
 
+    // Adds (or changes) the email a signed-in contributor can also sign in with. The code is one sent to that email by otp/send.
+    [ExcludeFromCodeCoverage]
+    public class LinkContributorEmailRequestModel : ContributorRequest, IRequest<RegisterContributorResponseModel>
+    {
+        public string? Email { get; set; }
+        public string? Code { get; set; }
+    }
+
     // The public profile: photo, bio and links. A field left out (null) is not changed; an empty one is cleared.
     [ExcludeFromCodeCoverage]
     public class UpdateContributorProfileRequestModel : ContributorRequest, IRequest<RegisterContributorResponseModel>

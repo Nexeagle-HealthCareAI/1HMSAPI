@@ -172,6 +172,67 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That(_context.HealthWikiNotifications.Single().Status, Is.EqualTo(HealthWikiNotification.StatusSent));
         }
 
+        private HealthWikiContributor Doctor(string mobile = "9000000911")
+        {
+            var c = new HealthWikiContributor
+            {
+                ContributorId = Guid.NewGuid(), Type = "INDEPENDENT_DOCTOR", FullName = "Dr. Meera Nair", Mobile = mobile, Status = "VERIFIED",
+                CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+            };
+            _context.HealthWikiContributors.Add(c);
+            _context.SaveChanges();
+            return c;
+        }
+
+        private Task<Application.ResponseModels.CommandResponseModels.RegisterContributorResponseModel> Link(HealthWikiContributor c, string email, string code) =>
+            new LinkContributorEmailHandler(_context, _config).Handle(new LinkContributorEmailRequestModel { ContributorId = c.ContributorId, Email = email, Code = code }, Ct);
+
+        [Test]
+        public async Task A_signed_in_contributor_adds_an_email_and_can_then_sign_in_with_it()
+        {
+            var doctor = Doctor();
+            await Send("Meera@Example.org");
+
+            var res = await Link(doctor, "meera@example.org", _inbox.LastCode());
+
+            Assert.That(res.Success, Is.True, res.Message);
+            Assert.That(res.Profile!.LoginEmailMasked, Is.EqualTo("me•••@example.org"));
+            Assert.That(res.Profile.SignsInByEmail, Is.False, "they still have a mobile number, so notices stay on WhatsApp");
+            Assert.That(_context.HealthWikiContributors.Single().Mobile, Is.EqualTo("9000000911"));
+
+            foreach (var o in _context.ContributorOtps) o.CreatedAt = DateTime.UtcNow.AddMinutes(-5);
+            _context.SaveChanges();
+            await Send("meera@example.org");
+            var signIn = await Verify("meera@example.org", _inbox.LastCode(), role: null);
+            Assert.That(signIn.Success, Is.True, signIn.Message);
+            Assert.That(signIn.NeedsRegistration, Is.False);
+            Assert.That(_context.HealthWikiContributors.Count(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Adding_an_email_needs_the_right_code_and_an_email_no_other_account_signs_in_with()
+        {
+            var doctor = Doctor();
+            await Send("meera@example.org");
+            var code = _inbox.LastCode();
+            Assert.That((await Link(doctor, "meera@example.org", code == "000000" ? "111111" : "000000")).StatusCode, Is.EqualTo(400));
+            Assert.That((await Link(doctor, "other@example.org", code)).StatusCode, Is.EqualTo(400));
+            Assert.That((await Link(doctor, "not-an-email", code)).StatusCode, Is.EqualTo(400));
+            Assert.That(_context.HealthWikiContributors.Single().LoginEmail, Is.Null);
+
+            // Someone else already signs in with the address.
+            _context.HealthWikiContributors.Add(new HealthWikiContributor
+            {
+                ContributorId = Guid.NewGuid(), Type = "WRITER", FullName = "Neha Verma", LoginEmail = "taken@example.org", Status = "PENDING",
+                CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+            });
+            _context.SaveChanges();
+            await Send("taken@example.org");
+            var taken = await Link(doctor, "taken@example.org", _inbox.LastCode());
+            Assert.That(taken.StatusCode, Is.EqualTo(409));
+            Assert.That(_context.HealthWikiContributors.Single(c => c.ContributorId == doctor.ContributorId).LoginEmail, Is.Null);
+        }
+
         [Test]
         public void The_published_link_goes_to_insights_for_a_sector_update()
         {

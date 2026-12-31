@@ -13,6 +13,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         // The masked WhatsApp number, or for someone who signs in by email, the masked email.
         public string MobileMasked { get; set; } = null!;
         public bool SignsInByEmail { get; set; }
+        // The email this person can sign in with, masked. Null when they have not added one.
+        public string? LoginEmailMasked { get; set; }
         public string Status { get; set; } = null!;
         public string? Speciality { get; set; }
         public string? Qualification { get; set; }
