@@ -273,6 +273,7 @@ builder.Services.AddMcpServer()
 // Pharmacy Phase 3b: daily 90/60/30-day batch-expiry digest — the only scheduled job in the API.
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.ExpiryAlertBackgroundService>();
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.HealthWikiMaintenanceBackgroundService>();
+builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.HealthWikiFollowerMailBackgroundService>();
 // Daily deletion of old website-tracking rows; switch on/off via JobSettings "TrackingDataRetention".
 builder.Services.AddHostedService<EasyHMSAPI.Api.BackgroundServices.TrackingRetentionBackgroundService>();
 // Visit reminders and the after-visit message (Vita vision, Phase 4); off until the JobSettings row 'VisitMessages' is switched on.

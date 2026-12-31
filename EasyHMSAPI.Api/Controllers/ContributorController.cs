@@ -392,6 +392,12 @@ namespace EasyHMSAPI.Api.Controllers
         { ContributorId = Me(), Slug = slug, Accept = body?.Accept ?? false }),
             r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "answering a co-author invitation");
 
+        // How the signed-in writer's live articles are being read. ?days=7|30|90 (default 30).
+        [HttpGet("stats")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> Stats([FromQuery] int? days) => Reply(() => _mediator.Send(new EasyHMSAPI.Application.Handlers.QueryHandlers.GetContributorStatsRequestModel { ContributorId = Me(), Days = days }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "reading a contributor's readership");
+
         [HttpGet("articles")]
         [ServiceFilter(typeof(ContributorSessionFilter))]
         public Task<IActionResult> Articles() => Reply(() => _mediator.Send(new GetContributorArticlesRequestModel { ContributorId = Me() }), r => Respond(r.Success, r.StatusCode, r.Message, r.Articles), "listing a contributor's articles");

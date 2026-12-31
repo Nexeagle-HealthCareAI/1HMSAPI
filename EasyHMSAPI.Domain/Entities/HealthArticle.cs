@@ -31,6 +31,8 @@ namespace EasyHMSAPI.Domain.Entities
         // The author asked for the article to go live no earlier than this (UTC). It still goes through review as usual; once approved
         // (Status PUBLISHED) readers do not see it until this moment. Null: live as soon as it is approved.
         public DateTime? ScheduledFor { get; set; }
+        // When the "new article" email went to the writers' followers (or was decided against). Null: still to be looked at.
+        public DateTime? FollowersNotifiedAt { get; set; }
         // The kind of sector update: ANALYSIS, OPINION, RESEARCH, CASE_STUDY or ENGINEERING. Null for a medical article or when not chosen.
         public string? Kind { get; set; }
         // MEDICAL (needs a verified doctor reviewer, shows the badge) or SECTOR_UPDATE (CMS editor approves, never a reviewer).

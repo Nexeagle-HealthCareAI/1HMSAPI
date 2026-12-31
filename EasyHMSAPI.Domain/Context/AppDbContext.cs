@@ -305,6 +305,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<HealthArticleLike> HealthArticleLikes { get; set; }
         public DbSet<HealthArticleCoAuthor> HealthArticleCoAuthors { get; set; }
         public DbSet<HealthArticleComment> HealthArticleComments { get; set; }
+        public DbSet<HealthWikiFollower> HealthWikiFollowers { get; set; }
         public DbSet<HealthArticleImage> HealthArticleImages { get; set; }
         public DbSet<HealthWikiNotification> HealthWikiNotifications { get; set; }
         public DbSet<HealthArticleStatDaily> HealthArticleStatDailies { get; set; }
@@ -1068,6 +1069,7 @@ namespace EasyHMSAPI.Domain.Context
             });
 
             modelBuilder.Entity<HealthArticle>().Property(a => a.ScheduledFor).HasColumnType("datetime2(0)");
+            modelBuilder.Entity<HealthArticle>().Property(a => a.FollowersNotifiedAt).HasColumnType("datetime2(0)");
 
             modelBuilder.Entity<HealthArticleComment>(entity =>
             {
@@ -1075,6 +1077,18 @@ namespace EasyHMSAPI.Domain.Context
                 entity.HasKey(c => c.CommentId);
                 entity.Property(c => c.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(c => c.ResolvedAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<HealthWikiFollower>(entity =>
+            {
+                entity.ToTable("HealthWikiFollower");
+                entity.HasKey(f => f.FollowerId);
+                entity.HasIndex(f => new { f.ContributorId, f.Email }).IsUnique();
+                entity.Property(f => f.Email).HasMaxLength(254);
+                entity.Property(f => f.Status).HasMaxLength(12).IsUnicode(false);
+                entity.Property(f => f.CreatedAt).HasColumnType("datetime2(3)");
+                entity.Property(f => f.ConfirmedAt).HasColumnType("datetime2(3)");
+                entity.Property(f => f.LastAskedAt).HasColumnType("datetime2(3)");
             });
 
             modelBuilder.Entity<HealthArticleCoAuthor>(entity =>

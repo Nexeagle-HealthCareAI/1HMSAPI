@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Api.Common;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
@@ -322,6 +323,43 @@ namespace EasyHMSAPI.Api.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error in PublicController.LikeHealthArticle for id: {Id}", id);
+                return StatusCode(500, new { Message = "An error occurred." });
+            }
+        }
+
+        public class FollowBody
+        {
+            public string? WriterId { get; set; }
+            public string? Email { get; set; }
+            public string? Token { get; set; }
+        }
+
+        // A reader asks for a writer's new articles by email. Sends a confirmation link to the address; the reply is the same whether
+        // or not that address already follows. Body: { writerId, email }.
+        [HttpPost("health-wiki/follow")]
+        public Task<IActionResult> FollowWriter([FromBody] FollowBody? body) =>
+            Follow(new FollowWriterRequestModel { Action = FollowWriterRequestModel.Ask, WriterId = body?.WriterId, Email = body?.Email });
+
+        // The link in the confirmation email. Body: { token }.
+        [HttpPost("health-wiki/follow/confirm")]
+        public Task<IActionResult> ConfirmFollow([FromBody] FollowBody? body) =>
+            Follow(new FollowWriterRequestModel { Action = FollowWriterRequestModel.Confirm, Token = body?.Token });
+
+        // "Stop these emails" in every follower email. Body: { token }.
+        [HttpPost("health-wiki/follow/stop")]
+        public Task<IActionResult> StopFollow([FromBody] FollowBody? body) =>
+            Follow(new FollowWriterRequestModel { Action = FollowWriterRequestModel.Stop, Token = body?.Token });
+
+        private async Task<IActionResult> Follow(FollowWriterRequestModel request)
+        {
+            try
+            {
+                var res = await _mediator.Send(request);
+                return res.Success ? Ok(new { message = res.Message, writerName = res.WriterName }) : StatusCode(res.StatusCode, new { message = res.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in PublicController.Follow ({Action})", request.Action);
                 return StatusCode(500, new { Message = "An error occurred." });
             }
         }

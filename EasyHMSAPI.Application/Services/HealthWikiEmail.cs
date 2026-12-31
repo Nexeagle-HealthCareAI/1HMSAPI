@@ -15,6 +15,37 @@ namespace EasyHMSAPI.Application.Services
             + $"<p style='font-size:32px;font-weight:bold;letter-spacing:6px;margin:16px 0'>{WebUtility.HtmlEncode(code)}</p>"
             + "<p style='font-size:14px;color:#475569'>It works for 10 minutes. NexEagle will never ask you for this code. If you did not ask for it, ignore this email.</p>");
 
+        private static string Button(string url, string text) =>
+            $"<p style='margin:20px 0'><a href='{WebUtility.HtmlEncode(url)}' style='background:#15796f;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:10px;display:inline-block'>{WebUtility.HtmlEncode(text)}</a></p>";
+
+        /// <summary>Asks a reader to confirm that they want a writer's new articles by email. Nothing is sent to them until they do.</summary>
+        public static (string Subject, string Body) FollowConfirm(string writerName, string confirmUrl)
+        {
+            var name = WebUtility.HtmlEncode(writerName);
+            var html = $"<p style='font-size:16px;line-height:1.5'>Someone asked for an email whenever <b>{name}</b> publishes on the Doctor Dekho Health Wiki, using this address.</p>"
+                + "<p style='font-size:16px;line-height:1.5'>If that was you, please confirm:</p>"
+                + Button(confirmUrl, "Yes, email me new articles")
+                + "<p style='font-size:14px;color:#475569'>If it was not you, ignore this email. You will not hear from us again.</p>";
+            return (OneLine($"Confirm: follow {writerName} on Doctor Dekho"), string.Format(Frame, html));
+        }
+
+        /// <summary>Tells a follower that a writer they follow has a new article. Always carries the link that stops these emails.</summary>
+        public static (string Subject, string Body) NewArticle(string writerName, string title, string? description, string articleUrl, string unsubscribeUrl)
+        {
+            var html = $"<p style='font-size:14px;color:#475569;margin-bottom:4px'>New from {WebUtility.HtmlEncode(writerName)}</p>"
+                + $"<p style='font-size:22px;font-weight:bold;line-height:1.3;margin:0 0 8px'>{WebUtility.HtmlEncode(title)}</p>"
+                + (string.IsNullOrWhiteSpace(description) ? string.Empty : $"<p style='font-size:16px;line-height:1.5'>{WebUtility.HtmlEncode(description.Trim())}</p>")
+                + Button(articleUrl, "Read the article")
+                + $"<p style='font-size:13px;color:#64748b'>You get this because you follow {WebUtility.HtmlEncode(writerName)} on Doctor Dekho. <a href='{WebUtility.HtmlEncode(unsubscribeUrl)}' style='color:#64748b'>Stop these emails</a>.</p>";
+            return (OneLine($"New from {writerName}: {title}"), string.Format(Frame, html));
+        }
+
+        private static string OneLine(string subject)
+        {
+            subject = subject.Replace('\r', ' ').Replace('\n', ' ');
+            return subject.Length > 150 ? subject[..150] : subject;
+        }
+
         /// <summary>The subject and HTML body for a notice. <paramref name="label"/> is the notifier's own short name for it ("article published").</summary>
         public static (string Subject, string Body) Notice(string label, IEnumerable<KeyValuePair<string, string>> parameters)
         {
