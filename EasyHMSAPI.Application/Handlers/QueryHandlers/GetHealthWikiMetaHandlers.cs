@@ -56,6 +56,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 PendingContributors = await _context.HealthWikiContributors.CountAsync(c => c.Status == HealthWikiContributor.StatusPending, cancellationToken),
                 // "Open" = the team can still act on it, which matches TOPIC_OPEN in the CMS (SUBMITTED).
                 OpenTopics = await _context.HealthWikiTopicRequests.CountAsync(t => t.Status == HealthWikiTopicRequest.StatusSubmitted, cancellationToken),
+                WaitingReaderComments = await EasyHMSAPI.Application.Handlers.CommandHandlers.TeamReaderCommentsHandler.Waiting(_context.HealthArticleReaderComments.AsNoTracking()).CountAsync(cancellationToken),
             };
         }
     }

@@ -197,5 +197,59 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         {
             Assert.That((await Reader(ReaderCommentsRequestModel.Add, name: name, body: "A fair comment.")).StatusCode, Is.EqualTo(400));
         }
+
+        private Task<ReaderCommentsResponseModel> Team(string action = TeamReaderCommentsRequestModel.List, Guid? comment = null, string? reason = null, string? filter = null) =>
+            new TeamReaderCommentsHandler(_context).Handle(new TeamReaderCommentsRequestModel { Action = action, CommentId = comment, Reason = reason, Filter = filter, ActorName = "Priya (CMS)" }, Ct);
+
+        [Test]
+        public async Task TheTeam_TakesACommentDown_WithAReason_KeepsTheRecord_AndCanPutItBack()
+        {
+            var id = (await Post("He treated my neighbour Sunil for TB at home.")).Comment!.Id;
+            await As(_doctor, ModerateReaderCommentsRequestModel.Reply, id, "Please do not share other people's details.");
+
+            Assert.That((await Team(TeamReaderCommentsRequestModel.TakeDown, id, " ")).StatusCode, Is.EqualTo(400), "a reason is needed");
+            var down = await Team(TeamReaderCommentsRequestModel.TakeDown, id, "Names another person's illness.");
+            Assert.That((down.Comment!.TakenDown, down.Comment.TakenDownBy, down.Comment.TakenDownReason), Is.EqualTo((true, "Priya (CMS)", "Names another person's illness.")));
+
+            Assert.That(await Shown(), Is.Empty, "readers see neither the comment nor the reply under it");
+            Assert.That((await Reader(ReaderCommentsRequestModel.Report, "visitor-2", comment: id)).StatusCode, Is.EqualTo(404));
+            Assert.That(_context.HealthArticleReaderComments.Count(), Is.EqualTo(2), "nothing is deleted");
+            Assert.That(_context.HealthWikiAudits.Any(a => a.Action == "READER_COMMENT_TAKEN_DOWN"), Is.True);
+
+            var mine = (await As(_author)).Data!;
+            Assert.That((mine.Waiting, mine.Comments.Single().TakenDown, mine.Comments.Single().TakenDownReason), Is.EqualTo((0, true, "Names another person's illness.")));
+            Assert.That((await As(_author, ModerateReaderCommentsRequestModel.Reply, id, "A late reply.")).StatusCode, Is.EqualTo(409));
+            Assert.That((await Team(filter: "taken-down")).Data!.Comments.Single().Id, Is.EqualTo(id));
+
+            await Team(TeamReaderCommentsRequestModel.PutBack, id);
+            Assert.That((await Shown()).Single().Replies, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task TheTeam_SeesWhatIsWaitingOnEveryArticle_AllowsAHeldComment_AndTakesDownOneReply()
+        {
+            var held = (await Post("This is a scam.")).Comment!.Id;
+            var fine = (await Post("Helpful, thanks.", "visitor-2")).Comment!.Id;
+            await Reader(ReaderCommentsRequestModel.Report, "visitor-3", comment: fine);
+            await Post("Nothing to see.", "visitor-4");
+
+            var waiting = (await Team()).Data!;
+            Assert.That((waiting.Waiting, waiting.Comments.Select(c => c.Id)), Is.EqualTo((2, new[] { held, fine })), "held first, then reported; the rest is under All");
+            Assert.That((await Team(filter: "all")).Data!.Comments, Has.Count.EqualTo(3));
+
+            await Team(TeamReaderCommentsRequestModel.Allow, held);
+            await Team(TeamReaderCommentsRequestModel.Seen, fine);
+            Assert.That((await Team()).Data!.Waiting, Is.EqualTo(0));
+            Assert.That(_context.HealthArticleReaderComments.Single(c => c.CommentId == held).AllowedBy, Is.EqualTo("Priya (CMS)"));
+
+            await As(_author, ModerateReaderCommentsRequestModel.Reply, fine, "Buy my book instead.");
+            var reply = _context.HealthArticleReaderComments.Single(c => c.ParentCommentId == fine).CommentId;
+            var res = await Team(TeamReaderCommentsRequestModel.TakeDown, reply, "Advertising.");
+            Assert.That((res.Comment!.Id, res.Comment.TakenDown, res.Comment.Replies.Single().TakenDown), Is.EqualTo((fine, false, true)), "answers the whole comment");
+            var shown = (await Shown()).Single(c => c.Id == fine);
+            Assert.That(shown.Replies, Is.Empty, "the comment stays, the reply is gone for readers");
+            Assert.That((await Team(filter: "taken-down")).Data!.Comments.Single().Id, Is.EqualTo(fine));
+            Assert.That((await Team("NONSENSE", fine)).StatusCode, Is.EqualTo(400));
+        }
     }
 }

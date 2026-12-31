@@ -15,6 +15,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         public string Role { get; set; } = null!;
         public string Body { get; set; } = null!;
         public DateTime CreatedAt { get; set; }
+        // Taken down by the team. Readers never get such a reply; the article's people and the team see it marked.
+        public bool TakenDown { get; set; }
+        public string? TakenDownReason { get; set; }
     }
 
     public class ReaderCommentInfo
@@ -33,6 +36,11 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         public string? ArticleType { get; set; }
         // Reports nobody has looked at yet.
         public int? NewReports { get; set; }
+        // Taken down by the team: readers no longer see it. Who and why are kept.
+        public bool TakenDown { get; set; }
+        public string? TakenDownReason { get; set; }
+        public string? TakenDownBy { get; set; }
+        public DateTime? TakenDownAt { get; set; }
     }
 
     public class ReaderCommentsData
@@ -82,7 +90,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             var ids = parents.Select(p => p.CommentId).ToList();
             var replies = ids.Count == 0
                 ? new List<HealthArticleReaderComment>()
-                : await context.HealthArticleReaderComments.AsNoTracking().Where(c => c.ParentCommentId != null && ids.Contains(c.ParentCommentId.Value)).OrderBy(c => c.CreatedAt).ToListAsync(ct);
+                : await context.HealthArticleReaderComments.AsNoTracking().Where(c => c.ParentCommentId != null && ids.Contains(c.ParentCommentId.Value) && (forModerators || c.TakenDownAt == null)).OrderBy(c => c.CreatedAt).ToListAsync(ct);
             var coAuthors = await context.HealthArticleCoAuthors.AsNoTracking()
                 .Where(c => articles.Keys.Contains(c.ArticleId) && c.Status == HealthArticleCoAuthor.StatusAccepted).Select(c => new { c.ArticleId, c.ContributorId }).ToListAsync(ct);
 
@@ -97,11 +105,12 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             {
                 Id = p.CommentId, Name = p.AuthorName, Body = p.Body, CreatedAt = p.CreatedAt, Held = p.Status == HealthArticleReaderComment.StatusHeld,
                 Replies = replies.Where(r => r.ParentCommentId == p.CommentId)
-                    .Select(r => new ReaderCommentReply { Id = r.CommentId, Name = r.AuthorName, Role = RoleOf(r), Body = r.Body, CreatedAt = r.CreatedAt }).ToList(),
+                    .Select(r => new ReaderCommentReply { Id = r.CommentId, Name = r.AuthorName, Role = RoleOf(r), Body = r.Body, CreatedAt = r.CreatedAt, TakenDown = r.TakenDownAt != null, TakenDownReason = r.TakenDownReason }).ToList(),
                 ArticleSlug = forModerators ? articles[p.ArticleId].Slug : null,
                 ArticleTitle = forModerators ? articles[p.ArticleId].Title : null,
                 ArticleType = forModerators ? articles[p.ArticleId].Type : null,
                 NewReports = forModerators ? Math.Max(0, p.ReportCount - p.ReportsSeen) : null,
+                TakenDown = p.TakenDownAt != null, TakenDownReason = forModerators ? p.TakenDownReason : null, TakenDownBy = forModerators ? p.TakenDownBy : null, TakenDownAt = forModerators ? p.TakenDownAt : null,
             }).ToList();
         }
     }
@@ -154,7 +163,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         private async Task<ReaderCommentsResponseModel> ListAsync(HealthArticle article, CancellationToken ct)
         {
             var parents = await _context.HealthArticleReaderComments.AsNoTracking()
-                .Where(c => c.ArticleId == article.ArticleId && c.ParentCommentId == null && c.Status == HealthArticleReaderComment.StatusVisible)
+                .Where(c => c.ArticleId == article.ArticleId && c.ParentCommentId == null && c.Status == HealthArticleReaderComment.StatusVisible && c.TakenDownAt == null)
                 .OrderByDescending(c => c.CreatedAt).Take(ReaderCommentRules.MaxShown).ToListAsync(ct);
             var comments = await ReaderComments.WithReplies(_context, parents, new() { [article.ArticleId] = article }, forModerators: false, ct);
             return new ReaderCommentsResponseModel { Success = true, Data = new ReaderCommentsData { Open = !article.CommentsOff, Comments = comments } };
@@ -218,7 +227,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             if (key == null) return ReaderCommentsResponseModel.Fail(400, "visitorKey is required (max 128 characters).");
 
             var comment = await _context.HealthArticleReaderComments.AsNoTracking()
-                .FirstOrDefaultAsync(c => c.CommentId == r.CommentId && c.ArticleId == article.ArticleId && c.Status == HealthArticleReaderComment.StatusVisible, ct);
+                .FirstOrDefaultAsync(c => c.CommentId == r.CommentId && c.ArticleId == article.ArticleId && c.Status == HealthArticleReaderComment.StatusVisible && c.TakenDownAt == null, ct);
             if (comment == null) return ReaderCommentsResponseModel.Fail(404, "Comment not found.");
 
             var visitor = ReaderComments.VisitorHash(key, secret);
@@ -295,10 +304,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 var parents = await _context.HealthArticleReaderComments.AsNoTracking()
                     .Where(c => ids.Contains(c.ArticleId) && c.ParentCommentId == null)
                     // What needs a person first: held, then newly reported, then the newest.
-                    .OrderByDescending(c => c.Status == HealthArticleReaderComment.StatusHeld).ThenByDescending(c => c.ReportCount > c.ReportsSeen).ThenByDescending(c => c.CreatedAt)
+                    .OrderByDescending(c => c.TakenDownAt == null && c.Status == HealthArticleReaderComment.StatusHeld).ThenByDescending(c => c.TakenDownAt == null && c.ReportCount > c.ReportsSeen).ThenByDescending(c => c.CreatedAt)
                     .Take(ReaderCommentRules.MaxShown).ToListAsync(ct);
                 var waiting = await _context.HealthArticleReaderComments.AsNoTracking()
-                    .CountAsync(c => ids.Contains(c.ArticleId) && c.ParentCommentId == null && (c.Status == HealthArticleReaderComment.StatusHeld || c.ReportCount > c.ReportsSeen), ct);
+                    .CountAsync(c => ids.Contains(c.ArticleId) && c.ParentCommentId == null && c.TakenDownAt == null && (c.Status == HealthArticleReaderComment.StatusHeld || c.ReportCount > c.ReportsSeen), ct);
                 return new ReaderCommentsResponseModel
                 {
                     Success = true,
@@ -309,6 +318,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             var comment = await _context.HealthArticleReaderComments.FirstOrDefaultAsync(c => c.CommentId == r.CommentId && c.ParentCommentId == null, ct);
             var article = comment == null ? null : await mine.FirstOrDefaultAsync(a => a.ArticleId == comment.ArticleId, ct);
             if (comment == null || article == null) return ReaderCommentsResponseModel.Fail(404, "Comment not found.");
+            if (comment.TakenDownAt != null) return ReaderCommentsResponseModel.Fail(409, "The NexEagle team has taken this comment down.");
 
             switch (r.Action)
             {
@@ -355,6 +365,117 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 await _context.SaveChangesAsync(ct);
             }
             return new ReaderCommentsResponseModel { Success = true, Data = new ReaderCommentsData { Open = !article.CommentsOff } };
+        }
+    }
+
+    public class TeamReaderCommentsRequestModel : IRequest<ReaderCommentsResponseModel>
+    {
+        public const string List = "LIST";
+        public const string Allow = "ALLOW";
+        public const string Seen = "SEEN";
+        public const string TakeDown = "TAKE_DOWN";
+        public const string PutBack = "PUT_BACK";
+
+        public string Action { get; set; } = List;
+        // LIST: waiting (held or newly reported, the default) | all | taken-down.
+        public string? Filter { get; set; }
+        public Guid? CommentId { get; set; }
+        public string? Reason { get; set; }
+        public string? ActorName { get; set; }
+    }
+
+    /// <summary>
+    /// The NexEagle team's view of readers' comments, from the CMS: every article's, with what needs a person first. The team alone
+    /// can take a comment or a reply down, always with a reason; the row, who did it and why are kept, and it can be put back.
+    /// </summary>
+    public class TeamReaderCommentsHandler : IRequestHandler<TeamReaderCommentsRequestModel, ReaderCommentsResponseModel>
+    {
+        public const int MinReason = 5;
+        public const int MaxReason = 300;
+
+        private readonly AppDbContext _context;
+        public TeamReaderCommentsHandler(AppDbContext context) { _context = context; }
+
+        public static IQueryable<HealthArticleReaderComment> Waiting(IQueryable<HealthArticleReaderComment> q) =>
+            q.Where(c => c.ParentCommentId == null && c.TakenDownAt == null && (c.Status == HealthArticleReaderComment.StatusHeld || c.ReportCount > c.ReportsSeen));
+
+        public async Task<ReaderCommentsResponseModel> Handle(TeamReaderCommentsRequestModel r, CancellationToken ct)
+        {
+            if (r.Action == TeamReaderCommentsRequestModel.List)
+            {
+                var all = _context.HealthArticleReaderComments.AsNoTracking();
+                var filter = (r.Filter ?? string.Empty).Trim().ToLowerInvariant();
+                var query = filter switch
+                {
+                    "all" => all.Where(c => c.ParentCommentId == null),
+                    // A reply that was taken down is found through the comment it sits under.
+                    "taken-down" => all.Where(c => c.ParentCommentId == null && (c.TakenDownAt != null || all.Any(x => x.ParentCommentId == c.CommentId && x.TakenDownAt != null))),
+                    _ => Waiting(all),
+                };
+                var parents = await query.OrderByDescending(c => c.TakenDownAt == null && c.Status == HealthArticleReaderComment.StatusHeld)
+                    .ThenByDescending(c => c.TakenDownAt == null && c.ReportCount > c.ReportsSeen).ThenByDescending(c => c.CreatedAt).Take(ReaderCommentRules.MaxShown).ToListAsync(ct);
+                var articleIds = parents.Select(p => p.ArticleId).Distinct().ToList();
+                var articles = await _context.HealthArticles.AsNoTracking().Where(a => articleIds.Contains(a.ArticleId)).ToDictionaryAsync(a => a.ArticleId, ct);
+                return new ReaderCommentsResponseModel
+                {
+                    Success = true,
+                    Data = new ReaderCommentsData { Open = true, Waiting = await Waiting(all).CountAsync(ct), Comments = await ReaderComments.WithReplies(_context, parents, articles, forModerators: true, ct) },
+                };
+            }
+
+            var row = await _context.HealthArticleReaderComments.FirstOrDefaultAsync(c => c.CommentId == r.CommentId, ct);
+            if (row == null) return ReaderCommentsResponseModel.Fail(404, "Comment not found.");
+            var actor = string.IsNullOrWhiteSpace(r.ActorName) ? "CMS" : r.ActorName.Trim();
+            if (actor.Length > 120) actor = actor[..120];
+            var who = row.ParentCommentId == null ? $"the comment by {row.AuthorName}" : $"the reply by {row.AuthorName}";
+
+            switch (r.Action)
+            {
+                case TeamReaderCommentsRequestModel.TakeDown:
+                    var reason = (r.Reason ?? string.Empty).Trim();
+                    if (reason.Length < MinReason) return ReaderCommentsResponseModel.Fail(400, "Say why the comment is being taken down.");
+                    if (reason.Length > MaxReason) return ReaderCommentsResponseModel.Fail(400, $"Keep the reason under {MaxReason} characters.");
+                    if (row.TakenDownAt == null)
+                    {
+                        row.TakenDownAt = DateTime.UtcNow;
+                        row.TakenDownBy = actor;
+                        row.TakenDownReason = reason;
+                        HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityArticle, row.ArticleId, "READER_COMMENT_TAKEN_DOWN", HealthWikiAudit.ActorCmsUser, actor, $"Took down {who}: {reason}");
+                    }
+                    break;
+                case TeamReaderCommentsRequestModel.PutBack:
+                    if (row.TakenDownAt != null)
+                    {
+                        row.TakenDownAt = null;
+                        row.TakenDownBy = null;
+                        row.TakenDownReason = null;
+                        HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityArticle, row.ArticleId, "READER_COMMENT_PUT_BACK", HealthWikiAudit.ActorCmsUser, actor, $"Put back {who}.");
+                    }
+                    break;
+                case TeamReaderCommentsRequestModel.Allow:
+                    if (row.ParentCommentId != null) return ReaderCommentsResponseModel.Fail(400, "A reply is never held.");
+                    if (row.Status == HealthArticleReaderComment.StatusHeld)
+                    {
+                        row.Status = HealthArticleReaderComment.StatusVisible;
+                        row.AllowedAt = DateTime.UtcNow;
+                        row.AllowedBy = actor;
+                    }
+                    break;
+                case TeamReaderCommentsRequestModel.Seen:
+                    if (row.ParentCommentId != null) return ReaderCommentsResponseModel.Fail(400, "Reports are kept on the comment, not on a reply.");
+                    row.ReportsSeen = row.ReportCount;
+                    break;
+                default:
+                    return ReaderCommentsResponseModel.Fail(400, "Unknown action.");
+            }
+            await _context.SaveChangesAsync(ct);
+
+            // Answer with the whole comment, also when a reply under it was the one acted on.
+            var parentId = row.ParentCommentId ?? row.CommentId;
+            var parent = await _context.HealthArticleReaderComments.AsNoTracking().FirstAsync(c => c.CommentId == parentId, ct);
+            var article = await _context.HealthArticles.AsNoTracking().FirstAsync(a => a.ArticleId == parent.ArticleId, ct);
+            var info = (await ReaderComments.WithReplies(_context, new() { parent }, new() { [article.ArticleId] = article }, forModerators: true, ct)).Single();
+            return new ReaderCommentsResponseModel { Success = true, Comment = info };
         }
     }
 }

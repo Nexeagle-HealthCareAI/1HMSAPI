@@ -27,6 +27,10 @@ namespace EasyHMSAPI.Domain.Entities
         public DateTime CreatedAt { get; set; }
         public DateTime? AllowedAt { get; set; }
         public string? AllowedBy { get; set; }
+        // Set by the NexEagle team from the CMS: readers no longer see the comment. The row and the reason are kept.
+        public DateTime? TakenDownAt { get; set; }
+        public string? TakenDownBy { get; set; }
+        public string? TakenDownReason { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

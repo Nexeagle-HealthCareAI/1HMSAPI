@@ -1092,6 +1092,9 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(c => c.AllowedBy).HasMaxLength(120);
                 entity.Property(c => c.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(c => c.AllowedAt).HasColumnType("datetime2(3)");
+                entity.Property(c => c.TakenDownAt).HasColumnType("datetime2(3)");
+                entity.Property(c => c.TakenDownBy).HasMaxLength(120);
+                entity.Property(c => c.TakenDownReason).HasMaxLength(300);
             });
 
             modelBuilder.Entity<HealthArticleReaderCommentReport>(entity =>
