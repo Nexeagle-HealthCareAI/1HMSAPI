@@ -42,12 +42,14 @@ namespace EasyHMSAPI.Api.Controllers
         public class OtpSendBody
         {
             public string? Mobile { get; set; }
+            public string? Email { get; set; }
             public string? InviteToken { get; set; }
         }
 
         public class OtpVerifyBody
         {
             public string? Mobile { get; set; }
+            public string? Email { get; set; }
             public string? Code { get; set; }
             public string? InviteToken { get; set; }
             public string? Role { get; set; }
@@ -79,7 +81,7 @@ namespace EasyHMSAPI.Api.Controllers
             {
                 var res = await _mediator.Send(new ContributorOtpSendRequestModel
                 {
-                    Mobile = body?.Mobile, InviteToken = body?.InviteToken, RequestIp = HttpContext.Connection.RemoteIpAddress?.ToString(),
+                    Mobile = body?.Mobile, Email = body?.Email, InviteToken = body?.InviteToken, RequestIp = HttpContext.Connection.RemoteIpAddress?.ToString(),
                 });
                 if (res.RetryAfterSeconds.HasValue) Response.Headers["Retry-After"] = res.RetryAfterSeconds.Value.ToString();
                 return res.Success ? Ok(res) : StatusCode(res.StatusCode, new { message = res.Message, retryAfterSeconds = res.RetryAfterSeconds });
@@ -99,7 +101,7 @@ namespace EasyHMSAPI.Api.Controllers
             {
                 var res = await _mediator.Send(new ContributorOtpVerifyRequestModel
                 {
-                    Mobile = body?.Mobile, Code = body?.Code, InviteToken = body?.InviteToken, Role = body?.Role,
+                    Mobile = body?.Mobile, Email = body?.Email, Code = body?.Code, InviteToken = body?.InviteToken, Role = body?.Role,
                 });
                 return res.Success ? Ok(res) : StatusCode(res.StatusCode, new { message = res.Message });
             }
@@ -238,6 +240,7 @@ namespace EasyHMSAPI.Api.Controllers
             public string? References { get; set; }
             public List<string>? Tags { get; set; }
             public string? Kind { get; set; }
+            public DateTime? IfUpdatedAt { get; set; }
             // A new web address, for an article that has never been live.
             public string? NewSlug { get; set; }
         }
@@ -302,9 +305,63 @@ namespace EasyHMSAPI.Api.Controllers
             ScholarUrl = body?.ScholarUrl, WebsiteUrl = body?.WebsiteUrl,
         }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "saving a contributor's public profile");
 
+        public class LinkEmailBody
+        {
+            public string? Email { get; set; }
+            public string? Code { get; set; }
+        }
+
+        // Adds an email to sign in with. The code is one that otp/send sent to that email.
+        [HttpPost("me/email")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> LinkEmail([FromBody] LinkEmailBody body) => Reply(() => _mediator.Send(new LinkContributorEmailRequestModel
+        {
+            ContributorId = Me(), Email = body?.Email, Code = body?.Code,
+        }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "adding a contributor's sign-in email");
+
         [HttpGet("me")]
         [ServiceFilter(typeof(ContributorSessionFilter))]
         public Task<IActionResult> GetMe() => Reply(() => _mediator.Send(new GetContributorMeRequestModel { ContributorId = Me() }), r => Respond(r.Success, r.StatusCode, r.Message, r.Profile), "reading a contributor profile");
+
+        // ------------------------------------------------------------------------------------------ co-authors
+
+        public class CoAuthorBody { public Guid? ContributorId { get; set; } }
+        public class CoAuthorAnswerBody { public bool Accept { get; set; } }
+
+        // Verified contributors by name, for the author to pick a co-author from. Public details only.
+        [HttpGet("people")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> People([FromQuery] string? q) => Reply(() => _mediator.Send(new SearchContributorsRequestModel { ContributorId = Me(), Query = q }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "searching contributors");
+
+        [HttpGet("articles/{slug}/coauthors")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> CoAuthors(string slug) => Reply(() => _mediator.Send(new ChangeCoAuthorsRequestModel { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.List }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "listing co-authors");
+
+        [HttpPost("articles/{slug}/coauthors")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> InviteCoAuthor(string slug, [FromBody] CoAuthorBody body) => Reply(() => _mediator.Send(new ChangeCoAuthorsRequestModel
+        { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.Invite, PersonId = body?.ContributorId }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "inviting a co-author");
+
+        [HttpDelete("articles/{slug}/coauthors/{personId:guid}")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> RemoveCoAuthor(string slug, Guid personId) => Reply(() => _mediator.Send(new ChangeCoAuthorsRequestModel
+        { ContributorId = Me(), Slug = slug, Action = ChangeCoAuthorsRequestModel.Remove, PersonId = personId }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "removing a co-author");
+
+        // Invitations waiting for the signed-in person's answer.
+        [HttpGet("coauthor-invites")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> CoAuthorInvites() => Reply(() => _mediator.Send(new AnswerCoAuthorInviteRequestModel { ContributorId = Me() }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "listing co-author invitations");
+
+        [HttpPost("coauthor-invites/{slug}")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> AnswerCoAuthorInvite(string slug, [FromBody] CoAuthorAnswerBody body) => Reply(() => _mediator.Send(new AnswerCoAuthorInviteRequestModel
+        { ContributorId = Me(), Slug = slug, Accept = body?.Accept ?? false }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "answering a co-author invitation");
 
         [HttpGet("articles")]
         [ServiceFilter(typeof(ContributorSessionFilter))]
@@ -377,7 +434,7 @@ namespace EasyHMSAPI.Api.Controllers
         {
             ContributorId = Me(), Slug = slug, Type = b?.Type, Title = b?.Title, Description = b?.Description, Content = b?.Content,
             CoverImageUrl = b?.CoverImageUrl, CoverImageAlt = b?.CoverImageAlt, RelatedConditionSlug = b?.RelatedConditionSlug,
-            Disclosure = b?.Disclosure, References = b?.References, Tags = b?.Tags, Kind = b?.Kind, NewSlug = b?.NewSlug,
+            Disclosure = b?.Disclosure, References = b?.References, Tags = b?.Tags, Kind = b?.Kind, IfUpdatedAt = b?.IfUpdatedAt, NewSlug = b?.NewSlug,
         };
     }
 }

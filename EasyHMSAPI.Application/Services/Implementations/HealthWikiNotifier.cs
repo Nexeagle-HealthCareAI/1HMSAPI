@@ -22,8 +22,11 @@ namespace EasyHMSAPI.Application.Services.Implementations
         private readonly IConfiguration _configuration;
         private readonly ILogger<HealthWikiNotifier> _logger;
 
-        public HealthWikiNotifier(AppDbContext context, IWhatsAppMessagingService whatsApp, IConfiguration configuration, ILogger<HealthWikiNotifier> logger)
+        private readonly IEmailService? _email;
+
+        public HealthWikiNotifier(AppDbContext context, IWhatsAppMessagingService whatsApp, IConfiguration configuration, ILogger<HealthWikiNotifier> logger, IEmailService? email = null)
         {
+            _email = email;
             _context = context;
             _whatsApp = whatsApp;
             _configuration = configuration;
@@ -82,9 +85,10 @@ namespace EasyHMSAPI.Application.Services.Implementations
 
         public async Task PublishedAsync(HealthArticleRef a, Guid? authorId, Guid? reviewerId, CancellationToken ct)
         {
+            var sector = await _context.HealthArticles.AsNoTracking().AnyAsync(x => x.ArticleId == a.ArticleId && x.Type == HealthArticle.TypeSectorUpdate, ct);
             foreach (var person in await LoadDistinct(ct, authorId, reviewerId))
                 await SendAsync(Code.ArticlePublished, Template.ArticlePublished, person, HealthWikiAudit.EntityArticle, a.ArticleId, "article published",
-                    Params(("person_name", person.FullName), ("article_title", a.Title), ("url", HealthWikiLinks.PublicArticle(DoctorDekho, a.Slug))), ct);
+                    Params(("person_name", person.FullName), ("article_title", a.Title), ("url", HealthWikiLinks.PublicArticle(DoctorDekho, a.Slug, sector))), ct);
         }
 
         public async Task ArticleRemovedAsync(HealthArticleRef a, Guid? authorId, Guid? reviewerId, string reason, CancellationToken ct)
@@ -159,6 +163,9 @@ namespace EasyHMSAPI.Application.Services.Implementations
             {
                 var mobile = to == null ? null : await MobileOf(to, ct);
                 var missingLink = parameters.Any(p => p.Key == "url" && string.IsNullOrWhiteSpace(p.Value));
+                // Someone who signs in by email and has given no mobile number gets the same notice by email.
+                if (to != null && mobile == null && !missingLink && !string.IsNullOrWhiteSpace(to.LoginEmail) && _email != null)
+                    return await SendByEmailAsync(code, template, to, entityType, entityId, label, parameters, ct);
                 if (to == null || mobile == null || missingLink)
                 {
                     var why = to == null ? "there is no one to send it to" : mobile == null ? "no mobile number on file" : "the page address is not configured";
@@ -208,6 +215,30 @@ namespace EasyHMSAPI.Application.Services.Implementations
                 _logger.LogError(ex, "Health Wiki notification {Code} for {EntityType} {EntityId} failed", code, entityType, entityId);
                 return false;
             }
+        }
+
+        private async Task<bool> SendByEmailAsync(string code, string template, HealthWikiContributor to, string entityType, Guid entityId, string label,
+            List<KeyValuePair<string, string>> parameters, CancellationToken ct)
+        {
+            var since = DateTime.UtcNow - DuplicateWindow;
+            if (await _context.HealthWikiNotifications.AnyAsync(n => n.Code == code && n.EntityId == entityId && n.RecipientContributorId == to.ContributorId
+                    && n.Status == HealthWikiNotification.StatusSent && n.CreatedAt > since, ct))
+                return true;
+
+            bool sent;
+            try
+            {
+                var (subject, body) = HealthWikiEmail.Notice(label, parameters);
+                sent = await _email!.SendInvitationEmailAsync(to.LoginEmail!, subject, body);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Email for {Code} failed", code);
+                sent = false;
+            }
+            await RecordAsync(code, template, to, null, entityType, entityId, label,
+                sent ? HealthWikiNotification.StatusSent : HealthWikiNotification.StatusFailed, sent ? "Sent by email." : "The email could not be sent.", ct);
+            return sent;
         }
 
         private async Task RecordAsync(string code, string template, HealthWikiContributor? to, string? mobile, string entityType, Guid entityId, string label,

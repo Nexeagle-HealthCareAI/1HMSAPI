@@ -30,6 +30,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public List<string> Tags { get; set; } = new();
         // The kind of sector update (ANALYSIS, OPINION, RESEARCH, CASE_STUDY, ENGINEERING). Null for a medical article or when not chosen.
         public string? Kind { get; set; }
+        // The other writers, in the order they were invited. Only people who accepted. Empty for most articles.
+        public List<PublicArticlePerson> CoAuthors { get; set; } = new();
         public PublicArticlePerson? Author { get; set; }
         // Only on a MEDICAL article. The page shows the badge only when IsRegistrationVerified is true.
         public PublicArticlePerson? Reviewer { get; set; }

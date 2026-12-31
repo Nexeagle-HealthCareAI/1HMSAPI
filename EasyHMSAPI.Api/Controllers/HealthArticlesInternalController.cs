@@ -170,6 +170,16 @@ namespace EasyHMSAPI.Api.Controllers
                         return BadRequest(new SaveHealthArticleResponseModel { Success = false, StatusCode = 400, Message = $"{key} must be a GUID or null." });
                 }
 
+                // "tags": a list of topic slugs. Anything else there is an error, not "clear them".
+                List<string>? tags = null;
+                if (body.TryGetProperty("tags", out var tagsValue) && tagsValue.ValueKind != JsonValueKind.Null)
+                {
+                    if (tagsValue.ValueKind != JsonValueKind.Array || tagsValue.EnumerateArray().Any(t => t.ValueKind != JsonValueKind.String))
+                        return BadRequest(new SaveHealthArticleResponseModel { Success = false, StatusCode = 400, Message = "tags must be a list of topic names." });
+                    tags = tagsValue.EnumerateArray().Select(t => t.GetString()!).ToList();
+                }
+                else if (provided.Contains("tags")) tags = new List<string>();
+
                 slug ??= Text("slug");
                 var response = await _mediator.Send(new SaveHealthArticleRequestModel
                 {
@@ -180,6 +190,8 @@ namespace EasyHMSAPI.Api.Controllers
                     Description = Text("description"),
                     Content = Text("content"),
                     RelatedConditionSlug = Text("relatedConditionSlug"),
+                    Tags = tags,
+                    Kind = provided.Contains("kind") ? Text("kind") ?? string.Empty : null,
                     CoverImageUrl = Text("coverImageUrl"),
                     CoverImageAlt = Text("coverImageAlt"),
                     Disclosure = Text("disclosure"),

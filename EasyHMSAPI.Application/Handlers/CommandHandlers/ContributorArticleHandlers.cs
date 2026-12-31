@@ -17,6 +17,9 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
         public static async Task<MyArticleInfo?> Reload(AppDbContext context, Guid me, string slug, CancellationToken ct) =>
             (await ContributorArticleLoader.Load(context, me, slug, ct)).FirstOrDefault();
 
+        /// <summary>Co-authors edit only a draft that has never been live and is not with a reviewer.</summary>
+        public static bool CoAuthorsMayEdit(HealthArticle a) => a.Status == HealthArticle.StatusDraft && a.PublishedAt == null;
+
         public static async Task<HealthArticleRevision?> OpenRevision(AppDbContext context, Guid articleId, CancellationToken ct) =>
             await context.HealthArticleRevisions.FirstOrDefaultAsync(
                 r => r.ArticleId == articleId && (r.Status == HealthArticleRevision.StatusDraft || r.Status == HealthArticleRevision.StatusInReview), ct);
@@ -71,8 +74,22 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             else
             {
                 slug = r.Slug!.Trim().ToLowerInvariant();
-                var article = await _context.HealthArticles.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == slug && a.AuthorContributorId == me.ContributorId, ct);
-                if (article == null) return ContributorArticleResponseModel.Fail(404, "Article not found.");
+                var article = await _context.HealthArticles.AsNoTracking().FirstOrDefaultAsync(a => a.Slug == slug, ct);
+                var isAuthor = article?.AuthorContributorId == me.ContributorId;
+                // A co-author who accepted may work on the draft with the author, until it has gone for review or been live.
+                var asCoAuthor = article != null && !isAuthor && ContributorArticles.CoAuthorsMayEdit(article)
+                    && await _context.HealthArticleCoAuthors.AnyAsync(c => c.ArticleId == article.ArticleId && c.ContributorId == me.ContributorId && c.Status == HealthArticleCoAuthor.StatusAccepted, ct);
+                if (article == null || (!isAuthor && !asCoAuthor)) return ContributorArticleResponseModel.Fail(404, "Article not found.");
+                if (asCoAuthor && ((type != null && type != article.Type) || (newSlug != null && newSlug != slug)))
+                    return ContributorArticleResponseModel.Fail(403, "Only the article's author can change its type or web address.");
+                // Two people (or two tabs) on one draft: whoever saves second, on top of text they have not seen, is stopped instead of
+                // wiping out the other's work.
+                if (r.IfUpdatedAt != null)
+                {
+                    var current = await ContributorArticles.Reload(_context, me.ContributorId, slug, ct);
+                    if (current != null && Math.Abs((current.UpdatedAt.ToUniversalTime() - r.IfUpdatedAt.Value.ToUniversalTime()).TotalMilliseconds) > 2)
+                        return ContributorArticleResponseModel.Fail(409, "This article was changed somewhere else since you opened it. Reload the page to see the latest version; copy anything you typed first.");
+                }
                 var revision = await ContributorArticles.OpenRevision(_context, article.ArticleId, ct);
                 if (article.Status == HealthArticle.StatusInReview || revision?.Status == HealthArticleRevision.StatusInReview)
                     return ContributorArticleResponseModel.Fail(409, "This article is with the reviewer. Wait for their decision before editing.");

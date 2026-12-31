@@ -26,6 +26,9 @@ namespace EasyHMSAPI.Domain.Entities
         public string FullName { get; set; } = null!;
         public string? Mobile { get; set; }
         public string? Email { get; set; }
+        // The email this person signs in with, proven by a code sent to it. Lower case, unique. Separate from Email above, which the team
+        // may have typed in as a contact address and which nobody has proven.
+        public string? LoginEmail { get; set; }
         public string? PhotoUrl { get; set; }
         public string? Bio { get; set; }
         public string? Speciality { get; set; }

@@ -123,6 +123,30 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public async Task An_editor_in_the_CMS_can_set_topics_and_kind_and_sees_them_back()
+        {
+            var me = Writer();
+            var slug = await NewDraft(me, tags: new List<string> { "abdm" });
+            var cms = new SaveHealthArticleHandler(new HealthArticleService(_context, new RecordingNotifier()), _context);
+
+            var res = await cms.Handle(new SaveHealthArticleRequestModel { Slug = slug, Tags = new List<string> { "Digital-Health", "abdm" }, Kind = "opinion", Provided = new HashSet<string> { "tags", "kind" } }, Ct);
+
+            Assert.That(res.Success, Is.True, res.Message);
+            Assert.That(res.Article!.Tags, Is.EqualTo(new[] { "digital-health", "abdm" }));
+            Assert.That(res.Article.Kind, Is.EqualTo("OPINION"));
+
+            // A save that does not name them leaves them alone.
+            var title = await cms.Handle(new SaveHealthArticleRequestModel { Slug = slug, Title = "A new title", Provided = new HashSet<string> { "title" } }, Ct);
+            Assert.That(title.Article!.Tags, Has.Count.EqualTo(2));
+            Assert.That(title.Article.Kind, Is.EqualTo("OPINION"));
+
+            // A bad value is refused and changes nothing.
+            var bad = await cms.Handle(new SaveHealthArticleRequestModel { Slug = slug, Title = "Should not save", Tags = new List<string> { "not a slug" }, Provided = new HashSet<string> { "title", "tags" } }, Ct);
+            Assert.That(bad.StatusCode, Is.EqualTo(400));
+            Assert.That(_context.HealthArticles.Single(x => x.Slug == slug).Title, Is.EqualTo("A new title"));
+        }
+
+        [Test]
         public void A_profession_is_stored_only_when_it_is_one_of_the_list()
         {
             Assert.That(ContributorPortalRules.NormalizeProfession(" researcher "), Is.EqualTo("RESEARCHER"));

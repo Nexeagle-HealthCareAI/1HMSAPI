@@ -53,4 +53,39 @@ namespace EasyHMSAPI.Application.ResponseModels.CommandResponseModels
         public static DecideTopicResponseModel Ok(TopicRequestAdminInfo topic) => new() { Success = true, StatusCode = 200, Topic = topic };
         public static DecideTopicResponseModel Fail(int status, string message) => new() { Success = false, StatusCode = status, Message = message };
     }
+
+    // A person as shown when choosing or listing co-authors: nothing that is not already public on their articles.
+    [ExcludeFromCodeCoverage]
+    public class CoAuthorPerson
+    {
+        public Guid ContributorId { get; set; }
+        public string Name { get; set; } = null!;
+        // "MD, Cardiology" for a doctor, "Engineer, Northfield" for anyone else. May be empty.
+        public string? Line { get; set; }
+        // INVITED | ACCEPTED | DECLINED. Null in search results.
+        public string? Status { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    public class CoAuthorInvite
+    {
+        public string Slug { get; set; } = null!;
+        public string Title { get; set; } = null!;
+        public string Type { get; set; } = null!;
+        public string? AuthorName { get; set; }
+        public DateTime InvitedAt { get; set; }
+    }
+
+    [ExcludeFromCodeCoverage]
+    public class CoAuthorResponseModel
+    {
+        public bool Success { get; set; }
+        public int StatusCode { get; set; } = 200;
+        public string? Message { get; set; }
+        // A list of CoAuthorPerson or of CoAuthorInvite, depending on the call.
+        public object? Data { get; set; }
+
+        public static CoAuthorResponseModel Ok(object data) => new() { Success = true, Data = data };
+        public static CoAuthorResponseModel Fail(int status, string message) => new() { Success = false, StatusCode = status, Message = message };
+    }
 }

@@ -21,6 +21,9 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public string? Description { get; set; }
         public string? Content { get; set; }
         public string? RelatedConditionSlug { get; set; }
+        // Topic slugs and the kind of sector update, from the CMS. Used only when the body names them ("tags", "kind").
+        public List<string>? Tags { get; set; }
+        public string? Kind { get; set; }
         public string? CoverImageUrl { get; set; }
         public string? CoverImageAlt { get; set; }
         public string? Disclosure { get; set; }

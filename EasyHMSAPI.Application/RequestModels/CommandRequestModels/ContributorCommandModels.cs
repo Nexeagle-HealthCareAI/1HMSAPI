@@ -10,6 +10,8 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
     public class ContributorOtpSendRequestModel : IRequest<ContributorOtpSendResponseModel>
     {
         public string? Mobile { get; set; }
+        // Sign in by email instead of WhatsApp: send either Mobile or Email, not both.
+        public string? Email { get; set; }
         public string? InviteToken { get; set; }
         public string? RequestIp { get; set; }
     }
@@ -18,6 +20,7 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
     public class ContributorOtpVerifyRequestModel : IRequest<ContributorOtpVerifyResponseModel>
     {
         public string? Mobile { get; set; }
+        public string? Email { get; set; }
         public string? Code { get; set; }
         public string? InviteToken { get; set; }
         // Only for someone joining without an invitation: INDEPENDENT_DOCTOR | HEALTH_WORKER | WRITER.

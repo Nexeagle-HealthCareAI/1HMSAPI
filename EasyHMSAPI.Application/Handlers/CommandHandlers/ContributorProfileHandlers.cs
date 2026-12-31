@@ -7,6 +7,7 @@ using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Domain.Context;
 using EasyHMSAPI.Domain.Entities;
 using MediatR;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 
 namespace EasyHMSAPI.Application.Handlers.CommandHandlers
@@ -114,6 +115,65 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
     /// Open to every kind of contributor, hospital doctors included, once the profile exists. It never touches the name, the
     /// registration or the status, so it cannot change who is verified. A field left out is not changed; an empty one is cleared.
     /// </summary>
+    /// <summary>
+    /// A signed-in contributor proves an email with a code and can then sign in with it too. The code comes from otp/send for that
+    /// email and is checked the way sign-in checks it. An email that already signs in to another account is refused: accounts are
+    /// never merged. A wrong code answers 400, not 401: the person is signed in, and 401 would tell Doctor Dekho their session had ended.
+    /// </summary>
+    public class LinkContributorEmailHandler : IRequestHandler<LinkContributorEmailRequestModel, RegisterContributorResponseModel>
+    {
+        private const string WrongCode = "That code is wrong or has expired. Request a new one.";
+        private readonly AppDbContext _context;
+        private readonly IConfiguration _configuration;
+
+        public LinkContributorEmailHandler(AppDbContext context, IConfiguration configuration)
+        {
+            _context = context;
+            _configuration = configuration;
+        }
+
+        public async Task<RegisterContributorResponseModel> Handle(LinkContributorEmailRequestModel r, CancellationToken ct)
+        {
+            var email = ContributorSecurity.NormalizeEmail(r.Email);
+            var code = new string((r.Code ?? string.Empty).Where(char.IsDigit).ToArray());
+            if (email == null) return RegisterContributorResponseModel.Fail(400, "Enter a valid email address.");
+            if (code.Length != ContributorSecurity.OtpLength) return RegisterContributorResponseModel.Fail(400, WrongCode);
+            var secret = ContributorOtpSendHandler.OtpSecret(_configuration);
+            if (secret == null) return RegisterContributorResponseModel.Fail(503, "This is not available right now.");
+
+            var c = await _context.HealthWikiContributors.FirstOrDefaultAsync(x => x.ContributorId == r.ContributorId, ct);
+            if (c == null) return RegisterContributorResponseModel.Fail(404, "Profile not found.");
+            if (c.Status == HealthWikiContributor.StatusRejected) return RegisterContributorResponseModel.Fail(403, "This account cannot be changed.");
+
+            var now = DateTime.UtcNow;
+            var otp = await _context.ContributorOtps.Where(o => o.Email == email && o.ConsumedAt == null && o.ExpiresAt > now)
+                .OrderByDescending(o => o.CreatedAt).FirstOrDefaultAsync(ct);
+            if (otp == null) return RegisterContributorResponseModel.Fail(400, WrongCode);
+            if (otp.Attempts >= ContributorSecurity.MaxOtpAttempts || !ContributorSecurity.OtpMatches(otp.CodeHash, email, code, secret))
+            {
+                otp.Attempts++;
+                if (otp.Attempts >= ContributorSecurity.MaxOtpAttempts) otp.ConsumedAt = now;
+                await _context.SaveChangesAsync(ct);
+                return RegisterContributorResponseModel.Fail(400, WrongCode);
+            }
+            otp.ConsumedAt = now;
+
+            if (await _context.HealthWikiContributors.AnyAsync(x => x.LoginEmail == email && x.ContributorId != c.ContributorId, ct))
+            {
+                await _context.SaveChangesAsync(ct);
+                return RegisterContributorResponseModel.Fail(409, "That email already signs in to another Health Wiki account. Use a different email.");
+            }
+
+            c.LoginEmail = email;
+            if (string.IsNullOrWhiteSpace(c.Email)) c.Email = email;
+            c.UpdatedAt = now;
+            HealthWikiAuditLog.Add(_context, HealthWikiAudit.EntityContributor, c.ContributorId, "LOGIN_EMAIL_SET", HealthWikiAudit.ActorContributor, c.FullName, "Added an email to sign in with.");
+            try { await _context.SaveChangesAsync(ct); }
+            catch (DbUpdateException) { return RegisterContributorResponseModel.Fail(409, "That email already signs in to another Health Wiki account. Use a different email."); }
+            return RegisterContributorResponseModel.Ok(ContributorPortalMapper.ToMe(c));
+        }
+    }
+
     public class UpdateContributorProfileHandler : IRequestHandler<UpdateContributorProfileRequestModel, RegisterContributorResponseModel>
     {
         private readonly AppDbContext _context;

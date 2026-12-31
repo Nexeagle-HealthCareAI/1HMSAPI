@@ -31,6 +31,41 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public bool Consent { get; set; }
     }
 
+    // Co-authors of an article: list them, invite one (the article's author only), or remove one (the author, or the person themself).
+    [ExcludeFromCodeCoverage]
+    public class ChangeCoAuthorsRequestModel : ContributorRequest, IRequest<CoAuthorResponseModel>
+    {
+        public const string List = "LIST";
+        public const string Invite = "INVITE";
+        public const string Remove = "REMOVE";
+        public string Slug { get; set; } = null!;
+        public string Action { get; set; } = List;
+        public Guid? PersonId { get; set; }
+    }
+
+    // The signed-in person's waiting co-author invitations; with a Slug, their answer to one of them.
+    [ExcludeFromCodeCoverage]
+    public class AnswerCoAuthorInviteRequestModel : ContributorRequest, IRequest<CoAuthorResponseModel>
+    {
+        public string? Slug { get; set; }
+        public bool Accept { get; set; }
+    }
+
+    // Verified contributors whose name contains the words typed.
+    [ExcludeFromCodeCoverage]
+    public class SearchContributorsRequestModel : ContributorRequest, IRequest<CoAuthorResponseModel>
+    {
+        public string? Query { get; set; }
+    }
+
+    // Adds (or changes) the email a signed-in contributor can also sign in with. The code is one sent to that email by otp/send.
+    [ExcludeFromCodeCoverage]
+    public class LinkContributorEmailRequestModel : ContributorRequest, IRequest<RegisterContributorResponseModel>
+    {
+        public string? Email { get; set; }
+        public string? Code { get; set; }
+    }
+
     // The public profile: photo, bio and links. A field left out (null) is not changed; an empty one is cleared.
     [ExcludeFromCodeCoverage]
     public class UpdateContributorProfileRequestModel : ContributorRequest, IRequest<RegisterContributorResponseModel>
@@ -63,6 +98,8 @@ namespace EasyHMSAPI.Application.RequestModels.CommandRequestModels
         public string? Kind { get; set; }
         // A new web address for an article that has never been live. Null leaves it as it is.
         public string? NewSlug { get; set; }
+        // The updatedAt the writer last saw. When it no longer matches, someone else has saved since and this save is refused (409).
+        public DateTime? IfUpdatedAt { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

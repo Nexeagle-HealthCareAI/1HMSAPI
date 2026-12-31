@@ -7,13 +7,17 @@ namespace EasyHMSAPI.Application.Services
     {
         public const string RoleAuthor = "AUTHOR";
         public const string RoleReviewer = "REVIEWER";
+        // Accepted the author's invitation: may edit the draft, cannot send it for review or publish it.
+        public const string RoleCoAuthor = "COAUTHOR";
 
         public static ContributorMeInfo ToMe(HealthWikiContributor c) => new()
         {
             Id = c.ContributorId,
             Role = ContributorPortalRules.EnrolRole(c.Type),
             FullName = c.FullName,
-            MobileMasked = c.Mobile == null ? "••••••••••" : ContributorSecurity.MaskMobile(c.Mobile),
+            MobileMasked = c.Mobile != null ? ContributorSecurity.MaskMobile(c.Mobile) : c.LoginEmail != null ? ContributorSecurity.MaskEmail(c.LoginEmail) : "••••••••••",
+            SignsInByEmail = c.Mobile == null && c.LoginEmail != null,
+            LoginEmailMasked = c.LoginEmail == null ? null : ContributorSecurity.MaskEmail(c.LoginEmail),
             Status = c.Status,
             Speciality = c.Speciality,
             Qualification = c.Qualification,

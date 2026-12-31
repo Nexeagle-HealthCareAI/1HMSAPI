@@ -549,7 +549,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             var author = Person(status: "PENDING", name: "Author");
             var slug = await NewDraft(author);
 
-            var res = await new SaveHealthArticleHandler(new HealthArticleService(_context, new RecordingNotifier())).Handle(new SaveHealthArticleRequestModel
+            var res = await new SaveHealthArticleHandler(new HealthArticleService(_context, new RecordingNotifier()), _context).Handle(new SaveHealthArticleRequestModel
             { Slug = slug, ReviewerContributorId = author.ContributorId }, Ct);
 
             Assert.That(res.StatusCode, Is.EqualTo(400));
@@ -564,7 +564,7 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             await Review(reviewer, slug, "APPROVE"); // approved, waiting for verification
             Assert.That(_context.HealthArticles.Single().ApprovedAt, Is.Not.Null);
 
-            var edit = await new SaveHealthArticleHandler(new HealthArticleService(_context, new RecordingNotifier())).Handle(new SaveHealthArticleRequestModel { Slug = slug, Content = "Quietly changed text" }, Ct);
+            var edit = await new SaveHealthArticleHandler(new HealthArticleService(_context, new RecordingNotifier()), _context).Handle(new SaveHealthArticleRequestModel { Slug = slug, Content = "Quietly changed text" }, Ct);
             Assert.That(edit.Success, Is.True, edit.Message);
             Assert.That(_context.HealthArticles.Single().ApprovedAt, Is.Null);
 
