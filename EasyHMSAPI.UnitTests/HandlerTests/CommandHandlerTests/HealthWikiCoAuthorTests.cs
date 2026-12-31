@@ -211,6 +211,55 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That((await Save(author, draft, "Merged.", ifUpdatedAt: second.Article!.UpdatedAt)).Success, Is.True);
         }
 
+        private Task<CoAuthorResponseModel> Comments(HealthWikiContributor who, HealthArticle a, string action = ArticleCommentsRequestModel.List, string? body = null, string? quote = null, Guid? id = null) =>
+            new ArticleCommentsHandler(_context).Handle(new ArticleCommentsRequestModel { ContributorId = who.ContributorId, Slug = a.Slug, Action = action, Body = body, Quote = quote, CommentId = id }, Ct);
+
+        [Test]
+        public async Task The_reviewer_comments_on_a_sentence_and_the_author_marks_it_done()
+        {
+            var author = Person("Dr. Meera Nair", "INDEPENDENT_DOCTOR");
+            var reviewer = Person("Dr. Imran Qureshi", "INDEPENDENT_DOCTOR");
+            var stranger = Person("Someone Else");
+            var a = Article(author, type: "MEDICAL", status: "IN_REVIEW", reviewer: reviewer.ContributorId);
+
+            var added = await Comments(reviewer, a, ArticleCommentsRequestModel.Add, body: " Give the normal range here. ", quote: "blood   pressure\nis high");
+            Assert.That(added.Success, Is.True, added.Message);
+            var forAuthor = ((List<ArticleCommentInfo>)(await Comments(author, a)).Data!).Single();
+            Assert.That(forAuthor.Quote, Is.EqualTo("blood pressure is high"));
+            Assert.That(forAuthor.Body, Is.EqualTo("Give the normal range here."));
+            Assert.That(forAuthor.ByName, Is.EqualTo("Dr. Imran Qureshi"));
+            Assert.That(forAuthor.ByRole, Is.EqualTo("REVIEWER"));
+            Assert.That(forAuthor.Mine, Is.False);
+
+            var done = (List<ArticleCommentInfo>)(await Comments(author, a, ArticleCommentsRequestModel.Resolve, id: forAuthor.CommentId)).Data!;
+            Assert.That(done.Single().Resolved, Is.True);
+
+            Assert.That((await Comments(stranger, a)).StatusCode, Is.EqualTo(404));
+            Assert.That((await Comments(stranger, a, ArticleCommentsRequestModel.Add, body: "Hello")).StatusCode, Is.EqualTo(404));
+            Assert.That((await Comments(author, a, ArticleCommentsRequestModel.Add, body: "  ")).StatusCode, Is.EqualTo(400));
+            Assert.That((await Comments(author, a, ArticleCommentsRequestModel.Add, body: new string('x', 2001))).StatusCode, Is.EqualTo(400));
+        }
+
+        [Test]
+        public async Task A_co_author_takes_part_only_after_accepting_and_open_comments_come_first()
+        {
+            var author = Person("Neha Verma");
+            var other = Person("Rohan Mehta");
+            var a = Article(author, status: "DRAFT");
+            await Change(author, a, ChangeCoAuthorsRequestModel.Invite, other.ContributorId);
+            Assert.That((await Comments(other, a)).StatusCode, Is.EqualTo(404));
+            await Answer(other, a.Slug, accept: true);
+
+            await Comments(author, a, ArticleCommentsRequestModel.Add, body: "First");
+            var first = ((List<ArticleCommentInfo>)(await Comments(author, a)).Data!).Single().CommentId;
+            await Comments(other, a, ArticleCommentsRequestModel.Add, body: "Second");
+            var list = (List<ArticleCommentInfo>)(await Comments(other, a, ArticleCommentsRequestModel.Resolve, id: first)).Data!;
+
+            Assert.That(list.Select(c => c.Body), Is.EqualTo(new[] { "Second", "First" }));
+            Assert.That(list[0].ByRole, Is.EqualTo("COAUTHOR"));
+            Assert.That(list[0].Mine, Is.True);
+        }
+
         [Test]
         public async Task An_article_takes_at_most_five_co_authors()
         {
