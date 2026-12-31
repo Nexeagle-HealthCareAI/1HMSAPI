@@ -173,6 +173,13 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
         }
 
         [Test]
+        public void The_published_link_goes_to_insights_for_a_sector_update()
+        {
+            Assert.That(HealthWikiLinks.PublicArticle("https://dd.example.org", "off-paper", sectorUpdate: true), Is.EqualTo("https://dd.example.org/insights/off-paper"));
+            Assert.That(HealthWikiLinks.PublicArticle("https://dd.example.org", "heart"), Is.EqualTo("https://dd.example.org/health/conditions/heart"));
+        }
+
+        [Test]
         public void A_notice_email_names_the_article_and_leaves_out_a_link_that_is_not_https()
         {
             var (subject, body) = HealthWikiEmail.Notice("changes requested", new[]

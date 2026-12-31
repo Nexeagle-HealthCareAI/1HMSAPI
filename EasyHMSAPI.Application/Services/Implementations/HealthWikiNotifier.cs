@@ -85,9 +85,10 @@ namespace EasyHMSAPI.Application.Services.Implementations
 
         public async Task PublishedAsync(HealthArticleRef a, Guid? authorId, Guid? reviewerId, CancellationToken ct)
         {
+            var sector = await _context.HealthArticles.AsNoTracking().AnyAsync(x => x.ArticleId == a.ArticleId && x.Type == HealthArticle.TypeSectorUpdate, ct);
             foreach (var person in await LoadDistinct(ct, authorId, reviewerId))
                 await SendAsync(Code.ArticlePublished, Template.ArticlePublished, person, HealthWikiAudit.EntityArticle, a.ArticleId, "article published",
-                    Params(("person_name", person.FullName), ("article_title", a.Title), ("url", HealthWikiLinks.PublicArticle(DoctorDekho, a.Slug))), ct);
+                    Params(("person_name", person.FullName), ("article_title", a.Title), ("url", HealthWikiLinks.PublicArticle(DoctorDekho, a.Slug, sector))), ct);
         }
 
         public async Task ArticleRemovedAsync(HealthArticleRef a, Guid? authorId, Guid? reviewerId, string reason, CancellationToken ct)
