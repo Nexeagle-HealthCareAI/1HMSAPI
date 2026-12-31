@@ -540,5 +540,30 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.QueryHandlerTests
             Assert.That(res.Conditions, Does.Contain("kidney-disease"));
             Assert.That(res.Conditions, Is.Ordered);
         }
+
+        [Test]
+        public async Task OneArticle_ForTheCms_CarriesItsCoAuthorsAndWorkingComments_TheListDoesNot()
+        {
+            var author = AddContributor(HealthWikiContributor.TypeWriter, name: "Asha Verma");
+            var friend = AddContributor(HealthWikiContributor.TypeWriter, name: "Rohan Das");
+            var article = new HealthArticle
+            {
+                ArticleId = Guid.NewGuid(), Slug = "shared-piece", Type = HealthArticle.TypeSectorUpdate, Title = "Shared piece", Content = "Text.",
+                Status = HealthArticle.StatusDraft, AuthorContributorId = author.ContributorId, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+            };
+            _context.HealthArticles.Add(article);
+            _context.HealthArticleCoAuthors.Add(new HealthArticleCoAuthor { ArticleId = article.ArticleId, ContributorId = friend.ContributorId, Status = HealthArticleCoAuthor.StatusAccepted, InvitedAt = DateTime.UtcNow });
+            _context.HealthArticleComments.Add(new HealthArticleComment { CommentId = Guid.NewGuid(), ArticleId = article.ArticleId, ContributorId = friend.ContributorId, Quote = "Text", Body = "Done already.", CreatedAt = DateTime.UtcNow.AddMinutes(-5), ResolvedAt = DateTime.UtcNow });
+            _context.HealthArticleComments.Add(new HealthArticleComment { CommentId = Guid.NewGuid(), ArticleId = article.ArticleId, ContributorId = author.ContributorId, Body = "Needs a source.", CreatedAt = DateTime.UtcNow.AddMinutes(-9) });
+            await _context.SaveChangesAsync();
+
+            var one = (await _admin.Handle(new GetHealthArticlesAdminRequestModel { Slug = "shared-piece" }, CancellationToken.None)).Articles.Single();
+            var list = (await _admin.Handle(new GetHealthArticlesAdminRequestModel(), CancellationToken.None)).Articles.Single(a => a.Slug == "shared-piece");
+
+            Assert.That(one.CoAuthors!.Select(c => (c.Name, c.Status)), Is.EqualTo(new[] { ("Rohan Das", "ACCEPTED") }));
+            Assert.That(one.Comments!.Select(c => (c.AuthorName, c.Body, c.Resolved)), Is.EqualTo(new[] { ("Asha Verma", "Needs a source.", false), ("Rohan Das", "Done already.", true) }), "open comments first");
+            Assert.That(list.CoAuthors, Is.Null);
+            Assert.That(list.Comments, Is.Null);
+        }
     }
 }

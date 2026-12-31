@@ -40,9 +40,30 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public string? RevisionStatus { get; set; }
         public long ViewCount { get; set; }
         public long LikeCount { get; set; }
+        // Filled only when one article is read (GET {slug}), never in the list.
+        public List<HealthArticleAdminCoAuthor>? CoAuthors { get; set; }
+        public List<HealthArticleAdminComment>? Comments { get; set; }
     }
 
     [ExcludeFromCodeCoverage]
+    public class HealthArticleAdminCoAuthor
+    {
+        public Guid ContributorId { get; set; }
+        public string Name { get; set; } = null!;
+        // INVITED | ACCEPTED | DECLINED
+        public string Status { get; set; } = null!;
+    }
+
+    /// <summary>A working comment between the people writing and reviewing an article. The team reads them; it does not write them.</summary>
+    public class HealthArticleAdminComment
+    {
+        public string AuthorName { get; set; } = null!;
+        public string? Quote { get; set; }
+        public string Body { get; set; } = null!;
+        public DateTime CreatedAt { get; set; }
+        public bool Resolved { get; set; }
+    }
+
     public class GetHealthArticlesAdminResponseModel
     {
         public List<HealthArticleAdminInfo> Articles { get; set; } = new();
