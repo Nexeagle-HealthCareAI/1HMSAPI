@@ -37,12 +37,33 @@ namespace EasyHMSAPI.Application.Services
         public static string FormatWeeklyOffDays(IEnumerable<DayOfWeek> days) =>
             string.Join(",", days.OrderBy(d => ((int)d + 6) % 7).Select(d => d.ToString()[..3].ToUpperInvariant()));
 
-        public static async Task<PayrollCalendarPolicy> LoadAsync(AppDbContext context, Guid hospitalId, PayrollPeriod period, CancellationToken cancellationToken)
+        public static Task<PayrollCalendarPolicy> LoadAsync(AppDbContext context, Guid hospitalId, PayrollPeriod period, CancellationToken cancellationToken) =>
+            LoadRangeAsync(context, hospitalId, period.FirstDay, period.LastDay, cancellationToken);
+
+        /// <summary>The calendar for one staff member: the hospital's, with their own weekly off when HR has set one.</summary>
+        public static async Task<PayrollCalendarPolicy> LoadForStaffAsync(AppDbContext context, Guid hospitalId, Guid employeeId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+        {
+            var policy = await LoadRangeAsync(context, hospitalId, from, to, cancellationToken);
+            var own = await context.Set<HrEmployeeWeeklyOff>().AsNoTracking()
+                .Where(w => w.HrEmployeeId == employeeId).Select(w => w.DayCode).FirstOrDefaultAsync(cancellationToken);
+            return own == null ? policy : policy with { WeeklyOffDays = ParseWeeklyOffDays(own) };
+        }
+
+        /// <summary>Staff at the hospital who have their own weekly off.</summary>
+        public static async Task<Dictionary<Guid, DayOfWeek>> OwnWeeklyOffsAsync(AppDbContext context, Guid hospitalId, CancellationToken cancellationToken)
+        {
+            var rows = await context.Set<HrEmployeeWeeklyOff>().AsNoTracking()
+                .Where(w => w.HospitalId == hospitalId).ToListAsync(cancellationToken);
+            return rows.Select(r => (r.HrEmployeeId, Days: ParseWeeklyOffDays(r.DayCode)))
+                .Where(r => r.Days.Count == 1).ToDictionary(r => r.HrEmployeeId, r => r.Days.First());
+        }
+
+        public static async Task<PayrollCalendarPolicy> LoadRangeAsync(AppDbContext context, Guid hospitalId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
         {
             var settings = await context.Set<HrPayrollSettings>().AsNoTracking()
                 .FirstOrDefaultAsync(s => s.HospitalId == hospitalId, cancellationToken);
             var holidays = await context.Set<HrHoliday>().AsNoTracking()
-                .Where(h => h.HospitalId == hospitalId && h.HolidayDate >= period.FirstDay && h.HolidayDate <= period.LastDay)
+                .Where(h => h.HospitalId == hospitalId && h.HolidayDate >= from && h.HolidayDate <= to)
                 .Select(h => h.HolidayDate)
                 .ToListAsync(cancellationToken);
 
@@ -88,14 +109,16 @@ namespace EasyHMSAPI.Application.Services
                     }
                 }
 
-                var paidOff =
-                    (policy.WeeklyOffPayable && policy.WeeklyOffDays.Contains(d.DayOfWeek)) ||
-                    (policy.HolidayPayable && policy.Holidays.Contains(d));
-                if (paidOff && value < 1m) value = 1m;
+                if (value < 1m && IsPaidOff(d, policy)) value = 1m;
 
                 total += value;
             }
             return total;
         }
+
+        /// <summary>A weekly off or holiday that is paid whether or not the person came in.</summary>
+        public static bool IsPaidOff(DateOnly date, PayrollCalendarPolicy policy) =>
+            (policy.WeeklyOffPayable && policy.WeeklyOffDays.Contains(date.DayOfWeek)) ||
+            (policy.HolidayPayable && policy.Holidays.Contains(date));
     }
 }

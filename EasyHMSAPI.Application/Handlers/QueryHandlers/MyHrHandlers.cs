@@ -91,7 +91,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             var logs = await _context.HrAttendanceLog.AsNoTracking()
                 .Where(a => a.HrEmployeeId == employee.HrEmployeeId && a.AttendanceDate >= first && a.AttendanceDate <= last)
                 .ToListAsync(cancellationToken);
-            var policy = await PayrollCalendarPolicy.LoadAsync(_context, request.HospitalId, new PayrollPeriod(month, year), cancellationToken);
+            var policy = await PayrollCalendarPolicy.LoadForStaffAsync(_context, request.HospitalId, employee.HrEmployeeId, first, last, cancellationToken);
             var days = new List<MyAttendanceDayDto>();
             for (var d = first; d <= last; d = d.AddDays(1))
             {
