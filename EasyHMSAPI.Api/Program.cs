@@ -314,6 +314,7 @@ builder.Services.AddScoped<EasyHMSAPI.Application.Services.Interfaces.IBiometric
 builder.Services.AddScoped<EasyHMSAPI.Application.Services.Interfaces.IZktecoPushService, EasyHMSAPI.Application.Services.Implementations.ZktecoPushService>();
 
 builder.Services.AddHttpClient<ITranslationService, GroqTranslationService>();
+builder.Services.AddHttpClient<EasyHMSAPI.Application.Services.IHealthWikiTranslator, EasyHMSAPI.Application.Services.GroqHealthWikiTranslator>();
 builder.Services.AddHttpClient<IClinicalAiClient, GroqClinicalAiClient>();
 builder.Services.AddHttpClient<IBillingInsightService, GroqBillingInsightService>();
 builder.Services.AddHttpClient<IPatientVolumeInsightService, GroqPatientVolumeInsightService>();

@@ -37,9 +37,21 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public PublicArticlePerson? Reviewer { get; set; }
         public DateTime? PublishedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
+        // The approved Hindi version, when there is one.
+        public PublicArticleHindi? Hindi { get; set; }
     }
 
     [ExcludeFromCodeCoverage]
+    public class PublicArticleHindi
+    {
+        public string Title { get; set; } = null!;
+        public string? Description { get; set; }
+        // Markdown, like the English content.
+        public string Content { get; set; } = null!;
+        // The English was changed after this version was checked against it.
+        public bool OutOfDate { get; set; }
+    }
+
     public class PublicArticlePerson
     {
         public Guid Id { get; set; }

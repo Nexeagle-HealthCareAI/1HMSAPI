@@ -306,6 +306,7 @@ namespace EasyHMSAPI.Domain.Context
         public DbSet<HealthArticleCoAuthor> HealthArticleCoAuthors { get; set; }
         public DbSet<HealthArticleComment> HealthArticleComments { get; set; }
         public DbSet<HealthWikiFollower> HealthWikiFollowers { get; set; }
+        public DbSet<HealthArticleTranslation> HealthArticleTranslations { get; set; }
         public DbSet<HealthArticleReaderComment> HealthArticleReaderComments { get; set; }
         public DbSet<HealthArticleReaderCommentReport> HealthArticleReaderCommentReports { get; set; }
         public DbSet<HealthArticleImage> HealthArticleImages { get; set; }
@@ -1103,6 +1104,23 @@ namespace EasyHMSAPI.Domain.Context
                 entity.HasKey(r => new { r.CommentId, r.VisitorKeyHash });
                 entity.Property(r => r.VisitorKeyHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
                 entity.Property(r => r.CreatedAt).HasColumnType("datetime2(3)");
+            });
+
+            modelBuilder.Entity<HealthArticleTranslation>(entity =>
+            {
+                entity.ToTable("HealthArticleTranslation");
+                entity.HasKey(t => new { t.ArticleId, t.Lang });
+                entity.Property(t => t.Lang).HasMaxLength(5).IsUnicode(false);
+                entity.Property(t => t.Title).HasMaxLength(300);
+                entity.Property(t => t.Description).HasMaxLength(1000);
+                entity.Property(t => t.Status).HasMaxLength(12).IsUnicode(false);
+                entity.Property(t => t.ReviewerNote).HasMaxLength(1000);
+                entity.Property(t => t.LiveTitle).HasMaxLength(300);
+                entity.Property(t => t.LiveDescription).HasMaxLength(1000);
+                entity.Property(t => t.LiveSourceHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+                entity.Property(t => t.ApprovedByName).HasMaxLength(200);
+                foreach (var p in new[] { nameof(HealthArticleTranslation.MachineDraftedAt), nameof(HealthArticleTranslation.SubmittedAt), nameof(HealthArticleTranslation.UpdatedAt), nameof(HealthArticleTranslation.PublishedAt) })
+                    entity.Property(p).HasColumnType("datetime2(3)");
             });
 
             modelBuilder.Entity<HealthWikiFollower>(entity =>

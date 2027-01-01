@@ -69,6 +69,13 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     })
                     .ToListAsync(cancellationToken)).ToDictionary(p => p.Id);
 
+            var shownIds = articles.Select(a => a.ArticleId).ToList();
+            var hindi = shownIds.Count == 0
+                ? new Dictionary<Guid, HealthArticleTranslation>()
+                : (await _context.HealthArticleTranslations.AsNoTracking()
+                    .Where(t => shownIds.Contains(t.ArticleId) && t.Lang == HealthArticleTranslation.Hindi && t.LiveContent != null && t.LiveTitle != null)
+                    .ToListAsync(cancellationToken)).Where(HealthArticleTranslations.IsLive).ToDictionary(t => t.ArticleId);
+
             return new GetPublicHealthArticlesResponseModel
             {
                 Articles = articles.Select(a => new PublicHealthArticleInfo
@@ -93,6 +100,9 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     Reviewer = a.Type == HealthArticle.TypeMedical ? ToReviewer(a.ReviewerContributorId, people) : null,
                     PublishedAt = HealthArticleRules.ShownPublishedAt(a),
                     UpdatedAt = a.UpdatedAt,
+                    Hindi = hindi.TryGetValue(a.ArticleId, out var h)
+                        ? new PublicArticleHindi { Title = h.LiveTitle!, Description = h.LiveDescription, Content = h.LiveContent!, OutOfDate = HealthArticleTranslations.IsOutOfDate(h, a) }
+                        : null,
                 }).ToList(),
             };
         }
