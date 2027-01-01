@@ -15,6 +15,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
     [ApiController]
     [Authorize]
     [Route("api/v1/chat")]
+    [EasyHMSAPI.Api.Common.OpenToEveryLogin]
     [ExcludeFromCodeCoverage]
     public class ChatController : ControllerBase
     {
@@ -91,6 +92,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
             Reply(await _chat.PeopleAsync(Me, hospitalId, q, ct));
 
         [HttpGet("patients")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin(false)]
         public async Task<ActionResult> Patients([FromQuery] Guid hospitalId, [FromQuery] string? q, CancellationToken ct) =>
             Reply(await _chat.PatientsAsync(Me, hospitalId, q, ct));
 

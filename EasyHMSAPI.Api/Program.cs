@@ -43,6 +43,7 @@ builder.Services.AddScoped<EasyHMSAPI.Api.Common.HospitalAccessFilter>();
 // Board-level guard: blocks a signed-in user from an action carrying [RequiresPermission(...)]
 // unless their role(s) grant one of the listed PermissionKeys. Fails open when unannotated.
 builder.Services.AddScoped<EasyHMSAPI.Api.Common.PermissionAuthorizationFilter>();
+builder.Services.AddScoped<EasyHMSAPI.Api.Common.RoleFreeLoginFilter>();
 // Public (Nexeagle) API-key gate — applied per-controller via [ServiceFilter], not globally.
 builder.Services.AddScoped<EasyHMSAPI.Api.Common.PublicApiKeyFilter>();
 // Connected apps (NexMarket): hospital-bound keys with permissions, see LinkController.
@@ -53,6 +54,7 @@ builder.Services.AddScoped<EasyHMSAPI.Api.Common.ContributorSessionFilter>();
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<EasyHMSAPI.Api.Common.HospitalAccessFilter>();
+    options.Filters.Add<EasyHMSAPI.Api.Common.RoleFreeLoginFilter>();
     options.Filters.Add<EasyHMSAPI.Api.Common.PermissionAuthorizationFilter>();
 });
 

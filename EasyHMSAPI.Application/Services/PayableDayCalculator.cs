@@ -11,6 +11,41 @@ namespace EasyHMSAPI.Application.Services
         bool HolidayPayable,
         IReadOnlySet<DateOnly> Holidays)
     {
+        /// <summary>
+        /// Mondays of the weeks this person is on the duty plan, each with the one free day that week that stands in
+        /// for the weekly off (null when the plan leaves no day free). Other weeks use <see cref="WeeklyOffDays"/>.
+        /// </summary>
+        public IReadOnlyDictionary<DateOnly, DateOnly?> PlannedOffs { get; init; } = new Dictionary<DateOnly, DateOnly?>();
+
+        public static DateOnly MondayOf(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+
+        /// <summary>The person's day off that week, from the duty plan when they are on it.</summary>
+        public bool IsWeeklyOff(DateOnly date) => PlannedOffs.TryGetValue(MondayOf(date), out var planned)
+            ? planned == date
+            : WeeklyOffDays.Contains(date.DayOfWeek);
+
+        /// <summary>
+        /// Adds the duty plan. In each planned week one free day replaces the weekly off: the usual weekly off when the
+        /// plan leaves it free, else the first free day the person was not paid for anyway.
+        /// </summary>
+        public PayrollCalendarPolicy WithPlan(IEnumerable<DateOnly> dutyDates, IReadOnlySet<DateOnly> paidDates, DateOnly joined)
+        {
+            var offs = new Dictionary<DateOnly, DateOnly?>();
+            foreach (var week in dutyDates.Distinct().GroupBy(MondayOf))
+            {
+                var duties = week.ToHashSet();
+                var free = Enumerable.Range(0, 7).Select(week.Key.AddDays).Where(d => d >= joined && !duties.Contains(d)).ToList();
+                var open = free.Where(d => !paidDates.Contains(d)).ToList();
+                if (open.Count > 0) free = open;
+                offs[week.Key] = free.Count == 0 ? null
+                    : free.Where(d => WeeklyOffDays.Contains(d.DayOfWeek)).Concat(free).First();
+            }
+            return offs.Count == 0 ? this : this with { PlannedOffs = offs };
+        }
+
+        /// <summary>Attendance that pays a day in full by itself.</summary>
+        public static bool PaysInFull(string status) => status is "PRESENT" or "LATE" or "ON_LEAVE";
+
         /// <summary>Default when a hospital has configured nothing: Sunday off, offs and holidays paid.</summary>
         public static PayrollCalendarPolicy Default { get; } =
             new(new HashSet<DayOfWeek> { DayOfWeek.Sunday }, true, true, new HashSet<DateOnly>());
@@ -40,13 +75,26 @@ namespace EasyHMSAPI.Application.Services
         public static Task<PayrollCalendarPolicy> LoadAsync(AppDbContext context, Guid hospitalId, PayrollPeriod period, CancellationToken cancellationToken) =>
             LoadRangeAsync(context, hospitalId, period.FirstDay, period.LastDay, cancellationToken);
 
-        /// <summary>The calendar for one staff member: the hospital's, with their own weekly off when HR has set one.</summary>
+        /// <summary>The calendar for one staff member: the hospital's, with their own weekly off and their duty plan.</summary>
         public static async Task<PayrollCalendarPolicy> LoadForStaffAsync(AppDbContext context, Guid hospitalId, Guid employeeId, DateOnly from, DateOnly to, CancellationToken cancellationToken)
         {
             var policy = await LoadRangeAsync(context, hospitalId, from, to, cancellationToken);
             var own = await context.Set<HrEmployeeWeeklyOff>().AsNoTracking()
                 .Where(w => w.HrEmployeeId == employeeId).Select(w => w.DayCode).FirstOrDefaultAsync(cancellationToken);
-            return own == null ? policy : policy with { WeeklyOffDays = ParseWeeklyOffDays(own) };
+            if (own != null) policy = policy with { WeeklyOffDays = ParseWeeklyOffDays(own) };
+
+            // Whole weeks, so a week split between two months gets the same day off in both.
+            var monday = MondayOf(from);
+            var sunday = MondayOf(to).AddDays(6);
+            var duties = await context.Set<HrDutyRoster>().AsNoTracking()
+                .Where(r => r.HrEmployeeId == employeeId && r.RosterDate >= monday && r.RosterDate <= sunday && r.Status != "CANCELLED" && r.Status != "SWAPPED")
+                .Select(r => r.RosterDate).ToListAsync(cancellationToken);
+            if (duties.Count == 0) return policy;
+            var logs = await context.Set<HrAttendanceLog>().AsNoTracking()
+                .Where(a => a.HrEmployeeId == employeeId && a.AttendanceDate >= monday && a.AttendanceDate <= sunday)
+                .Select(a => new { a.AttendanceDate, a.Status }).ToListAsync(cancellationToken);
+            var joined = await context.Set<HrEmployee>().Where(e => e.HrEmployeeId == employeeId).Select(e => e.DateOfJoining).FirstOrDefaultAsync(cancellationToken);
+            return policy.WithPlan(duties, logs.Where(l => PaysInFull(l.Status)).Select(l => l.AttendanceDate).ToHashSet(), joined);
         }
 
         /// <summary>Staff at the hospital who have their own weekly off.</summary>
@@ -118,7 +166,7 @@ namespace EasyHMSAPI.Application.Services
 
         /// <summary>A weekly off or holiday that is paid whether or not the person came in.</summary>
         public static bool IsPaidOff(DateOnly date, PayrollCalendarPolicy policy) =>
-            (policy.WeeklyOffPayable && policy.WeeklyOffDays.Contains(date.DayOfWeek)) ||
+            (policy.WeeklyOffPayable && policy.IsWeeklyOff(date)) ||
             (policy.HolidayPayable && policy.Holidays.Contains(date));
     }
 }

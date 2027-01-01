@@ -33,4 +33,15 @@ namespace EasyHMSAPI.Application.RequestModels.QueryRequestModels
         [JsonIgnore] public Guid CallerUserId { get; set; }
         [JsonIgnore] public DateOnly? Today { get; set; }
     }
+
+    /// <summary>The same page for one staff member, opened by HR.</summary>
+    public class GetStaffHrRequestModel : IRequest<GetMyHrResponseModel>
+    {
+        public Guid HospitalId { get; set; }
+        public Guid HrEmployeeId { get; set; }
+        public int? Year { get; set; }
+        public int? Month { get; set; }
+        [JsonIgnore] public Guid CallerUserId { get; set; }
+        [JsonIgnore] public DateTime? Now { get; set; }
+    }
 }

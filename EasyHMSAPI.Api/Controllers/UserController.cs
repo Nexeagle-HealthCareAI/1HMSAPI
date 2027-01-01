@@ -12,6 +12,7 @@ namespace EasyHMSAPI.Api.Controllers
 {
     [ExcludeFromCodeCoverage]
     [Route("user")]
+    [EasyHMSAPI.Api.Common.OpenToEveryLogin]
     [ApiController]
     [EasyHMSAPI.Api.Common.SkipHospitalAccessCheck]
     public class UserController : ControllerBase

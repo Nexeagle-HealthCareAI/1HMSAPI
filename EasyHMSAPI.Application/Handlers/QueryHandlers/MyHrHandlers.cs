@@ -13,23 +13,76 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
 {
     public class GetMyHrHandler : IRequestHandler<GetMyHrRequestModel, GetMyHrResponseModel>
     {
-        private static readonly string[] TypeOrder = { "CASUAL", "SICK", "EARNED", "COMP_OFF", "CME", "MATERNITY" };
         private readonly AppDbContext _context;
         public GetMyHrHandler(AppDbContext context) => _context = context;
 
         public async Task<GetMyHrResponseModel> Handle(GetMyHrRequestModel request, CancellationToken cancellationToken)
         {
-            var today = request.Today ?? DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
-            var year = request.Year ?? today.Year;
-            var month = request.Month is >= 1 and <= 12 ? request.Month.Value : today.Month;
-
+            var now = request.Today?.ToDateTime(new TimeOnly(12, 0)) ?? AttendanceMonth.IndiaNow();
             var employee = await MyHrLink.FindOrLinkAsync(_context, request.CallerUserId, request.HospitalId, cancellationToken);
-            if (employee == null)
-                return new GetMyHrResponseModel { Success = true, Linked = false, Message = MyHrLink.NotLinkedMessage, Year = year, Month = month };
-
             var ids = new[] { request.CallerUserId };
             var isHead = (await HrAccess.HeadsAsync(_context, request.HospitalId, ids, cancellationToken)).Count > 0;
             var isManager = !isHead && (await HrAccess.ManagersAsync(_context, request.HospitalId, ids, cancellationToken)).Count > 0;
+            if (employee == null)
+                return new GetMyHrResponseModel
+                {
+                    Success = true,
+                    Linked = false,
+                    Message = MyHrLink.NotLinkedMessage,
+                    IsHead = isHead,
+                    IsManager = isManager,
+                    HasLogin = true,
+                    LoginMobile = await _context.Users.Where(u => u.UserID == request.CallerUserId).Select(u => u.MobileNumber).FirstOrDefaultAsync(cancellationToken),
+                    Year = request.Year ?? now.Year,
+                    Month = request.Month is >= 1 and <= 12 ? request.Month.Value : now.Month,
+                };
+            return await StaffHrPage.BuildAsync(_context, employee, request.CallerUserId, isHead, isManager, request.Year, request.Month, now, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// The same page for one staff member, opened by HR: most staff never sign in, so HR looks after their
+    /// leave and attendance for them.
+    /// </summary>
+    public class GetStaffHrHandler : IRequestHandler<GetStaffHrRequestModel, GetMyHrResponseModel>
+    {
+        private readonly AppDbContext _context;
+        public GetStaffHrHandler(AppDbContext context) => _context = context;
+
+        public async Task<GetMyHrResponseModel> Handle(GetStaffHrRequestModel request, CancellationToken cancellationToken)
+        {
+            var keys = await HrAccess.KeysAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, cancellationToken);
+            var isAdmin = await CallerGuards.IsAdminAtHospitalAsync(_context, request.CallerUserId, request.HospitalId, cancellationToken);
+            var employee = await _context.HrEmployee.AsNoTracking()
+                .FirstOrDefaultAsync(e => e.HrEmployeeId == request.HrEmployeeId && e.HospitalId == request.HospitalId, cancellationToken);
+            if (employee == null)
+                return new GetMyHrResponseModel { Success = false, Message = "Staff member not found at this hospital." };
+
+            var ids = employee.UserId.HasValue ? new[] { employee.UserId.Value } : Array.Empty<Guid>();
+            var isHead = (await HrAccess.HeadsAsync(_context, request.HospitalId, ids, cancellationToken)).Count > 0;
+            var isManager = !isHead && (await HrAccess.ManagersAsync(_context, request.HospitalId, ids, cancellationToken)).Count > 0;
+            var page = await StaffHrPage.BuildAsync(_context, employee, request.CallerUserId, isHead, isManager, request.Year, request.Month,
+                request.Now ?? AttendanceMonth.IndiaNow(), cancellationToken);
+
+            // Why someone took leave can be about their health: only people who handle leave or staff records see it.
+            if (!isAdmin && !keys.Contains("hr.manage_leaves") && !keys.Contains("hr.manage_employees"))
+                foreach (var r in page.Requests) r.Reason = "";
+            return page;
+        }
+    }
+
+    /// <summary>One person's leave and attendance, the same whether they or HR open it.</summary>
+    internal static class StaffHrPage
+    {
+        private static readonly string[] TypeOrder = { "CASUAL", "SICK", "EARNED", "COMP_OFF", "CME", "MATERNITY" };
+
+        public static async Task<GetMyHrResponseModel> BuildAsync(AppDbContext _context, HrEmployee employee, Guid callerUserId, bool isHead, bool isManager,
+            int? askedYear, int? askedMonth, DateTime now, CancellationToken cancellationToken)
+        {
+            var today = DateOnly.FromDateTime(now);
+            var year = askedYear is >= 2000 and <= 2100 ? askedYear.Value : today.Year;
+            var month = askedMonth is >= 1 and <= 12 ? askedMonth.Value : today.Month;
+            var hospitalId = employee.HospitalId;
             var dept = await _context.Departments.Where(d => d.DepartmentID == employee.DepartmentId).Select(d => d.Name).FirstOrDefaultAsync(cancellationToken);
 
             // Leave left this year, less what is waiting for a decision.
@@ -83,33 +136,22 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     ApplicantUserId = l.HrEmployee.UserId,
                 })
                 .ToListAsync(cancellationToken);
-            await HrLeaveRouting.AnnotateAsync(_context, request.HospitalId, request.CallerUserId, requests, cancellationToken);
+            await HrLeaveRouting.AnnotateAsync(_context, hospitalId, callerUserId, requests, cancellationToken);
 
             // The month's calendar: recorded attendance, weekly offs and holidays.
             var first = new DateOnly(year, month, 1);
             var last = first.AddMonths(1).AddDays(-1);
-            var logs = await _context.HrAttendanceLog.AsNoTracking()
-                .Where(a => a.HrEmployeeId == employee.HrEmployeeId && a.AttendanceDate >= first && a.AttendanceDate <= last)
-                .ToListAsync(cancellationToken);
-            var policy = await PayrollCalendarPolicy.LoadForStaffAsync(_context, request.HospitalId, employee.HrEmployeeId, first, last, cancellationToken);
+            var record = await AttendanceMonth.LoadAsync(_context, hospitalId, first, last, now, cancellationToken, employee.HrEmployeeId);
+            DateOnly? firstPunch = record.FirstRecorded.TryGetValue(employee.HrEmployeeId, out var started) ? started : null;
+            var from = first.ToDateTime(TimeOnly.MinValue);
+            var to = last.AddDays(1).ToDateTime(TimeOnly.MinValue);
+            var punches = (await _context.Set<HrBiometricPunch>().AsNoTracking()
+                    .Where(p => p.HospitalId == hospitalId && p.HrEmployeeId == employee.HrEmployeeId && p.PunchTime >= from && p.PunchTime < to)
+                    .OrderBy(p => p.PunchTime).Select(p => p.PunchTime).ToListAsync(cancellationToken))
+                .Distinct().ToLookup(DateOnly.FromDateTime);
             var days = new List<MyAttendanceDayDto>();
             for (var d = first; d <= last; d = d.AddDays(1))
-            {
-                var log = logs.Where(l => l.AttendanceDate == d).OrderByDescending(l => l.CreatedAt).FirstOrDefault();
-                var day = new MyAttendanceDayDto { Date = d };
-                if (log != null)
-                {
-                    day.Status = log.Status;
-                    day.PunchIn = log.PunchIn;
-                    day.PunchOut = log.PunchOut;
-                    day.Hours = log.TotalHoursWorked;
-                    day.Note = log.Notes;
-                }
-                else if (d < employee.DateOfJoining) day.Status = "NONE";
-                else if (policy.Holidays.Contains(d)) day.Status = "HOLIDAY";
-                else if (policy.WeeklyOffDays.Contains(d.DayOfWeek)) day.Status = "WEEKLY_OFF";
-                days.Add(day);
-            }
+                days.Add(Day(record, employee, d, firstPunch, punches[d]));
 
             var duties = await _context.HrDutyRoster.AsNoTracking()
                 .Where(r => r.HrEmployeeId == employee.HrEmployeeId && r.RosterDate >= today && r.RosterDate <= today.AddDays(6) && r.Status != "CANCELLED")
@@ -129,6 +171,9 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 Success = true,
                 Linked = true,
                 HrEmployeeId = employee.HrEmployeeId,
+                HasLogin = employee.UserId != null,
+                HasReaderId = record.WithReaderId.Contains(employee.HrEmployeeId),
+                FirstPunch = firstPunch,
                 Name = $"{employee.FirstName} {employee.LastName}".Trim(),
                 EmployeeCode = employee.EmployeeCode,
                 Designation = employee.Designation,
@@ -136,7 +181,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 DateOfJoining = employee.DateOfJoining,
                 IsHead = isHead,
                 IsManager = isManager,
-                ApproverText = await HrLeaveRouting.ApproverTextAsync(_context, request.HospitalId, isHead, isManager, cancellationToken),
+                ApproverText = await HrLeaveRouting.ApproverTextAsync(_context, hospitalId, isHead, isManager, cancellationToken),
                 Year = year,
                 Month = month,
                 Balances = balances,
@@ -144,6 +189,38 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 Days = days,
                 Duties = duties,
             };
+        }
+
+        private static MyAttendanceDayDto Day(AttendanceMonth record, HrEmployee employee, DateOnly date, DateOnly? firstPunch, IEnumerable<DateTime> punches)
+        {
+            var id = employee.HrEmployeeId;
+            var log = record.Log(id, date);
+            var duty = record.Duty(id, date);
+            var day = new MyAttendanceDayDto
+            {
+                Date = date,
+                Punches = punches.ToList(),
+                CorrectedByHr = log?.PunchSource == "MANUAL_OVERRIDE",
+                LeaveWaiting = record.Leave(id, date, "PENDING") != null,
+            };
+            if (duty != null && !AttendanceMonth.IsOnCall(duty)) (day.ShiftStart, day.ShiftEnd) = AttendanceMonth.Times(duty);
+
+            var wrong = record.ToFix(employee, date)?.Kind;
+            if (log != null)
+            {
+                day.Status = wrong == "NO_PUNCH_OUT" ? "MISSED_PUNCH" : log.Status;
+                day.PunchIn = log.PunchIn;
+                day.PunchOut = log.PunchOut;
+                day.Hours = log.TotalHoursWorked;
+                day.Note = log.Notes;
+            }
+            else if (date < employee.DateOfJoining) day.Status = "NONE";
+            else if (record.Leave(id, date, "APPROVED") != null) day.Status = "ON_LEAVE";
+            else if (wrong == "NO_PUNCH") day.Status = date >= firstPunch ? "NO_PUNCH" : "NONE";
+            else if (duty != null) day.Status = "NONE";
+            else if (record.IsHoliday(date)) day.Status = "HOLIDAY";
+            else if (record.IsOff(id, date)) day.Status = "WEEKLY_OFF";
+            return day;
         }
     }
 

@@ -82,7 +82,7 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
             decimal days = 0;
             for (var d = request.StartDate; d <= request.EndDate; d = d.AddDays(1))
             {
-                if (policy.WeeklyOffDays.Contains(d.DayOfWeek) || policy.Holidays.Contains(d)) continue;
+                if (policy.IsWeeklyOff(d) || policy.Holidays.Contains(d)) continue;
                 days += 1;
             }
             if (request.IsHalfDay && days > 0) days = 0.5m;

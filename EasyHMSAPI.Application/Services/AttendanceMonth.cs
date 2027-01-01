@@ -8,7 +8,7 @@ namespace EasyHMSAPI.Application.Services
     /// <summary>
     /// Everything needed to say where each working staff member stood on each day of a range: attendance,
     /// duty plan, leave, weekly offs and holidays. Read once for the whole hospital, then asked per day,
-    /// so the Day list, the To fix list and the payroll check always follow the same rules.
+    /// so the Day list, the To fix list, one person's calendar and the payroll check always follow the same rules.
     /// </summary>
     public sealed class AttendanceMonth
     {
@@ -21,6 +21,7 @@ namespace EasyHMSAPI.Application.Services
         public HashSet<Guid> WithReaderId { get; private init; } = new();
         public Dictionary<Guid, DateOnly> FirstRecorded { get; private init; } = new();
 
+        private DateOnly _from, _to;
         private Dictionary<(Guid, DateOnly), HrAttendanceLog> _logs = new();
         private ILookup<Guid, HrDutyRoster> _duties = null!;
         private ILookup<Guid, HrLeaveRequest> _leave = null!;
@@ -29,44 +30,50 @@ namespace EasyHMSAPI.Application.Services
 
         public static DateTime IndiaNow() => DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(330), DateTimeKind.Unspecified);
 
-        public static async Task<AttendanceMonth> LoadAsync(AppDbContext context, Guid hospitalId, DateOnly from, DateOnly to, DateTime? now, CancellationToken ct)
+        public static async Task<AttendanceMonth> LoadAsync(AppDbContext context, Guid hospitalId, DateOnly from, DateOnly to, DateTime? now, CancellationToken ct, Guid? only = null)
         {
-            var staff = await context.HrEmployee.AsNoTracking()
-                .Where(e => e.HospitalId == hospitalId && e.IsActive && e.Status != "INACTIVE" && e.Status != "EXITED")
+            // One person is read whatever their status, so the record of someone who has left still opens.
+            var people = context.HrEmployee.AsNoTracking().Where(e => e.HospitalId == hospitalId);
+            people = only != null
+                ? people.Where(e => e.HrEmployeeId == only)
+                : people.Where(e => e.IsActive && e.Status != "INACTIVE" && e.Status != "EXITED");
+            var staff = await people
                 .OrderBy(e => e.FirstName).ThenBy(e => e.LastName)
                 .ToListAsync(ct);
             var deptIds = staff.Select(e => e.DepartmentId).Distinct().ToList();
 
             // The duty plan is read a week either side: whether a person is planned at all that week decides
             // whether the plan or their weekly off says a day was free.
-            var planFrom = MondayOf(from);
-            var planTo = MondayOf(to).AddDays(6);
+            var planFrom = PayrollCalendarPolicy.MondayOf(from);
+            var planTo = PayrollCalendarPolicy.MondayOf(to).AddDays(6);
 
             var logs = await context.HrAttendanceLog.AsNoTracking()
-                .Where(a => a.HrEmployee.HospitalId == hospitalId && a.AttendanceDate >= from && a.AttendanceDate <= to)
+                .Where(a => a.HrEmployee.HospitalId == hospitalId && (only == null || a.HrEmployeeId == only) && a.AttendanceDate >= planFrom && a.AttendanceDate <= planTo)
                 .ToListAsync(ct);
 
             return new AttendanceMonth
             {
                 Now = now ?? IndiaNow(),
+                _from = from,
+                _to = to,
                 Staff = staff,
                 Departments = await context.Departments.AsNoTracking().Where(d => deptIds.Contains(d.DepartmentID))
                     .ToDictionaryAsync(d => d.DepartmentID, d => d.Name, ct),
-                WithReaderId = (await context.HrEmployeeDeviceUser.AsNoTracking().Where(m => m.HospitalId == hospitalId)
+                WithReaderId = (await context.HrEmployeeDeviceUser.AsNoTracking().Where(m => m.HospitalId == hospitalId && (only == null || m.HrEmployeeId == only))
                     .Select(m => m.HrEmployeeId).ToListAsync(ct)).ToHashSet(),
                 FirstRecorded = await context.HrAttendanceLog.AsNoTracking()
-                    .Where(a => a.HrEmployee.HospitalId == hospitalId && a.PunchIn != null)
+                    .Where(a => a.HrEmployee.HospitalId == hospitalId && (only == null || a.HrEmployeeId == only) && a.PunchIn != null)
                     .GroupBy(a => a.HrEmployeeId)
                     .Select(g => new { g.Key, First = g.Min(x => x.AttendanceDate) })
                     .ToDictionaryAsync(x => x.Key, x => x.First, ct),
                 _logs = logs.GroupBy(l => (l.HrEmployeeId, l.AttendanceDate))
                     .ToDictionary(g => g.Key, g => g.OrderByDescending(l => l.CreatedAt).First()),
                 _duties = (await context.HrDutyRoster.AsNoTracking().Include(r => r.HrHospitalShift)
-                    .Where(r => r.HospitalId == hospitalId && r.RosterDate >= planFrom && r.RosterDate <= planTo
+                    .Where(r => r.HospitalId == hospitalId && (only == null || r.HrEmployeeId == only) && r.RosterDate >= planFrom && r.RosterDate <= planTo
                              && r.Status != "CANCELLED" && r.Status != "SWAPPED")
                     .ToListAsync(ct)).ToLookup(r => r.HrEmployeeId),
                 _leave = (await context.HrLeaveRequest.AsNoTracking()
-                    .Where(l => l.HrEmployee.HospitalId == hospitalId && l.StartDate <= to && l.EndDate >= from
+                    .Where(l => l.HrEmployee.HospitalId == hospitalId && (only == null || l.HrEmployeeId == only) && l.StartDate <= to && l.EndDate >= from
                              && (l.Status == "APPROVED" || l.Status == "PENDING"))
                     .ToListAsync(ct)).ToLookup(l => l.HrEmployeeId),
                 _calendar = await PayrollCalendarPolicy.LoadRangeAsync(context, hospitalId, from, to, ct),
@@ -90,7 +97,7 @@ namespace EasyHMSAPI.Application.Services
         /// </summary>
         public bool IsOff(Guid employeeId, DateOnly date)
         {
-            var monday = MondayOf(date);
+            var monday = PayrollCalendarPolicy.MondayOf(date);
             if (_duties[employeeId].Any(r => r.RosterDate >= monday && r.RosterDate <= monday.AddDays(6)))
                 return Duty(employeeId, date) == null;
             return _ownOff.TryGetValue(employeeId, out var own)
@@ -157,13 +164,14 @@ namespace EasyHMSAPI.Application.Services
         }
 
         /// <summary>The person's recorded days in the range, one per date.</summary>
-        public IEnumerable<HrAttendanceLog> Logs(Guid employeeId) => _logs.Values.Where(l => l.HrEmployeeId == employeeId);
+        public IEnumerable<HrAttendanceLog> Logs(Guid employeeId) => _logs.Values.Where(l => l.HrEmployeeId == employeeId && l.AttendanceDate >= _from && l.AttendanceDate <= _to);
 
-        /// <summary>The calendar payroll pays this person by: the hospital's, with their own weekly off.</summary>
-        public PayrollCalendarPolicy PayCalendar(Guid employeeId) => _ownOff.TryGetValue(employeeId, out var own)
-            ? _calendar with { WeeklyOffDays = new HashSet<DayOfWeek> { own } }
-            : _calendar;
-
-        private static DateOnly MondayOf(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+        /// <summary>The calendar payroll pays this person by (see PayrollCalendarPolicy.LoadForStaffAsync).</summary>
+        public PayrollCalendarPolicy PayCalendar(HrEmployee e)
+        {
+            var calendar = _ownOff.TryGetValue(e.HrEmployeeId, out var own) ? _calendar with { WeeklyOffDays = new HashSet<DayOfWeek> { own } } : _calendar;
+            var paid = _logs.Values.Where(l => l.HrEmployeeId == e.HrEmployeeId && PayrollCalendarPolicy.PaysInFull(l.Status)).Select(l => l.AttendanceDate).ToHashSet();
+            return calendar.WithPlan(_duties[e.HrEmployeeId].Select(d => d.RosterDate), paid, e.DateOfJoining);
+        }
     }
 }
