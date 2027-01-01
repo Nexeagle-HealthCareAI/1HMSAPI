@@ -40,6 +40,32 @@ namespace EasyHMSAPI.Application.Services
             return (OneLine($"New from {writerName}: {title}"), string.Format(Frame, html));
         }
 
+        /// <summary>Tells an author that readers have commented. It counts; it never repeats what a reader wrote.</summary>
+        public static (string Subject, string Body) ReaderComments(string authorName, IReadOnlyList<(string Title, int Count)> perArticle, int held, string inboxUrl)
+        {
+            var total = perArticle.Sum(a => a.Count);
+            var many = total == 1 ? "A reader has commented" : $"{total} readers' comments";
+            var html = $"<p style='font-size:16px'>Hello {WebUtility.HtmlEncode(authorName)},</p>"
+                + $"<p style='font-size:16px;line-height:1.5'>{(total == 1 ? "A reader has commented on your article." : $"Readers have left {total} new comments on your articles.")}</p>"
+                + "<ul style='font-size:15px;line-height:1.6;padding-left:20px'>"
+                + string.Concat(perArticle.Take(10).Select(a => $"<li>{WebUtility.HtmlEncode(a.Title)}{(a.Count > 1 ? $" ({a.Count})" : string.Empty)}</li>"))
+                + "</ul>"
+                + (held > 0 ? $"<p style='font-size:15px;line-height:1.5;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px'>{(held == 1 ? "One of them is" : $"{held} of them are")} held back for the wording and will not show until you allow it.</p>" : string.Empty)
+                + Button(inboxUrl, "Read and reply")
+                + "<p style='font-size:13px;color:#64748b'>You get at most one of these emails every few hours. To stop readers commenting on an article, switch comments off on its page.</p>";
+            return (OneLine(perArticle.Count == 1 ? $"{many} on “{perArticle[0].Title}”" : $"{many} on your articles"), string.Format(Frame, html));
+        }
+
+        /// <summary>Tells the checking doctor that an article's Hindi version waits for them.</summary>
+        public static (string Subject, string Body) HindiWaiting(string doctorName, string articleTitle, string url)
+        {
+            var html = $"<p style='font-size:16px'>Hello {WebUtility.HtmlEncode(doctorName)},</p>"
+                + $"<p style='font-size:16px;line-height:1.5'>The Hindi version of <b>{WebUtility.HtmlEncode(articleTitle)}</b> is ready for your check. Readers will see it only after you approve it.</p>"
+                + Button(url, "Check the Hindi version")
+                + "<p style='font-size:14px;color:#475569'>Please read it against the English, above all the names of medicines, the doses and the numbers.</p>";
+            return (OneLine($"Hindi version to check: {articleTitle}"), string.Format(Frame, html));
+        }
+
         private static string OneLine(string subject)
         {
             subject = subject.Replace('\r', ' ').Replace('\n', ' ');

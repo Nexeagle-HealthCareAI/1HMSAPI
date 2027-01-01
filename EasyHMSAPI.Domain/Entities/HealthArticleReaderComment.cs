@@ -31,6 +31,8 @@ namespace EasyHMSAPI.Domain.Entities
         public DateTime? TakenDownAt { get; set; }
         public string? TakenDownBy { get; set; }
         public string? TakenDownReason { get; set; }
+        // When the article's author was told by email about this comment (or it was decided not to tell them). Null: not yet.
+        public DateTime? AuthorToldAt { get; set; }
     }
 
     [ExcludeFromCodeCoverage]

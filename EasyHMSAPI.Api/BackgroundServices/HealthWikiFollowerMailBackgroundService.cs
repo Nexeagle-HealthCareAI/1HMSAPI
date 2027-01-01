@@ -45,6 +45,19 @@ namespace EasyHMSAPI.Api.BackgroundServices
                     _logger.LogError(ex, "Health Wiki follower emails failed.");
                 }
 
+                try
+                {
+                    using var scope = _scopeFactory.CreateScope();
+                    var n = await scope.ServiceProvider.GetRequiredService<IMediator>().Send(new SendWriterNoticesRequestModel(), stoppingToken);
+                    if (n.CommentEmails > 0 || n.HindiEmails > 0 || n.NotSent > 0)
+                        _logger.LogInformation("Health Wiki notices: {Comments} emails about readers' comments, {Hindi} about Hindi versions to check, {NotSent} not sent.",
+                            n.CommentEmails, n.HindiEmails, n.NotSent);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Health Wiki notices to writers failed.");
+                }
+
                 try { await Task.Delay(RunInterval, stoppingToken); } catch (OperationCanceledException) { break; }
             }
         }

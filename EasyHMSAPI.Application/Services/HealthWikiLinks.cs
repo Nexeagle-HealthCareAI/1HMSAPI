@@ -11,6 +11,8 @@ namespace EasyHMSAPI.Application.Services
         public static string? Write(string? doctorDekho, string slug) => Join(doctorDekho, $"contribute/write/{Uri.EscapeDataString(slug)}");
         public static string? Review(string? doctorDekho, string slug) => Join(doctorDekho, $"contribute/review/{Uri.EscapeDataString(slug)}");
         public static string? Topics(string? doctorDekho) => Join(doctorDekho, "contribute/topics");
+        public static string? Readers(string? doctorDekho) => Join(doctorDekho, "contribute/readers");
+        public static string? Hindi(string? doctorDekho, string slug) => Join(doctorDekho, $"contribute/hindi/{Uri.EscapeDataString(slug)}");
         /// <summary>Where readers find a live article: a sector update is under /insights, a medical guide under /health/conditions.</summary>
         public static string? PublicArticle(string? doctorDekho, string slug, bool sectorUpdate = false) =>
             Join(doctorDekho, $"{(sectorUpdate ? "insights" : "health/conditions")}/{Uri.EscapeDataString(slug)}");
