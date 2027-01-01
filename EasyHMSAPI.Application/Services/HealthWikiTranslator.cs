@@ -101,9 +101,11 @@ namespace EasyHMSAPI.Application.Services
             if (string.IsNullOrWhiteSpace(_apiKey) || _apiKey == "gsk_dummy" || _apiKey.StartsWith("<", StringComparison.Ordinal)) return null;
 
             var result = new List<string>();
-            foreach (var piece in markdown ? HealthArticleTranslations.Pieces(text) : new List<string> { text })
+            foreach (var piece in markdown ? HealthArticleTranslations.Pieces(text, PieceLength) : new List<string> { text })
             {
-                var translated = await OnePieceAsync(piece, markdown, titleInHindi, ct);
+                // One more try for a piece that came back cut short or with its headings or links changed; then no draft at all,
+                // because half an article that looks whole is worse than none.
+                var translated = await OnePieceAsync(piece, markdown, titleInHindi, ct) ?? await OnePieceAsync(piece, markdown, titleInHindi, ct);
                 if (translated == null) return null;
                 result.Add(translated);
             }
@@ -115,6 +117,26 @@ namespace EasyHMSAPI.Application.Services
             Rules + (markdown ? MarkdownRule : string.Empty)
             + (string.IsNullOrWhiteSpace(titleInHindi) ? string.Empty : string.Format(TitleRule, titleInHindi.Replace('«', ' ').Replace('»', ' ').Trim()));
 
+        // Hindi takes several tokens a word, so a piece is kept short and the answer is given plenty of room.
+        public const int PieceLength = 1500;
+        private const int MaxAnswerTokens = 8000;
+
+        /// <summary>
+        /// Whether a translated piece kept what must not change: as many headings, as many list lines and the very same link and
+        /// picture addresses as the English. A piece that lost some was cut short or rewritten, and is not used.
+        /// </summary>
+        public static bool SameShape(string english, string hindi)
+        {
+            static int Lines(string s, Func<string, bool> test) => s.Split('\n').Count(l => test(l.TrimStart()));
+            static bool Heading(string l) => l.StartsWith('#');
+            static bool Item(string l) => l.StartsWith("- ") || l.StartsWith("* ") || System.Text.RegularExpressions.Regex.IsMatch(l, @"^\d+[.)] ");
+            static List<string> Addresses(string s) =>
+                System.Text.RegularExpressions.Regex.Matches(s, @"\]\(\s*([^)\s]+)").Select(m => m.Groups[1].Value).OrderBy(a => a, StringComparer.Ordinal).ToList();
+            return Lines(english, Heading) == Lines(hindi, Heading)
+                && Lines(english, Item) == Lines(hindi, Item)
+                && Addresses(english).SequenceEqual(Addresses(hindi));
+        }
+
         private async Task<string?> OnePieceAsync(string piece, bool markdown, string? titleInHindi, CancellationToken ct)
         {
             try
@@ -125,6 +147,8 @@ namespace EasyHMSAPI.Application.Services
                 {
                     model = _model,
                     temperature = 0.2,
+                    // Said outright: the service's own limit is far lower and cuts a long answer off in the middle.
+                    max_completion_tokens = MaxAnswerTokens,
                     messages = new object[]
                     {
                         new { role = "system", content = Instructions(markdown, titleInHindi) },
@@ -138,8 +162,20 @@ namespace EasyHMSAPI.Application.Services
                     return null;
                 }
                 using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-                var text = json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()?.Trim();
+                var choice = json.RootElement.GetProperty("choices")[0];
+                var text = choice.GetProperty("message").GetProperty("content").GetString()?.Trim();
                 if (string.IsNullOrWhiteSpace(text)) return null;
+                // "length" means the answer ran out of room and stops mid-sentence.
+                if (choice.TryGetProperty("finish_reason", out var why) && why.ValueKind == JsonValueKind.String && why.GetString() != "stop")
+                {
+                    _logger.LogWarning("Hindi draft: the answer was cut short ({Reason})", why.GetString());
+                    return null;
+                }
+                if (markdown && !SameShape(piece, text))
+                {
+                    _logger.LogWarning("Hindi draft: a piece came back with its headings, list or links changed");
+                    return null;
+                }
                 // A piece with real words in it must come back with Devanagari; an answer without any is not a translation. A piece that
                 // is only a picture, an address or numbers has nothing to translate and may come back as it went.
                 var hasWords = piece.Count(char.IsAsciiLetter) >= 40;
