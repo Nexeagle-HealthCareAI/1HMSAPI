@@ -174,6 +174,7 @@ namespace EasyHMSAPI.Api.Controllers
         }
 
         [HttpGet("{hospitalId}")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin]
         [Authorize]
         public async Task<ActionResult<GetHospitalDetailsResponseModel>> GetHospitalById(Guid hospitalId)
         {
@@ -200,6 +201,7 @@ namespace EasyHMSAPI.Api.Controllers
 
         // All hospitals the signed-in user belongs to (across any chain) — powers the switcher.
         [HttpGet("mine")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin]
         [Authorize]
         public async Task<ActionResult<GetMyHospitalsResponseModel>> GetMyHospitals()
         {
@@ -219,6 +221,7 @@ namespace EasyHMSAPI.Api.Controllers
         }
 
         [HttpGet("users/{userId}")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin]
         [Authorize]
         public async Task<ActionResult<GetHospitalUsersResponseModel>> GetHospitalUserById(Guid userId)
         {

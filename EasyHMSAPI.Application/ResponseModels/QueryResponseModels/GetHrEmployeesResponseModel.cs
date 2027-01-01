@@ -38,6 +38,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public DateOnly? ProbationEndDate { get; set; }
         public string PayrollTrack { get; set; } = null!;
         public bool IsActive { get; set; }
+        /// <summary>Whether this person can sign in to 1HMS.</summary>
+        public bool HasLogin { get; set; }
         public DateTime CreatedAt { get; set; }
         /// <summary>Masked (last four shown) unless the detail endpoint shows it to a payroll manager.</summary>
         public string? PanNumber { get; set; }

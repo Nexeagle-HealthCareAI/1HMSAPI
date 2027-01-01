@@ -40,7 +40,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
             foreach (var e in month.Staff)
             {
                 if (!paid.TryGetValue(e.HrEmployeeId, out var payslip)) continue;
-                var calendar = month.PayCalendar(e.HrEmployeeId);
+                var calendar = month.PayCalendar(e);
                 var logs = month.Logs(e.HrEmployeeId).ToList();
 
                 var days = PayableDayCalculator.Compute(period, e.DateOfJoining, logs.Select(l => (l.AttendanceDate, l.Status)), calendar);
