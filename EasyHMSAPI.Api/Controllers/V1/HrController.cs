@@ -241,6 +241,19 @@ namespace EasyHMSAPI.Api.Controllers.V1
             return Ok(result);
         }
 
+        /// <summary>Unsettled attendance behind a payroll run, shown before it is approved.</summary>
+        [HttpGet("payroll/{hrPayrollRunId}/check")]
+        [RequiresPermission("hr.manage_payroll")]
+        public async Task<IActionResult> CheckPayroll(Guid hrPayrollRunId)
+        {
+            var result = await _mediator.Send(new GetPayrollCheckRequestModel
+            {
+                HrPayrollRunId = hrPayrollRunId,
+                LoggedInUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty
+            });
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
         [HttpPost("payroll/{hrPayrollRunId}/dispatch")]
         [RequiresPermission("hr.manage_payroll")]
         public async Task<IActionResult> DispatchPayslips(Guid hrPayrollRunId)
@@ -509,6 +522,35 @@ namespace EasyHMSAPI.Api.Controllers.V1
         // ─── Attendance ───────────────────────────────────────────────────────
         // Biometric device scans are received by BiometricIngestController (per-device credentials) and
         // ZktecoPushController; devices are managed in HrBiometricController.
+
+        /// <summary>Everyone on one day: who is in, who has left and who has not punched.</summary>
+        [HttpGet("attendance/day")]
+        [RequiresPermission("hr.view_dashboard", "hr.manage_attendance", "hr.manage_employees")]
+        public async Task<ActionResult<GetAttendanceDayResponseModel>> GetAttendanceDay([FromQuery] Guid hospitalId, [FromQuery] DateOnly date)
+            => Ok(await _mediator.Send(new GetAttendanceDayRequestModel { HospitalId = hospitalId, Date = date }));
+
+        /// <summary>Days of the month with a missing punch, to settle before payroll.</summary>
+        [HttpGet("attendance/to-fix")]
+        [RequiresPermission("hr.view_dashboard", "hr.manage_attendance", "hr.manage_employees")]
+        public async Task<ActionResult<GetAttendanceToFixResponseModel>> GetAttendanceToFix([FromQuery] Guid hospitalId, [FromQuery] int year, [FromQuery] int month)
+            => Ok(await _mediator.Send(new GetAttendanceToFixRequestModel { HospitalId = hospitalId, Year = year, Month = month }));
+
+        [HttpGet("weekly-offs")]
+        [RequiresPermission("hr.view_dashboard", "hr.manage_attendance", "hr.manage_employees")]
+        public async Task<ActionResult<GetHrWeeklyOffsResponseModel>> GetWeeklyOffs([FromQuery] Guid hospitalId)
+            => Ok(await _mediator.Send(new GetHrWeeklyOffsRequestModel { HospitalId = hospitalId }));
+
+        [HttpPut("employees/{employeeId:guid}/weekly-off")]
+        [RequiresPermission("hr.manage_employees")]
+        public async Task<ActionResult<HrStaffRecordResponseModel>> SetWeeklyOff(Guid employeeId, [FromBody] SetHrWeeklyOffRequestModel request)
+        {
+            request.HrEmployeeId = employeeId;
+            request.CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
+            var result = await _mediator.Send(request);
+            if (result.Forbidden) return StatusCode(403, result);
+            if (result.NotFound) return NotFound(result);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
 
         [HttpGet("attendance/exceptions")]
         [RequiresPermission("hr.view_dashboard")]
