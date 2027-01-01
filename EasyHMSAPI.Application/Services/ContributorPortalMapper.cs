@@ -62,6 +62,7 @@ namespace EasyHMSAPI.Application.Services
                 Tags = HealthArticleRules.SplitTags(a.Tags),
                 ScheduledFor = a.ScheduledFor,
                 WaitingForDate = a.Status == HealthArticle.StatusPublished && HealthArticleRules.IsWaitingForItsDate(a, now),
+                CommentsOff = a.CommentsOff,
                 CanSchedule = role == RoleAuthor && (a.PublishedAt == null || HealthArticleRules.IsWaitingForItsDate(a, now)),
                 Kind = a.Type == HealthArticle.TypeSectorUpdate ? a.Kind : null,
                 CanChangeSlug = role == RoleAuthor && HealthArticleRules.CanChangeSlug(a),

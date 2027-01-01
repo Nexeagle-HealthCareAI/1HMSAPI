@@ -33,6 +33,8 @@ namespace EasyHMSAPI.Domain.Entities
         public DateTime? ScheduledFor { get; set; }
         // When the "new article" email went to the writers' followers (or was decided against). Null: still to be looked at.
         public DateTime? FollowersNotifiedAt { get; set; }
+        // The author switched readers' comments off for this article. What was already written stays.
+        public bool CommentsOff { get; set; }
         // The kind of sector update: ANALYSIS, OPINION, RESEARCH, CASE_STUDY or ENGINEERING. Null for a medical article or when not chosen.
         public string? Kind { get; set; }
         // MEDICAL (needs a verified doctor reviewer, shows the badge) or SECTOR_UPDATE (CMS editor approves, never a reviewer).

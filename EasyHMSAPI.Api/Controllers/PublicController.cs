@@ -327,6 +327,42 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        public class ReaderCommentBody
+        {
+            public string? VisitorKey { get; set; }
+            public string? Name { get; set; }
+            public string? Body { get; set; }
+        }
+
+        // Readers' comments under a live article, newest first, with the replies of the article's people. { open, comments }.
+        [HttpGet("health-articles/{id}/comments")]
+        public Task<IActionResult> ReaderComments(string id) => ReaderComment(new ReaderCommentsRequestModel { Slug = id });
+
+        // A reader comments with a name. It shows at once unless the words check holds it for a moderator. Body: { visitorKey, name, body }.
+        [HttpPost("health-articles/{id}/comments")]
+        public Task<IActionResult> AddReaderComment(string id, [FromBody] ReaderCommentBody? body) => ReaderComment(new ReaderCommentsRequestModel
+        { Action = ReaderCommentsRequestModel.Add, Slug = id, VisitorKey = body?.VisitorKey, Name = body?.Name, Body = body?.Body });
+
+        // A reader reports a comment. Once per reader; it goes to the top of the list of the article's people. Body: { visitorKey }.
+        [HttpPost("health-articles/{id}/comments/{commentId:guid}/report")]
+        public Task<IActionResult> ReportReaderComment(string id, Guid commentId, [FromBody] ReaderCommentBody? body) => ReaderComment(new ReaderCommentsRequestModel
+        { Action = ReaderCommentsRequestModel.Report, Slug = id, CommentId = commentId, VisitorKey = body?.VisitorKey });
+
+        private async Task<IActionResult> ReaderComment(ReaderCommentsRequestModel request)
+        {
+            try
+            {
+                var res = await _mediator.Send(request);
+                if (!res.Success) return StatusCode(res.StatusCode, new { message = res.Message });
+                return request.Action == ReaderCommentsRequestModel.List ? Ok(res.Data) : Ok(new { message = res.Message, comment = res.Comment });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in PublicController.ReaderComment ({Action}) for {Slug}", request.Action, request.Slug);
+                return StatusCode(500, new { Message = "An error occurred." });
+            }
+        }
+
         public class FollowBody
         {
             public string? WriterId { get; set; }

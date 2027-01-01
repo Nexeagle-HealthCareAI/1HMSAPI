@@ -1,4 +1,5 @@
 using EasyHMSAPI.Api.Common;
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
 using EasyHMSAPI.Application.Services.Interfaces;
@@ -391,6 +392,71 @@ namespace EasyHMSAPI.Api.Controllers
         public Task<IActionResult> AnswerCoAuthorInvite(string slug, [FromBody] CoAuthorAnswerBody body) => Reply(() => _mediator.Send(new AnswerCoAuthorInviteRequestModel
         { ContributorId = Me(), Slug = slug, Accept = body?.Accept ?? false }),
             r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "answering a co-author invitation");
+
+        public class HindiBody
+        {
+            public string? Title { get; set; }
+            public string? Description { get; set; }
+            public string? Content { get; set; }
+            public bool Replace { get; set; }
+            public bool Approve { get; set; }
+            public string? Note { get; set; }
+        }
+
+        private Task<IActionResult> Hindi(HindiVersionRequestModel request, string doing) => Reply(() => _mediator.Send(request),
+            r => Respond(r.Success, r.StatusCode, r.Message, request.Action == HindiVersionRequestModel.Waiting ? r.Waiting : r.Data), doing);
+
+        // The Hindi version of a live article: the English beside the working copy, where it stands and what the signed-in person may do.
+        [HttpGet("articles/{slug}/hindi")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> HindiGet(string slug) => Hindi(new HindiVersionRequestModel { ContributorId = Me(), Slug = slug }, "reading a Hindi version");
+
+        // Saves the working copy { title, description, content }. Readers keep the live version until the new one is approved.
+        [HttpPost("articles/{slug}/hindi")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> HindiSave(string slug, [FromBody] HindiBody body) => Hindi(new HindiVersionRequestModel
+        { ContributorId = Me(), Action = HindiVersionRequestModel.Save, Slug = slug, Title = body?.Title, Description = body?.Description, Content = body?.Content }, "saving a Hindi version");
+
+        // draft { replace }: a machine translation fills the working copy. submit: publish it, or send it to the reviewing doctor.
+        // review { approve, note }: the reviewing doctor approves it or sends it back.
+        [HttpPost("articles/{slug}/hindi/{what}")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> HindiAction(string slug, string what, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] HindiBody? body) => Hindi(new HindiVersionRequestModel
+        {
+            ContributorId = Me(), Slug = slug, Replace = body?.Replace ?? false, Approve = body?.Approve ?? false, Note = body?.Note,
+            Action = what == "draft" ? HindiVersionRequestModel.MachineDraft : what == "submit" ? HindiVersionRequestModel.Submit : what == "review" ? HindiVersionRequestModel.Review : "UNKNOWN",
+        }, "working on a Hindi version");
+
+        // Hindi versions waiting for the signed-in reviewing doctor.
+        [HttpGet("hindi-reviews")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> HindiWaiting() => Hindi(new HindiVersionRequestModel { ContributorId = Me(), Action = HindiVersionRequestModel.Waiting }, "listing Hindi versions to review");
+
+        public class ReaderReplyBody { public string? Body { get; set; } }
+        public class ReaderCommentsSwitchBody { public bool Off { get; set; } }
+
+        // Readers' comments on the articles the signed-in person wrote, co-wrote or reviewed: held and reported ones first.
+        [HttpGet("reader-comments")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> ReaderCommentsList() => Reply(() => _mediator.Send(new ModerateReaderCommentsRequestModel { ContributorId = Me() }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "listing readers' comments");
+
+        // allow: show a comment the words check held. seen: the reports on it have been looked at. reply { body }: answer it in public.
+        [HttpPost("reader-comments/{commentId:guid}/{what}")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> ReaderCommentAction(Guid commentId, string what, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReaderReplyBody? body) =>
+            Reply(() => _mediator.Send(new ModerateReaderCommentsRequestModel
+            {
+                ContributorId = Me(), CommentId = commentId, Body = body?.Body,
+                Action = what == "allow" ? ModerateReaderCommentsRequestModel.Allow : what == "seen" ? ModerateReaderCommentsRequestModel.Seen : what == "reply" ? ModerateReaderCommentsRequestModel.Reply : "UNKNOWN",
+            }), r => Respond(r.Success, r.StatusCode, r.Message, r.Comment), "acting on a reader's comment");
+
+        // The author switches readers' comments off (or back on) for one article. What is already written stays.
+        [HttpPost("articles/{slug}/reader-comments")]
+        [ServiceFilter(typeof(ContributorSessionFilter))]
+        public Task<IActionResult> ReaderCommentsSwitch(string slug, [FromBody] ReaderCommentsSwitchBody body) => Reply(() => _mediator.Send(new ModerateReaderCommentsRequestModel
+        { ContributorId = Me(), Action = ModerateReaderCommentsRequestModel.Switch, Slug = slug, Off = body?.Off ?? false }),
+            r => Respond(r.Success, r.StatusCode, r.Message, r.Data), "switching readers' comments");
 
         // How the signed-in writer's live articles are being read. ?days=7|30|90 (default 30).
         [HttpGet("stats")]
