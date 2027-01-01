@@ -286,6 +286,55 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             }
         }
 
+        private sealed class Answers : System.Net.Http.HttpMessageHandler
+        {
+            private readonly System.Collections.Generic.Queue<(string Text, string Finish)> _answers;
+            public int Calls;
+            public string? LastBody;
+            public Answers(params (string Text, string Finish)[] answers) => _answers = new(answers);
+            protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken ct)
+            {
+                Calls++;
+                LastBody = await request.Content!.ReadAsStringAsync(ct);
+                var (text, finish) = _answers.Count > 1 ? _answers.Dequeue() : _answers.Peek();
+                var json = System.Text.Json.JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = finish, message = new { content = text } } } });
+                return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(json) };
+            }
+        }
+
+        private static GroqHealthWikiTranslator Groq(Answers answers) => new(
+            new System.Net.Http.HttpClient(answers) { BaseAddress = new Uri("https://translate.example.org/") },
+            Microsoft.Extensions.Configuration.MemoryConfigurationBuilderExtensions.AddInMemoryCollection(new Microsoft.Extensions.Configuration.ConfigurationBuilder(), new System.Collections.Generic.Dictionary<string, string> { ["Groq:ApiKey"] = "gsk_test_key" }).Build(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<GroqHealthWikiTranslator>.Instance);
+
+        private const string English = "### Why stones form\n\n- Too little water and too much salt in the food.\n- Read [the study](https://example.org/study) for more.";
+        private const string Whole = "### पथरी क्यों बनती है\n\n- बहुत कम पानी और खाने में बहुत अधिक नमक।\n- अधिक जानकारी के लिए [यह अध्ययन](https://example.org/study) पढ़ें।";
+
+        [Test]
+        public async Task AnAnswerCutShort_OrWithALinkLost_IsNeverUsed_AndIsAskedForOnceMore()
+        {
+            var cut = new Answers(("### पथरी क्यों बनती है\n\n- बहुत कम पानी और खाने में", "length"));
+            Assert.That(await Groq(cut).ToHindiAsync(English, true, Ct), Is.Null, "half an article is not a draft");
+            Assert.That(cut.Calls, Is.EqualTo(2));
+            Assert.That(cut.LastBody, Does.Contain("\"max_completion_tokens\":8000"));
+
+            var lostLink = new Answers(("### पथरी क्यों बनती है\n\n- बहुत कम पानी और खाने में बहुत अधिक नमक।\n- अधिक जानकारी के लिए यह अध्ययन पढ़ें।", "stop"));
+            Assert.That(await Groq(lostLink).ToHindiAsync(English, true, Ct), Is.Null);
+
+            var secondTime = new Answers(("### पथरी क्यों बनती है", "length"), (Whole, "stop"));
+            Assert.That(await Groq(secondTime).ToHindiAsync(English, true, Ct), Is.EqualTo(Whole), "the second try is good");
+            Assert.That(await Groq(new Answers((Whole, "stop"))).ToHindiAsync(English, true, Ct), Is.EqualTo(Whole));
+        }
+
+        [Test]
+        public void SameShape_CountsHeadingsListLinesAndAddresses()
+        {
+            Assert.That(GroqHealthWikiTranslator.SameShape(English, Whole), Is.True);
+            Assert.That(GroqHealthWikiTranslator.SameShape(English, Whole.Replace("https://example.org/study", "https://example.org/stud")), Is.False, "an address cut short");
+            Assert.That(GroqHealthWikiTranslator.SameShape(English, Whole.Replace("### ", "")), Is.False);
+            Assert.That(GroqHealthWikiTranslator.SameShape("Plain words.", "सादे शब्द।"), Is.True);
+        }
+
         [Test]
         public void LongMarkdown_IsCutAtBlankLines_IntoPiecesThatFit()
         {
