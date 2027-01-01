@@ -171,7 +171,8 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                 Success = true,
                 Linked = true,
                 HrEmployeeId = employee.HrEmployeeId,
-                HasLogin = employee.UserId != null,
+                HasLogin = employee.UserId != null
+                    || (MyHrLink.Last10(employee.ContactNumber) is { } mobile && (await MyHrLink.LoginMobilesAsync(_context, hospitalId, cancellationToken)).Contains(mobile)),
                 HasReaderId = record.WithReaderId.Contains(employee.HrEmployeeId),
                 FirstPunch = firstPunch,
                 Name = $"{employee.FirstName} {employee.LastName}".Trim(),

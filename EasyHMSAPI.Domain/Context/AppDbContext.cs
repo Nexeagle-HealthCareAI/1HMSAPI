@@ -1095,6 +1095,7 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(c => c.CreatedAt).HasColumnType("datetime2(3)");
                 entity.Property(c => c.AllowedAt).HasColumnType("datetime2(3)");
                 entity.Property(c => c.TakenDownAt).HasColumnType("datetime2(3)");
+                entity.Property(c => c.AuthorToldAt).HasColumnType("datetime2(3)");
                 entity.Property(c => c.TakenDownBy).HasMaxLength(120);
                 entity.Property(c => c.TakenDownReason).HasMaxLength(300);
             });
@@ -1120,7 +1121,7 @@ namespace EasyHMSAPI.Domain.Context
                 entity.Property(t => t.LiveDescription).HasMaxLength(1000);
                 entity.Property(t => t.LiveSourceHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
                 entity.Property(t => t.ApprovedByName).HasMaxLength(200);
-                foreach (var p in new[] { nameof(HealthArticleTranslation.MachineDraftedAt), nameof(HealthArticleTranslation.SubmittedAt), nameof(HealthArticleTranslation.UpdatedAt), nameof(HealthArticleTranslation.PublishedAt) })
+                foreach (var p in new[] { nameof(HealthArticleTranslation.MachineDraftedAt), nameof(HealthArticleTranslation.SubmittedAt), nameof(HealthArticleTranslation.UpdatedAt), nameof(HealthArticleTranslation.PublishedAt), nameof(HealthArticleTranslation.ReviewerToldAt) })
                     entity.Property(p).HasColumnType("datetime2(3)");
             });
 

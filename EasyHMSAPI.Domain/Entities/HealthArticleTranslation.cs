@@ -25,6 +25,8 @@ namespace EasyHMSAPI.Domain.Entities
         public DateTime? MachineDraftedAt { get; set; }
         public string? ReviewerNote { get; set; }
         public DateTime? SubmittedAt { get; set; }
+        // When the checking doctor was told by email that it waits for them. Null while waiting: not told yet.
+        public DateTime? ReviewerToldAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public Guid? UpdatedByContributorId { get; set; }
         public string? LiveTitle { get; set; }

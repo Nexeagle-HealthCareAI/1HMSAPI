@@ -176,6 +176,116 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.CommandHandlerTests
             Assert.That((await As(_doctor, HindiVersionRequestModel.Get)).Data!.CanEdit, Is.False, "the reviewing doctor reads, and reviews when asked");
         }
 
+        private HealthArticle TeamWritten(string slug, string type, HealthWikiContributor? reviewer)
+        {
+            var a = Article(slug, type, _writer, reviewer);
+            a.AuthorContributorId = null;
+            _context.SaveChanges();
+            return a;
+        }
+
+        private Task<HindiVersionResponseModel> Team(string action, string slug, string? title = null, string? content = null, bool replace = false, string? reason = null) =>
+            new TeamHindiVersionHandler(_context, _translator).Handle(new TeamHindiVersionRequestModel
+            { Action = action, Slug = slug, ActorName = "Priya (CMS)", Title = title, Content = content, Replace = replace, Reason = reason }, Ct);
+
+        [Test]
+        public async Task AnArticleTheTeamWrote_HasItsHindiWrittenAndPublishedByTheDoctorWhoReviewedIt()
+        {
+            TeamWritten("kidney-stones", HealthArticle.TypeMedical, _doctor);
+            var start = (await As(_doctor, HindiVersionRequestModel.Get, "kidney-stones")).Data!;
+            Assert.That((start.CanEdit, start.PublishesDirectly, start.CanSubmit), Is.EqualTo((true, true, false)), "nobody else can write it");
+
+            var drafted = (await As(_doctor, HindiVersionRequestModel.MachineDraft, "kidney-stones")).Data!;
+            Assert.That((drafted.Status, drafted.CanSubmit), Is.EqualTo(("DRAFT", true)));
+            var live = (await As(_doctor, HindiVersionRequestModel.Submit, "kidney-stones")).Data!;
+            Assert.That((live.Status, live.Live, live.ApprovedByName), Is.EqualTo(("PUBLISHED", true, "Dr. Meera Nair")));
+            Assert.That(await PublicHindi("kidney-stones"), Is.Not.Null);
+            Assert.That((await As(_writer, HindiVersionRequestModel.Get, "kidney-stones")).StatusCode, Is.EqualTo(404), "still only the article's people");
+        }
+
+        [Test]
+        public async Task TheTeam_WritesAMedicalArticlesHindi_AndItsDoctorCorrectsAndPublishesIt()
+        {
+            TeamWritten("kidney-stones", HealthArticle.TypeMedical, _doctor);
+            var start = (await Team(TeamHindiVersionRequestModel.Get, "kidney-stones")).Data!;
+            Assert.That((start.Status, start.CanEdit, start.PublishesDirectly, start.ReviewerName), Is.EqualTo(("NONE", true, false, "Dr. Meera Nair")));
+
+            await Team(TeamHindiVersionRequestModel.MachineDraft, "kidney-stones");
+            Assert.That((await Team(TeamHindiVersionRequestModel.Save, "kidney-stones", title: "गुर्दे की पथरी", content: "सरल जानकारी।")).Data!.CanSubmit, Is.True);
+            var sent = (await Team(TeamHindiVersionRequestModel.Submit, "kidney-stones")).Data!;
+            Assert.That((sent.Status, sent.Live, sent.CanEdit), Is.EqualTo(("IN_REVIEW", false, false)), "a medical article's Hindi is never put live by the team");
+            Assert.That((await Team(TeamHindiVersionRequestModel.Save, "kidney-stones", title: "x", content: "y")).StatusCode, Is.EqualTo(409));
+            Assert.That(await PublicHindi("kidney-stones"), Is.Null);
+
+            Assert.That((await As(_doctor, HindiVersionRequestModel.Waiting)).Waiting!.Single().Slug, Is.EqualTo("kidney-stones"));
+            var mine = (await As(_doctor, HindiVersionRequestModel.Get, "kidney-stones")).Data!;
+            Assert.That((mine.CanReview, mine.CanEdit, mine.CanSubmit), Is.EqualTo((true, true, true)), "the doctor may approve it as it is, or correct it first");
+            await As(_doctor, HindiVersionRequestModel.Save, "kidney-stones", title: "गुर्दे की पथरी", content: "सही जानकारी।");
+            var live = (await As(_doctor, HindiVersionRequestModel.Submit, "kidney-stones")).Data!;
+            Assert.That((live.Status, live.Live), Is.EqualTo(("PUBLISHED", true)));
+            Assert.That((await PublicHindi("kidney-stones"))!.Content, Is.EqualTo("सही जानकारी।"));
+        }
+
+        [Test]
+        public async Task TheTeam_PublishesASectorUpdatesHindiItself_AndCannotWhenAMedicalArticleHasNoDoctor()
+        {
+            TeamWritten("abha-news", HealthArticle.TypeSectorUpdate, null);
+            await Team(TeamHindiVersionRequestModel.Save, "abha-news", title: "आभा", content: "English only for now.");
+            Assert.That((await Team(TeamHindiVersionRequestModel.Submit, "abha-news")).StatusCode, Is.EqualTo(400));
+            await Team(TeamHindiVersionRequestModel.Save, "abha-news", title: "आभा", content: "नई जानकारी।");
+            var live = (await Team(TeamHindiVersionRequestModel.Submit, "abha-news")).Data!;
+            Assert.That((live.Status, live.Live, live.ApprovedByName, live.CanTakeDown), Is.EqualTo(("PUBLISHED", true, "Priya (CMS)", true)));
+
+            TeamWritten("no-doctor", HealthArticle.TypeMedical, null);
+            await Team(TeamHindiVersionRequestModel.Save, "no-doctor", title: "शीर्षक", content: "पाठ।");
+            var stuck = await Team(TeamHindiVersionRequestModel.Submit, "no-doctor");
+            Assert.That(stuck.StatusCode, Is.EqualTo(409));
+            Assert.That(_context.HealthArticleTranslations.Single(t => t.Title == "शीर्षक").Status, Is.EqualTo("DRAFT"), "the text is kept");
+        }
+
+        [Test]
+        public async Task TheTeam_TakesALiveHindiVersionDown_WithAReason_AndTheTextIsKeptToCorrect()
+        {
+            await As(_writer, HindiVersionRequestModel.Save, "abdm-explained", title: "एबीडीएम", content: "गलत पाठ।");
+            await As(_writer, HindiVersionRequestModel.Submit, "abdm-explained");
+            Assert.That((await Team(TeamHindiVersionRequestModel.TakeDown, "abdm-explained", reason: " ")).StatusCode, Is.EqualTo(400));
+
+            var down = (await Team(TeamHindiVersionRequestModel.TakeDown, "abdm-explained", reason: "दवा की खुराक गलत लिखी है")).Data!;
+            Assert.That((down.Status, down.Live, down.CanTakeDown, down.Hindi!.Content), Is.EqualTo(("DRAFT", false, false, "गलत पाठ।")));
+            Assert.That(await PublicHindi("abdm-explained"), Is.Null, "readers are back on the English");
+            Assert.That((await Team(TeamHindiVersionRequestModel.TakeDown, "abdm-explained", reason: "again")).StatusCode, Is.EqualTo(409));
+
+            var author = (await As(_writer, HindiVersionRequestModel.Get, "abdm-explained")).Data!;
+            Assert.That(author.ReviewerNote, Does.Contain("दवा की खुराक गलत लिखी है"), "the author sees why");
+            Assert.That(_context.HealthWikiAudits.Any(a => a.Action == "HINDI_TAKEN_DOWN" && a.ActorName == "Priya (CMS)"), Is.True);
+        }
+
+        [Test]
+        public async Task TheText_IsTranslatedWithTheTitlesWords_AndTheInstructionsAskForOneTermAndLakhs()
+        {
+            var seen = new System.Collections.Generic.List<string?>();
+            var translator = new TitleAwareTranslator(seen);
+            var draft = await HindiVersionSteps.MachineDraftAsync(translator, _medical, Ct);
+            Assert.That(draft!.Title, Is.EqualTo("शीर्षक"));
+            Assert.That(seen, Is.EqualTo(new string?[] { null, "शीर्षक", "शीर्षक" }), "the summary and the text are told how the title was put");
+
+            var rules = GroqHealthWikiTranslator.Instructions(true, "गुर्दे की पथरी");
+            Assert.That(rules, Does.Contain("use that same word every time").And.Contain("2 million = 20 लाख").And.Contain("Never write मिलियन").And.Contain("«गुर्दे की पथरी»").And.Contain("Markdown"));
+            Assert.That(GroqHealthWikiTranslator.Instructions(false, null), Does.Not.Contain("«").And.Not.Contain("Markdown"));
+        }
+
+        private sealed class TitleAwareTranslator : IHealthWikiTranslator
+        {
+            private readonly System.Collections.Generic.List<string?> _seen;
+            public TitleAwareTranslator(System.Collections.Generic.List<string?> seen) => _seen = seen;
+            public Task<string?> ToHindiAsync(string text, bool markdown, CancellationToken ct) => ToHindiAsync(text, markdown, null, ct);
+            public Task<string?> ToHindiAsync(string text, bool markdown, string? titleInHindi, CancellationToken ct)
+            {
+                _seen.Add(titleInHindi);
+                return Task.FromResult<string?>(titleInHindi == null ? "शीर्षक" : "पाठ");
+            }
+        }
+
         [Test]
         public void LongMarkdown_IsCutAtBlankLines_IntoPiecesThatFit()
         {

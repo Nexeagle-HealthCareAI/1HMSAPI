@@ -64,6 +64,14 @@ namespace EasyHMSAPI.Application.Common
             return true;
         }
 
+        /// <summary>
+        /// Mobile numbers that sign in at this hospital. A record with one of them has a login even before the two are
+        /// linked, which happens the first time the person opens their page.
+        /// </summary>
+        public static async Task<HashSet<string>> LoginMobilesAsync(AppDbContext context, Guid hospitalId, CancellationToken ct) =>
+            (await context.HospitalUsers.Where(h => h.HospitalID == hospitalId).Select(h => h.User.MobileNumber).ToListAsync(ct))
+                .Select(Last10).OfType<string>().ToHashSet();
+
         public static string? Last10(string? phone)
         {
             if (string.IsNullOrWhiteSpace(phone)) return null;

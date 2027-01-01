@@ -34,5 +34,7 @@ namespace EasyHMSAPI.Application.Services
 
         public static string? ConfirmLink(string? doctorDekho, string token) => HealthWikiLinks.Join(doctorDekho, $"writers/follow/confirm?t={Uri.EscapeDataString(token)}");
         public static string? StopLink(string? doctorDekho, string token) => HealthWikiLinks.Join(doctorDekho, $"writers/follow/stop?t={Uri.EscapeDataString(token)}");
+        /// <summary>Where a mail program posts to stop the emails without opening a page (the List-Unsubscribe header).</summary>
+        public static string? OneClickStopLink(string? doctorDekho, string token) => HealthWikiLinks.Join(doctorDekho, $"api/public/health-wiki/follow/stop?t={Uri.EscapeDataString(token)}");
     }
 }
