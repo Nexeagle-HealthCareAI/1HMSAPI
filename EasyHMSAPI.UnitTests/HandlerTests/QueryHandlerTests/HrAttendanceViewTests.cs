@@ -562,5 +562,24 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.QueryHandlerTests
             var far = WithMobile("Far", "7856855905", Guid.NewGuid());
             Assert.That((await GiveLogins(HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_employees"), far)).Results, Is.Empty);
         }
+
+        [Test]
+        public async Task SameMobileAsALogin_CountsAsHavingOne_BeforeTheyAreLinked()
+        {
+            var caller = HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_employees");
+            var fahim = WithMobile("Fahim", "8002890676");
+            var ajmeri = WithMobile("Ajmeri", "7856855904");
+            var login = HrAuthSeed.SeedMember(_context, _hospital);
+            var user = _context.Users.Find(login);
+            if (user == null) _context.Users.Add(new User { UserID = login, MobileNumber = "+918002890676", UserStatusId = 1 });
+            else user.MobileNumber = "+918002890676";
+            _context.SaveChanges();
+
+            var list = await new GetHrEmployeesHandler(_context).Handle(new GetHrEmployeesRequestModel { HospitalId = _hospital, LoggedInUserId = caller, PageNumber = 1, PageSize = 50 }, CancellationToken.None);
+            Assert.That(list.Employees.Single(e => e.HrEmployeeId == fahim.HrEmployeeId).HasLogin, Is.True);
+            Assert.That(list.Employees.Single(e => e.HrEmployeeId == ajmeri.HrEmployeeId).HasLogin, Is.False);
+            Assert.That((await Person(fahim)).HasLogin, Is.True);
+            Assert.That(fahim.UserId, Is.Null); // looking does not link
+        }
     }
 }

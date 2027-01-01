@@ -92,8 +92,10 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
 
             // Pay is shown only to those allowed to see salaries (and the Admin doctor).
             var showSalary = await HrSalaryVisibility.CanSeeAsync(_context, request.LoggedInUserId, request.HospitalId, cancellationToken);
+            var loginMobiles = await MyHrLink.LoginMobilesAsync(_context, request.HospitalId, cancellationToken);
             foreach (var row in employees)
             {
+                if (!row.HasLogin && MyHrLink.Last10(row.ContactNumber) is { } mobile) row.HasLogin = loginMobiles.Contains(mobile);
                 if (!showSalary) row.MonthlyGross = null;
                 row.PanNumber = HrMasking.Mask(row.PanNumber);
                 row.BankAccountNumber = HrMasking.Mask(row.BankAccountNumber);
