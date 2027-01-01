@@ -113,6 +113,52 @@ namespace EasyHMSAPI.Api.Controllers
             }
         }
 
+        public class HindiBody
+        {
+            public string? Title { get; set; }
+            public string? Description { get; set; }
+            public string? Content { get; set; }
+            public bool Replace { get; set; }
+            public string? Reason { get; set; }
+        }
+
+        // An article's Hindi version for the team: the English beside the working copy, where it stands, and what the team may do.
+        [HttpGet("articles/{slug}/hindi")]
+        public Task<IActionResult> HindiGet(string slug) => Hindi(new TeamHindiVersionRequestModel { Slug = slug });
+
+        // Saves the working copy { title, description, content }. Readers keep the live version until a new one is approved.
+        [HttpPut("articles/{slug}/hindi")]
+        public Task<IActionResult> HindiSave(string slug, [FromBody] HindiBody body) => Hindi(new TeamHindiVersionRequestModel
+        { Action = TeamHindiVersionRequestModel.Save, Slug = slug, ActorName = Actor(), Title = body?.Title, Description = body?.Description, Content = body?.Content });
+
+        // draft { replace }: an automatic translation fills the working copy. submit: publish a sector update's Hindi, or send a medical
+        // article's to its doctor. take-down { reason }: readers go back to the English; the text is kept as the working copy.
+        [HttpPost("articles/{slug}/hindi/{what}")]
+        public Task<IActionResult> HindiAction(string slug, string what, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] HindiBody? body) =>
+            Hindi(new TeamHindiVersionRequestModel
+            {
+                Slug = slug, ActorName = Actor(), Replace = body?.Replace ?? false, Reason = body?.Reason,
+                Action = what switch
+                {
+                    "draft" => TeamHindiVersionRequestModel.MachineDraft, "submit" => TeamHindiVersionRequestModel.Submit,
+                    "take-down" => TeamHindiVersionRequestModel.TakeDown, _ => "UNKNOWN",
+                },
+            });
+
+        private async Task<IActionResult> Hindi(TeamHindiVersionRequestModel request)
+        {
+            try
+            {
+                var res = await _mediator.Send(request);
+                return res.Success ? Ok(res.Data) : StatusCode(res.StatusCode, new { message = res.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error with a Hindi version ({Action})", request.Action);
+                return StatusCode(500, new { message = "An error occurred. Try again." });
+            }
+        }
+
         [HttpGet("contributors")]
         public async Task<IActionResult> Contributors([FromQuery] string? status, [FromQuery] string? type)
         {

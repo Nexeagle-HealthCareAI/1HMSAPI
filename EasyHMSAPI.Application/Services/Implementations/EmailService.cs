@@ -70,7 +70,12 @@ namespace EasyHMSAPI.Application.Services.Implementations
             }
         }
 
-        public async Task<bool> SendInvitationEmailAsync(string recipientEmail, string subject, string htmlBody)
+        public Task<bool> SendInvitationEmailAsync(string recipientEmail, string subject, string htmlBody) => SendHtmlAsync(recipientEmail, subject, htmlBody, null);
+
+        public Task<bool> SendSubscribedEmailAsync(string recipientEmail, string subject, string htmlBody, string oneClickStopUrl) =>
+            SendHtmlAsync(recipientEmail, subject, htmlBody, oneClickStopUrl);
+
+        private async Task<bool> SendHtmlAsync(string recipientEmail, string subject, string htmlBody, string? oneClickStopUrl)
         {
             try
             {
@@ -78,6 +83,11 @@ namespace EasyHMSAPI.Application.Services.Implementations
                 email.From.Add(MailboxAddress.Parse(_senderEmail));
                 email.To.Add(MailboxAddress.Parse(recipientEmail));
                 email.Subject = subject;
+                if (Uri.TryCreate(oneClickStopUrl, UriKind.Absolute, out var stop) && stop.Scheme == Uri.UriSchemeHttps)
+                {
+                    email.Headers.Add("List-Unsubscribe", $"<{stop.AbsoluteUri}>");
+                    email.Headers.Add("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+                }
 
                 var builder = new BodyBuilder { HtmlBody = htmlBody };
                 email.Body = builder.ToMessageBody();

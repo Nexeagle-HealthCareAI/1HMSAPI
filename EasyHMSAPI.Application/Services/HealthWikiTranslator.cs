@@ -48,6 +48,9 @@ namespace EasyHMSAPI.Application.Services
     {
         /// <summary>The text in Hindi, or null when it could not be translated. Never the English back, and never an invented stand-in.</summary>
         Task<string?> ToHindiAsync(string text, bool markdown, CancellationToken ct);
+
+        /// <summary>The same, for a part of an article whose title is already in Hindi, so the part uses the title's words.</summary>
+        Task<string?> ToHindiAsync(string text, bool markdown, string? titleInHindi, CancellationToken ct) => ToHindiAsync(text, markdown, ct);
     }
 
     /// <summary>
@@ -59,12 +62,21 @@ namespace EasyHMSAPI.Application.Services
         private const string Rules =
             "You translate health articles from English into Hindi for readers in India. Write in Devanagari script, in simple everyday Hindi "
             + "that a patient with school education understands; prefer common words over formal Sanskritised ones. Translate faithfully: do not add, "
-            + "remove, soften or strengthen anything, and never add advice of your own. Keep every number, dose, unit and date exactly. Keep the "
-            + "names of medicines, tests and diseases accurate; where a Hindi reader would know the English term better, keep the English term in "
-            + "brackets after the Hindi the first time. Output only the translation, with no note before or after it.";
+            + "remove, soften or strengthen anything, and never add advice of your own.\n"
+            + "One name for one thing: choose the Hindi word for each disease, organ, test and medicine once and use that same word every time, "
+            + "in the title, the headings and the text. Do not switch between a Hindi word, a transliteration and the English word for the same thing.\n"
+            + "No English left in the text: write every word in Devanagari, including a phrase inside quotation marks and the first words of a "
+            + "sentence or heading. Where a reader may know the English term better, give it once, in brackets, right after the Hindi the first "
+            + "time only. Short forms such as BP, MRI, ABDM and the brand name of a medicine stay as they are.\n"
+            + "Numbers: keep every number, dose, unit and date exactly. Large counts are the one exception and are written the Indian way, with the "
+            + "figure worked out correctly: 100 thousand = 1 लाख, 1 million = 10 लाख, 2 million = 20 लाख, 10 million = 1 करोड़, 1 billion = 100 करोड़. "
+            + "Never write मिलियन or बिलियन.\n"
+            + "Output only the translation, with no note before or after it.";
         private const string MarkdownRule =
             " The text is Markdown. Keep all Markdown exactly as it is: headings (#), lists, **bold**, tables (|), blank lines, and the "
             + "addresses inside links and images, which must not be translated or changed. Translate only the words a reader sees.";
+        private const string TitleRule =
+            " This text belongs to an article whose title you have already translated as: «{0}». Use the same Hindi words for the same things.";
 
         private readonly HttpClient _http;
         private readonly string? _apiKey;
@@ -81,7 +93,9 @@ namespace EasyHMSAPI.Application.Services
             _http.Timeout = TimeSpan.FromSeconds(60);
         }
 
-        public async Task<string?> ToHindiAsync(string text, bool markdown, CancellationToken ct)
+        public Task<string?> ToHindiAsync(string text, bool markdown, CancellationToken ct) => ToHindiAsync(text, markdown, null, ct);
+
+        public async Task<string?> ToHindiAsync(string text, bool markdown, string? titleInHindi, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(text)) return text;
             if (string.IsNullOrWhiteSpace(_apiKey) || _apiKey == "gsk_dummy" || _apiKey.StartsWith("<", StringComparison.Ordinal)) return null;
@@ -89,14 +103,19 @@ namespace EasyHMSAPI.Application.Services
             var result = new List<string>();
             foreach (var piece in markdown ? HealthArticleTranslations.Pieces(text) : new List<string> { text })
             {
-                var translated = await OnePieceAsync(piece, markdown, ct);
+                var translated = await OnePieceAsync(piece, markdown, titleInHindi, ct);
                 if (translated == null) return null;
                 result.Add(translated);
             }
             return string.Join("\n\n", result);
         }
 
-        private async Task<string?> OnePieceAsync(string piece, bool markdown, CancellationToken ct)
+        /// <summary>What the model is told before the text: the rules, and the title's Hindi when the text is part of an article.</summary>
+        public static string Instructions(bool markdown, string? titleInHindi) =>
+            Rules + (markdown ? MarkdownRule : string.Empty)
+            + (string.IsNullOrWhiteSpace(titleInHindi) ? string.Empty : string.Format(TitleRule, titleInHindi.Replace('«', ' ').Replace('»', ' ').Trim()));
+
+        private async Task<string?> OnePieceAsync(string piece, bool markdown, string? titleInHindi, CancellationToken ct)
         {
             try
             {
@@ -108,7 +127,7 @@ namespace EasyHMSAPI.Application.Services
                     temperature = 0.2,
                     messages = new object[]
                     {
-                        new { role = "system", content = Rules + (markdown ? MarkdownRule : string.Empty) },
+                        new { role = "system", content = Instructions(markdown, titleInHindi) },
                         new { role = "user", content = piece },
                     },
                 }), Encoding.UTF8, "application/json");

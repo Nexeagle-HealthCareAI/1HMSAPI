@@ -226,10 +226,10 @@ namespace EasyHMSAPI.Application.Handlers.CommandHandlers
                 foreach (var f in perReader)
                 {
                     if (ct.IsCancellationRequested) return result;
-                    var (subject, body) = HealthWikiEmail.NewArticle(names[f.ContributorId], article.Title, article.Description, url,
-                        HealthWikiFollowing.StopLink(baseUrl, HealthWikiFollowing.Token(f.FollowerId, secret))!);
+                    var token = HealthWikiFollowing.Token(f.FollowerId, secret);
+                    var (subject, body) = HealthWikiEmail.NewArticle(names[f.ContributorId], article.Title, article.Description, url, HealthWikiFollowing.StopLink(baseUrl, token)!);
                     bool sent;
-                    try { sent = await _email.SendInvitationEmailAsync(f.Email, subject, body); }
+                    try { sent = await _email.SendSubscribedEmailAsync(f.Email, subject, body, HealthWikiFollowing.OneClickStopLink(baseUrl, token)!); }
                     catch (Exception ex) { _logger.LogWarning(ex, "A follower email for {Slug} failed", article.Slug); sent = false; }
                     if (sent) result.Sent++; else result.NotSent++;
                 }
