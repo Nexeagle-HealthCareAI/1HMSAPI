@@ -1,3 +1,4 @@
+using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Api.Common;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
@@ -78,6 +79,39 @@ namespace EasyHMSAPI.Api.Controllers
         }
 
         private string Actor() => Request.Headers["X-Actor"].ToString();
+
+        // Readers' comments on every article. ?filter=waiting (held or newly reported, the default) | all | taken-down. { waiting, comments }.
+        [HttpGet("reader-comments")]
+        public Task<IActionResult> ReaderComments([FromQuery] string? filter) => ReaderComment(new TeamReaderCommentsRequestModel { Filter = filter });
+
+        // allow: show a comment the words check held. seen: its reports have been looked at. take-down { reason }: readers no longer
+        // see the comment or reply; the row and the reason are kept. put-back: undo a take-down. Answers the whole comment.
+        [HttpPost("reader-comments/{id:guid}/{what}")]
+        public Task<IActionResult> ReaderCommentAction(Guid id, string what, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReasonBody? body) =>
+            ReaderComment(new TeamReaderCommentsRequestModel
+            {
+                CommentId = id, Reason = body?.Reason, ActorName = Actor(),
+                Action = what switch
+                {
+                    "allow" => TeamReaderCommentsRequestModel.Allow, "seen" => TeamReaderCommentsRequestModel.Seen,
+                    "take-down" => TeamReaderCommentsRequestModel.TakeDown, "put-back" => TeamReaderCommentsRequestModel.PutBack, _ => "UNKNOWN",
+                },
+            });
+
+        private async Task<IActionResult> ReaderComment(TeamReaderCommentsRequestModel request)
+        {
+            try
+            {
+                var res = await _mediator.Send(request);
+                if (!res.Success) return StatusCode(res.StatusCode, new { message = res.Message });
+                return request.Action == TeamReaderCommentsRequestModel.List ? Ok(res.Data) : Ok(res.Comment);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error with readers' comments ({Action})", request.Action);
+                return StatusCode(500, new { message = "An error occurred. Try again." });
+            }
+        }
 
         [HttpGet("contributors")]
         public async Task<IActionResult> Contributors([FromQuery] string? status, [FromQuery] string? type)

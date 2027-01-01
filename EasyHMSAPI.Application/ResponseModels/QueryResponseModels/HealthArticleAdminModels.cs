@@ -97,5 +97,7 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
     {
         public int PendingContributors { get; set; }
         public int OpenTopics { get; set; }
+        // Readers' comments held by the words check or newly reported.
+        public int WaitingReaderComments { get; set; }
     }
 }
