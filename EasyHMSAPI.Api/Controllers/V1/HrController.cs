@@ -308,6 +308,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
 
         /// <summary>The caller's own HR page: leave left, their requests, the month's attendance and the coming week's duties.</summary>
         [HttpGet("me")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin]
         public async Task<ActionResult<GetMyHrResponseModel>> GetMyHr([FromQuery] Guid hospitalId, [FromQuery] int? year = null, [FromQuery] int? month = null)
         {
             var result = await _mediator.Send(new GetMyHrRequestModel
@@ -322,6 +323,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
 
         /// <summary>Apply for one's own leave. It goes to an HR manager, an HR manager's goes to the Admin doctor, and the Admin doctor's is recorded.</summary>
         [HttpPost("me/leave-requests")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin]
         public async Task<ActionResult<ApplyHrLeaveResponseModel>> ApplyMyLeave([FromBody] ApplyHrLeaveRequestModel request)
         {
             request.CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
@@ -334,6 +336,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
 
         /// <summary>Withdraw one's own leave request while it is still waiting.</summary>
         [HttpPost("me/leave-requests/{leaveId:guid}/cancel")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin]
         public async Task<ActionResult<SimpleHrResponseModel>> CancelMyLeave(Guid leaveId)
         {
             var result = await _mediator.Send(new CancelMyHrLeaveRequestModel
@@ -534,6 +537,33 @@ namespace EasyHMSAPI.Api.Controllers.V1
         [RequiresPermission("hr.view_dashboard", "hr.manage_attendance", "hr.manage_employees")]
         public async Task<ActionResult<GetAttendanceToFixResponseModel>> GetAttendanceToFix([FromQuery] Guid hospitalId, [FromQuery] int year, [FromQuery] int month)
             => Ok(await _mediator.Send(new GetAttendanceToFixRequestModel { HospitalId = hospitalId, Year = year, Month = month }));
+
+        /// <summary>Gives staff a login that opens only their own leave and attendance.</summary>
+        [HttpPost("staff-logins")]
+        [RequiresPermission("hr.manage_employees")]
+        public async Task<ActionResult<GiveStaffLoginsResponseModel>> GiveStaffLogins([FromBody] GiveStaffLoginsRequestModel request)
+        {
+            request.CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty;
+            var result = await _mediator.Send(request);
+            if (result.Forbidden) return StatusCode(403, result);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        /// <summary>One person's leave and attendance for a month, for HR.</summary>
+        [HttpGet("employees/{employeeId:guid}/leave-and-attendance")]
+        [RequiresPermission("hr.view_dashboard", "hr.manage_attendance", "hr.manage_employees", "hr.manage_leaves")]
+        public async Task<ActionResult<GetMyHrResponseModel>> GetStaffHr(Guid employeeId, [FromQuery] Guid hospitalId, [FromQuery] int? year = null, [FromQuery] int? month = null)
+        {
+            var result = await _mediator.Send(new GetStaffHrRequestModel
+            {
+                HospitalId = hospitalId,
+                HrEmployeeId = employeeId,
+                Year = year,
+                Month = month,
+                CallerUserId = UserContextHelper.GetUserId(User) ?? Guid.Empty,
+            });
+            return result.Success ? Ok(result) : NotFound(result);
+        }
 
         [HttpGet("weekly-offs")]
         [RequiresPermission("hr.view_dashboard", "hr.manage_attendance", "hr.manage_employees")]

@@ -51,6 +51,13 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public List<HrLeaveRequestDto> Requests { get; set; } = new();
         public List<MyAttendanceDayDto> Days { get; set; } = new();
         public List<MyDutyDto> Duties { get; set; } = new();
+        /// <summary>The caller's sign-in mobile, shown when no staff record matches it so HR can add them with it.</summary>
+        public string? LoginMobile { get; set; }
+        /// <summary>Whether this person can sign in to 1HMS and open their own page.</summary>
+        public bool HasLogin { get; set; }
+        public bool HasReaderId { get; set; }
+        /// <summary>The first day with a punch; empty days before it say nothing about the person.</summary>
+        public DateOnly? FirstPunch { get; set; }
     }
 
     public class MyLeaveBalanceDto
@@ -62,8 +69,8 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
     }
 
     /// <summary>
-    /// One day of the attendance calendar. Status: PRESENT, LATE, HALF_DAY, ABSENT, ON_LEAVE, MISSED_PUNCH,
-    /// WEEKLY_OFF, HOLIDAY, or NONE for a working day with nothing recorded (a future day, or no punch yet).
+    /// One day of the attendance calendar. Status: PRESENT, LATE, HALF_DAY, ABSENT, ON_LEAVE, MISSED_PUNCH (in but no out),
+    /// NO_PUNCH (a finished working day with nothing recorded), WEEKLY_OFF, HOLIDAY, or NONE for a working day with nothing recorded (a future day, or no punch yet).
     /// </summary>
     public class MyAttendanceDayDto
     {
@@ -73,6 +80,12 @@ namespace EasyHMSAPI.Application.ResponseModels.QueryResponseModels
         public DateTime? PunchOut { get; set; }
         public decimal? Hours { get; set; }
         public string? Note { get; set; }
+        /// <summary>Every time the reader saw the person that date, corrected or not.</summary>
+        public List<DateTime> Punches { get; set; } = new();
+        public DateTime? ShiftStart { get; set; }
+        public DateTime? ShiftEnd { get; set; }
+        public bool CorrectedByHr { get; set; }
+        public bool LeaveWaiting { get; set; }
     }
 
     public class MyDutyDto

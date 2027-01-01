@@ -6,6 +6,7 @@ using EasyHMSAPI.Application.Handlers.CommandHandlers;
 using EasyHMSAPI.Application.Handlers.QueryHandlers;
 using EasyHMSAPI.Application.RequestModels.CommandRequestModels;
 using EasyHMSAPI.Application.RequestModels.QueryRequestModels;
+using EasyHMSAPI.Application.ResponseModels.CommandResponseModels;
 using EasyHMSAPI.Application.ResponseModels.QueryResponseModels;
 using EasyHMSAPI.Application.Services;
 using EasyHMSAPI.Domain.Context;
@@ -382,10 +383,12 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.QueryHandlerTests
         }
 
         [Test]
-        public async Task PayrollCheck_PlannedOnAPaidOff_IsNotCalledUnpaid()
+        public async Task PayrollCheck_MissedDutyOnAPaidHoliday_IsNotCalledUnpaid()
         {
-            var e = Staff("Arif"); Salary(e); Worked(e, 1, 26); Worked(e, 28, 31);
-            foreach (var d in Enumerable.Range(21, 7)) Duty(e, new DateOnly(2026, 12, d), "09:00", "17:00");
+            var e = Staff("Arif"); Salary(e); Worked(e, 1, 24); Worked(e, 26, 31);
+            _context.Add(new HrHoliday { HospitalId = _hospital, HolidayDate = new DateOnly(2026, 12, 25), Name = "Christmas" });
+            _context.SaveChanges();
+            Duty(e, new DateOnly(2026, 12, 25), "09:00", "17:00");
             Assert.That((await Check(await RunPayroll(), Manager())).Unpaid, Is.Empty);
         }
 
@@ -397,6 +400,167 @@ namespace EasyHMSAPI.UnitTests.HandlerTests.QueryHandlerTests
             var c = await Check(run, HrAuthSeed.SeedMember(_context, Guid.NewGuid(), "hr.manage_payroll"));
             Assert.That(c.Success, Is.False);
             Assert.That(c.NotRecorded, Is.Empty);
+        }
+
+        // ── One person ──
+
+        private Task<GetMyHrResponseModel> Person(HrEmployee e, Guid? hospital = null, params string[] keys) =>
+            new GetStaffHrHandler(_context).Handle(new GetStaffHrRequestModel
+            {
+                HospitalId = hospital ?? _hospital, HrEmployeeId = e.HrEmployeeId, Year = 2026, Month = 12, Now = Now,
+                CallerUserId = HrAuthSeed.SeedMember(_context, _hospital, keys.Length > 0 ? keys : new[] { "hr.manage_leaves" }),
+            }, CancellationToken.None);
+
+        [Test]
+        public async Task Person_ShowsMissedPunches_LeaveAndDaysOff()
+        {
+            var e = Staff("Arif");
+            Punched(e, new DateOnly(2026, 12, 21), "09:00", "17:00");
+            Punched(e, new DateOnly(2026, 12, 22), "09:00"); // no out
+            Leave(e, new DateOnly(2026, 12, 24), "PENDING");
+            Punched(e, new DateOnly(2026, 12, 25), null, status: "ON_LEAVE", source: "MANUAL_OVERRIDE");
+            var p = await Person(e);
+            string On(int d) => p.Days[d - 1].Status;
+            Assert.Multiple(() =>
+            {
+                Assert.That(p.Days, Has.Count.EqualTo(31));
+                Assert.That(On(18), Is.EqualTo("NONE")); // before the first punch
+                Assert.That(On(20), Is.EqualTo("WEEKLY_OFF"));
+                Assert.That(On(21), Is.EqualTo("PRESENT"));
+                Assert.That(On(22), Is.EqualTo("MISSED_PUNCH"));
+                Assert.That(On(23), Is.EqualTo("NO_PUNCH"));
+                Assert.That(p.Days[23].LeaveWaiting, Is.True);
+                Assert.That(On(25), Is.EqualTo("ON_LEAVE"));
+                Assert.That(On(31), Is.EqualTo("NONE")); // today is not over
+                Assert.That(p.FirstPunch, Is.EqualTo(new DateOnly(2026, 12, 21)));
+                Assert.That(p.HasLogin, Is.False);
+                Assert.That(p.Balances.Single(b => b.LeaveType == "CASUAL").Pending, Is.EqualTo(1m));
+            });
+        }
+
+        [Test]
+        public async Task Person_ListsEveryReaderPunch_AndOnlyTheirOwn()
+        {
+            var e = Staff("Fahim"); var other = Staff("Other");
+            Punched(other, Wed, "09:00", "17:00");
+            foreach (var (who, t) in new[] { (e, "14:06"), (e, "14:16"), (other, "09:00") })
+                _context.Add(new HrBiometricPunch { HospitalId = _hospital, HrBiometricDeviceId = Guid.NewGuid(), DeviceUserId = "1", HrEmployeeId = who.HrEmployeeId, PunchTime = Wed.ToDateTime(TimeOnly.Parse(t)) });
+            _context.SaveChanges();
+            var p = await Person(e);
+            Assert.That(p.Days[29].Punches.Select(x => x.ToString("HH:mm")), Is.EqualTo(new[] { "14:06", "14:16" }));
+            Assert.That(p.Days[29].PunchIn, Is.Null);
+        }
+
+        [Test]
+        public async Task Person_DutyPlanDecidesDaysOff()
+        {
+            var e = Staff("Gopal");
+            Punched(e, new DateOnly(2026, 12, 21), "09:00", "17:00");
+            Duty(e, new DateOnly(2026, 12, 21), "09:00", "17:00");
+            Duty(e, new DateOnly(2026, 12, 27), "09:00", "17:00"); // a Sunday on duty, missed
+            var p = await Person(e);
+            Assert.That(p.Days[22].Status, Is.EqualTo("WEEKLY_OFF"));
+            Assert.That(p.Days[26].Status, Is.EqualTo("NO_PUNCH"));
+        }
+
+        [Test]
+        public async Task Person_ReasonForLeave_OnlyForPeopleWhoHandleLeaveOrStaff()
+        {
+            var e = Staff("Kavita");
+            Leave(e, Today, "PENDING");
+            Assert.That((await Person(e)).Requests.Single().Reason, Is.EqualTo("x"));
+            Assert.That((await Person(e, null, "hr.view_dashboard")).Requests.Single().Reason, Is.Empty);
+        }
+
+        [Test]
+        public async Task Person_AtAnotherHospital_IsNotFound()
+        {
+            var e = Staff("Far", Guid.NewGuid());
+            Assert.That((await Person(e)).Success, Is.False);
+        }
+
+        // ── Payroll and the duty plan ──
+
+        [Test]
+        public async Task Payroll_PaysTheFreeDayInThePlan_InPlaceOfTheWeeklyOff()
+        {
+            var e = Staff("Gopal"); Salary(e);
+            // 21 to 27 Dec planned: on duty Sunday 27, free Wednesday 23. Everything else worked as usual, Sundays off.
+            foreach (var d in new[] { 21, 22, 24, 25, 26, 27 }) Duty(e, new DateOnly(2026, 12, d), "09:00", "17:00");
+            foreach (var d in Enumerable.Range(1, 31).Where(d => d != 23 && (d == 27 || new DateOnly(2026, 12, d).DayOfWeek != DayOfWeek.Sunday)))
+                Punched(e, new DateOnly(2026, 12, d), "09:00", "17:00");
+            var run = await RunPayroll();
+            Assert.That(_context.HrPayslip.Single().PayableDays, Is.EqualTo(31m));
+            var c = await Check(run, Manager());
+            Assert.That(c.OutOfDate, Is.False);
+            Assert.That(c.Unpaid, Is.Empty);
+        }
+
+        [Test]
+        public async Task Payroll_SecondFreeDayInThePlan_AndMissedSundayDuty_AreUnpaid()
+        {
+            var e = Staff("Gopal"); Salary(e);
+            foreach (var d in new[] { 21, 24, 25, 26, 27 }) Duty(e, new DateOnly(2026, 12, d), "09:00", "17:00"); // free 22 and 23
+            foreach (var d in Enumerable.Range(1, 31).Where(d => d is not (22 or 23 or 27) && new DateOnly(2026, 12, d).DayOfWeek != DayOfWeek.Sunday))
+                Punched(e, new DateOnly(2026, 12, d), "09:00", "17:00");
+            var run = await RunPayroll();
+            Assert.That(_context.HrPayslip.Single().PayableDays, Is.EqualTo(29m)); // 23 (second free day) and 27 (missed duty)
+            var c = await Check(run, Manager());
+            Assert.That(c.Unpaid.Single().Dates.Single().Day, Is.EqualTo(27));
+            Assert.That(c.OutOfDate, Is.False);
+        }
+
+        // ── Staff logins ──
+
+        private Task<GiveStaffLoginsResponseModel> GiveLogins(Guid caller, params HrEmployee[] who) =>
+            new GiveStaffLoginsHandler(_context).Handle(new GiveStaffLoginsRequestModel { HospitalId = _hospital, CallerUserId = caller, EmployeeIds = who.Select(w => w.HrEmployeeId).ToList() }, CancellationToken.None);
+
+        private HrEmployee WithMobile(string name, string mobile, Guid? hospital = null)
+        {
+            var e = Staff(name, hospital); e.ContactNumber = mobile; _context.SaveChanges(); return e;
+        }
+
+        [Test]
+        public async Task StaffLogin_HasNoRole_AndOpensOnlyTheirOwnPage()
+        {
+            var hr = HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_employees");
+            var e = WithMobile("Ajmeri", "+91 78568 55904");
+            var r = (await GiveLogins(hr, e)).Results.Single();
+            Assert.That(r.Done, Is.True);
+            var user = _context.Users.Single(u => u.MobileNumber == "7856855904");
+            Assert.Multiple(() =>
+            {
+                Assert.That(e.UserId, Is.EqualTo(user.UserID));
+                Assert.That(_context.UserRoles.Any(x => x.UserID == user.UserID), Is.False);
+                Assert.That(_context.HospitalUsers.Count(h => h.UserID == user.UserID && h.HospitalID == _hospital), Is.EqualTo(1));
+            });
+            var page = await new GetMyHrHandler(_context).Handle(new GetMyHrRequestModel { HospitalId = _hospital, CallerUserId = user.UserID, Today = Today }, CancellationToken.None);
+            Assert.That(page.Linked, Is.True);
+            Assert.That((await GiveLogins(hr, e)).Results.Single().Problem, Does.Contain("Already"));
+        }
+
+        [Test]
+        public async Task StaffLogin_RefusesWrongSharedOrForeignNumbers()
+        {
+            var hr = HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_employees");
+            var wrong = WithMobile("Mahzbi", "96611531846");
+            var a = WithMobile("A", "9000000001"); var b = WithMobile("B", "9000000001");
+            var foreign = WithMobile("Elsewhere", "9000000002");
+            _context.Users.Add(new User { UserID = Guid.NewGuid(), MobileNumber = "+919000000002", UserStatusId = 1 });
+            _context.SaveChanges();
+            var r = (await GiveLogins(hr, wrong, a, b, foreign)).Results;
+            Assert.That(r, Has.Count.EqualTo(4));
+            Assert.That(r.All(x => !x.Done && x.Problem != null), Is.True);
+            Assert.That(r.Single(x => x.Name.StartsWith("Mahzbi")).Problem, Does.Contain("10-digit"));
+        }
+
+        [Test]
+        public async Task StaffLogin_NeedsThePermission_AndOnlyReachesOwnHospital()
+        {
+            var e = WithMobile("Ajmeri", "7856855904");
+            Assert.That((await GiveLogins(HrAuthSeed.SeedMember(_context, _hospital, "hr.view_dashboard"), e)).Forbidden, Is.True);
+            var far = WithMobile("Far", "7856855905", Guid.NewGuid());
+            Assert.That((await GiveLogins(HrAuthSeed.SeedMember(_context, _hospital, "hr.manage_employees"), far)).Results, Is.Empty);
         }
     }
 }

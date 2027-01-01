@@ -11,6 +11,7 @@ namespace EasyHMSAPI.Api.Controllers
 {
     [ApiController]
     [Route("api/v1/translation")]
+    [EasyHMSAPI.Api.Common.OpenToEveryLogin]
     [Authorize]
     [SkipHospitalAccessCheck]
     public class TranslationController : ControllerBase

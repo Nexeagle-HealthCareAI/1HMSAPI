@@ -73,6 +73,7 @@ namespace EasyHMSAPI.Application.Handlers.QueryHandlers
                     ProbationEndDate = e.ProbationEndDate,
                     PayrollTrack = e.PayrollTrack,
                     IsActive = e.IsActive,
+                    HasLogin = e.UserId != null,
                     CreatedAt = e.CreatedAt,
                     PanNumber = e.PanNumber,
                     PhotoUrl = e.PhotoObjectUrl,

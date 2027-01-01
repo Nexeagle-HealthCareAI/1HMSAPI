@@ -101,6 +101,7 @@ namespace EasyHMSAPI.Api.Controllers.V1
         // still be able to see its own status (that's how the admin knows to renew) — this endpoint
         // is read-only about the hospital's own subscription, not a tenant-scoped feature.
         [HttpGet("{hospitalId}")]
+        [EasyHMSAPI.Api.Common.OpenToEveryLogin]
         [SkipHospitalAccessCheck]
         public async Task<IActionResult> GetSubscriptionStatus(Guid hospitalId)
         {
